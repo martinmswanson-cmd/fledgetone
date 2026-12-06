@@ -93,7 +93,7 @@ interface ChoiceProps<T extends string | number> {
 }
 
 /** A row of buttons picking one of a few settings (a filter type, a trigger). */
-function FxChoice<T extends string | number>({ label, value, options, onChange, accent, disabled, columns }: ChoiceProps<T>) {
+export function FxChoice<T extends string | number>({ label, value, options, onChange, accent, disabled, columns }: ChoiceProps<T>) {
   return (
     <div className={`flex items-center gap-2 text-[10px] font-mono ${disabled ? 'opacity-45' : ''}`} role="group" aria-label={label}>
       <span className="w-16 shrink-0 text-forge-muted uppercase">{label}</span>

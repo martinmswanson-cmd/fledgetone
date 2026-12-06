@@ -18,6 +18,7 @@ import { DEFAULT_FRAME_RATE, DEFAULT_MASTER_FX, isFrameRate, isWobbleRate, norma
 import type { FrameRate } from './timelineTypes';
 import { currentInstrumentKey, isInstrumentKey } from '../audio/instrumentCatalog';
 import { parseAutomation } from '../audio/automation';
+import { MECHANICS_MAX } from '../audio/samplers/pianoFeel';
 import { breakLoops } from './buses';
 import { folderName, trackColor } from './folders';
 import { parseMarkers } from './markers';
@@ -442,6 +443,10 @@ export function parseTrack(raw: unknown): Track {
     // Optional: a recorded instrument's ring (seconds) and breath
     ...(isNum(v.ring) ? { ring: Math.max(0, Math.min(RING_MAX, v.ring)) } : {}),
     ...(v.breathe === false ? { breathe: false as const } : {}),
+    // Optional: a recorded piano's Piano panel (its mics, mechanics and soft pedal)
+    ...(v.pianoMic === 'close' || v.pianoMic === 'room' ? { pianoMic: v.pianoMic } : {}),
+    ...(isNum(v.mechanics) ? { mechanics: Math.max(0, Math.min(MECHANICS_MAX, v.mechanics)) } : {}),
+    ...(v.softPedal === true ? { softPedal: true as const } : {}),
     // Optional: a dialogue / SFX proxy the other tracks duck under
     ...(isObj(v.duckProxy) && isNum(v.duckProxy.depth) ? { duckProxy: { depth: Math.max(1, Math.min(30, v.duckProxy.depth)) } } : {}),
     // Optional: the track a bounce was rendered from
