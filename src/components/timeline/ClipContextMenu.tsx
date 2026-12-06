@@ -20,6 +20,7 @@ import { openSplitHands } from './splitHandsDialogStore';
 import { menuClass, useKeepOnScreen, useMenuDismiss } from './menuHooks';
 import { dropAudioFiles, pickAudioFiles } from './audioFiles';
 import { openArrange } from './arrangeDialogStore';
+import { openGlissando } from './glissandoDialogStore';
 import { sendSelectionToLauncher } from '../../store/launcher';
 import { showToast } from './toastStore';
 import { patternSize } from '../../store/patterns';
@@ -261,6 +262,13 @@ export const ClipContextMenu: React.FC<ClipContextMenuProps> = ({ menu, onClose,
               shortcut: 'new track',
               icon: <Music4 className="w-3.5 h-3.5" />,
               onClick: run(() => useSmartDialog.setState({ open: { mode: 'accompany', trackId: menu.trackId, bar: menu.bar, clipId: menu.clipId! } })),
+            },
+            {
+              key: 'glissando',
+              label: 'Glissando…',
+              shortcut: 'harp sweep',
+              icon: <Music4 className="w-3.5 h-3.5" />,
+              onClick: run(() => openGlissando(menu.clipId!)),
             },
           ]
         : [];
