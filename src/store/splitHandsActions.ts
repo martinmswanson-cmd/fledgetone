@@ -7,10 +7,12 @@ import { allOrNothing, useTimelineStore } from './timelineStore';
 import { isAudioKind, isDropKind, isDrumKind } from '../audio/instrumentCatalog';
 import { isMixTrack } from './buses';
 import { patternSize } from './patterns';
-import { soundOf, withSound } from './mySounds';
 import { fileMade } from './ownFiles';
 import { splitHands, type Hands, type SplitMode } from './splitHands';
-import type { AutomationLane, Clip, Track } from './timelineTypes';
+import { flattenTakes } from './takes';
+import { glueWithSecond, listenersOf, secondPlayer } from './secondPlayer';
+import { captureWamStatesNow } from '../audio/wamHost';
+import type { Clip } from './timelineTypes';
 import { uid } from './timelineTypes';
 
 const tl = () => useTimelineStore.getState();
@@ -31,48 +33,20 @@ export function splitHandsBlocked(clipId: string): string | null {
   return null;
 }
 
+/**
+ * The tracks listening to the clip's track (a Pump following its notes, a plugin's sidechain): after
+ * the split they hear only the right hand (for the dialog to say so).
+ */
+export function splitHandsListeners(clipId: string): string[] {
+  const s = tl();
+  const trackId = s.clips.find((c) => c.id === clipId)?.trackId;
+  return trackId ? listenersOf(s.tracks, trackId) : [];
+}
+
 /** What the clip's notes would split into (for the dialog's counts), or null if it can't be split. */
 export function previewHands(clipId: string, mode: SplitMode, at?: number): Hands | null {
   const clip = tl().clips.find((c) => c.id === clipId);
   return clip && !splitHandsBlocked(clipId) ? splitHands(clip.notes, mode, at) : null;
-}
-
-/** Automation lanes for a copy of `from` whose plugins got new ids (`to`): each plugin's lanes follow it. */
-function lanesFor(from: Track, to: Track): AutomationLane[] | undefined {
-  if (!from.automation) return undefined;
-  const ids = new Map<string, string>();
-  if (from.plugin && to.plugin) ids.set(from.plugin.id, to.plugin.id);
-  (from.pluginFx ?? []).forEach((p, i) => {
-    const now = to.pluginFx?.[i];
-    if (now) ids.set(p.id, now.id);
-  });
-  return structuredClone(from.automation).map((lane) => {
-    const m = /^plugin:(.+?):(.*)$/.exec(lane.param);
-    const id = m && ids.get(m[1]);
-    return id ? { ...lane, param: `plugin:${id}:${m[2]}` } : lane;
-  });
-}
-
-/**
- * `made` (a new track) as a second player of `from`: the same sound (instrument, patch, inserts,
- * plugins, sends), at the same level and pan, in the same folder and into the same bus, with the
- * same automation, muted or soloed as it is. So the two together sound as the one did.
- */
-function secondPlayer(made: Track, from: Track): Track {
-  const track = withSound(made, soundOf(from));
-  const automation = lanesFor(from, track);
-  return {
-    ...track,
-    volume: from.volume,
-    pan: from.pan,
-    isMuted: from.isMuted,
-    isSoloed: from.isSoloed,
-    ...(from.output ? { output: from.output } : {}),
-    ...(from.sends ? { sends: structuredClone(from.sends) } : {}),
-    ...(from.folder ? { folder: from.folder } : {}),
-    ...(from.stemGroup ? { stemGroup: from.stemGroup } : {}),
-    ...(automation ? { automation } : {}),
-  };
 }
 
 /**
@@ -81,11 +55,13 @@ function secondPlayer(made: Track, from: Track): Track {
  * clip's, named "<track> LH", in a clip over the same bars (its pedal and other lanes, swing and
  * steps copied); the right hand stays in the clip. One undo step. Returns the new track's id and
  * how many notes each hand got; a string saying why nothing was done; or false if it would go past
- * the caps (nothing done, a toast says so).
+ * the caps (nothing done, a toast says so). A plugin's knobs are read first where they can be at
+ * once (built-in ones; the dialog waits for the others), so both hands play what was just turned.
  */
 export function splitHandsToTrack(clipId: string, mode: SplitMode, at?: number): string | false | { trackId: string; left: number; right: number } {
   const blocked = splitHandsBlocked(clipId);
   if (blocked) return blocked;
+  captureWamStatesNow();
   const s = tl();
   const clip = s.clips.find((c) => c.id === clipId)!;
   const source = s.tracks.find((t) => t.id === clip.trackId)!;
@@ -115,9 +91,15 @@ export function splitHandsToTrack(clipId: string, mode: SplitMode, at?: number):
       delete leftClip.pattern;
       delete leftClip.takes;
       delete leftClip.comp;
+      // (A take folder of one take is just a clip: its take, both hands, would bring the left hand
+      // back into it when its end is drawn out again or it's recorded over)
+      const rightClip = (c: Clip): Clip => flattenTakes({ ...c, notes: right, isSelected: false });
+      // (Glue on: what it changed on the track is changed on the new one too, so off puts both back)
+      const glue = st.master.glueMix && glueWithSecond(st.master.glueMix, source.id, id);
       return {
         tracks,
-        clips: [...st.clips.map((c) => (c.id === clipId ? { ...c, notes: right, isSelected: false } : c.isSelected ? { ...c, isSelected: false } : c)), leftClip],
+        clips: [...st.clips.map((c) => (c.id === clipId ? rightClip(c) : c.isSelected ? { ...c, isSelected: false } : c)), leftClip],
+        ...(glue && glue !== st.master.glueMix ? { master: { ...st.master, glueMix: glue } } : {}),
         // (addTrack and this are one step)
         past: st.past.slice(0, -1),
       };

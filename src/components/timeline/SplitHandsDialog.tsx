@@ -7,7 +7,8 @@ import React, { useMemo, useState } from 'react';
 import { Hand } from 'lucide-react';
 import { Modal } from './Modal';
 import { useTimelineStore } from '../../store/timelineStore';
-import { splitHandsBlocked, splitHandsToTrack } from '../../store/splitHandsActions';
+import { splitHandsBlocked, splitHandsListeners, splitHandsToTrack } from '../../store/splitHandsActions';
+import { captureWamStates } from '../../audio/wamHost';
 import { splitHands, suggestSplitPoint, type SplitMode } from '../../store/splitHands';
 import { nameOf } from '../../store/noteTools';
 import { showToast } from './toastStore';
@@ -37,12 +38,20 @@ const SplitHandsForm: React.FC<{ clipId: string; onClose: () => void }> = ({ cli
   const [mode, setMode] = useState<SplitMode>('hands');
   const [at, setAt] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const splitAt = at ?? suggested;
   const hands = useMemo(() => (notes ? splitHands(notes, mode, splitAt) : null), [notes, mode, splitAt]);
   if (!clip || !track || !hands) return null;
   const blocked = splitHandsBlocked(clipId);
+  const listeners = splitHandsListeners(clipId);
 
-  const apply = () => {
+  const apply = async () => {
+    // A plugin's knobs are read now (at most a second), so both hands play what was just turned
+    if (track.plugin || track.pluginFx?.length) {
+      setBusy(true);
+      await captureWamStates();
+      setBusy(false);
+    }
     const made = splitHandsToTrack(clipId, mode, splitAt);
     // (false: past the caps, already said)
     if (made === false) return;
@@ -108,6 +117,11 @@ const SplitHandsForm: React.FC<{ clipId: string; onClose: () => void }> = ({ cli
           </p>
         </>
       )}
+      {!blocked && listeners.length > 0 && (
+        <p className="text-[11px]">
+          {listeners.join(', ')} {listeners.length === 1 ? 'listens' : 'listen'} to this track (a Pump or a plugin's sidechain): after the split, only to the right hand.
+        </p>
+      )}
       {error && <p className="text-red-400">{error}</p>}
       <p className="text-[11px]">One undo puts it back as it was.</p>
       <div className="flex justify-end gap-2">
@@ -116,8 +130,8 @@ const SplitHandsForm: React.FC<{ clipId: string; onClose: () => void }> = ({ cli
         </button>
         <button
           type="button"
-          onClick={apply}
-          disabled={!!blocked || !hands.left.length || !hands.right.length}
+          onClick={() => void apply()}
+          disabled={busy || !!blocked || !hands.left.length || !hands.right.length}
           className="h-8 px-3 flex items-center gap-1.5 rounded-md border border-cyan-400/60 bg-cyan-500/15 text-cyan-100 font-semibold hover:bg-cyan-500/25 disabled:opacity-40"
         >
           <Hand className="w-3.5 h-3.5" /> Split hands

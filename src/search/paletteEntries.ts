@@ -121,8 +121,11 @@ const TOOLS: Item[] = [
     ui().setTuneClip(clip.id);
   } },
   { title: 'Split hands', keywords: 'split hands left hand right hand lh rh piano keys two tracks separate bass treble', detail: "A piano part's left hand onto its own track, with the same sound (right-click a clip: Split hands…).", run: () => {
-    const clip = timeline().clips.find((c) => c.isSelected && !splitHandsBlocked(c.id));
+    const selected = timeline().clips.filter((c) => c.isSelected && !c.audio);
+    const clip = selected.find((c) => !splitHandsBlocked(c.id)) ?? selected[0];
     if (!clip) return 'Select a piano or keys clip first (or right-click one and choose Split hands…).';
+    const blocked = splitHandsBlocked(clip.id);
+    if (blocked) return blocked;
     openSplitHands(clip.id);
   } },
   { title: 'Versions', keywords: 'versions history go back earlier restore undo lost work recover autosave backup previous ago', detail: 'Go back to how a song was earlier: this browser keeps versions as you work (File › Versions…).', run: () => ui().setDialog('versions') },
