@@ -174,3 +174,68 @@ test('Keep the rhythm keeps when notes play (a note that plays now and then stil
   const parts = orchestrate(notes, { ensemble: 'strings', keepRhythm: true, newId });
   assert.equal(parts.find((p) => p.name === 'Violins').notes[0].chance, 0.5);
 });
+
+test('A tune alone stays one line, in the violins; a bass line alone stays in the basses', () => {
+  const tune = [72, 74, 76, 77, 79, 77, 76, 74, 72, 71, 69, 71, 72];
+  const v = findVoices(tune.map((m, i) => note(m, i / 4, '4n')));
+  assert.deepEqual(midis(v.soprano), tune);
+  const slow = [60, 64, 67, 72, 71, 67, 64, 62];
+  const parts = orchestrate(slow.map((m, i) => note(m, i / 2, '2n')), { ensemble: 'strings', newId });
+  assert.deepEqual(parts.map((p) => p.name), ['Violins']);
+  assert.deepEqual(midis(parts[0].notes), slow);
+  const bass = [36, 43, 41, 38, 36];
+  assert.deepEqual(midis(findVoices(bass.map((m, i) => note(m, i / 2, '2n'))).bass), bass);
+});
+
+test('Only the notes the clip plays: none hidden by a trim, nothing held past its end', () => {
+  // A C5 hidden before the clip's start, the same C5 at its start
+  const start = orchestrate([note(72, -0.25, '4n'), note(72, 0, '2n'), note(48, 0, '2n')], { ensemble: 'strings', clipLength: 1, newId });
+  const violins = start.find((p) => p.name === 'Violins').notes;
+  assert.equal(violins.length, 1);
+  assert.equal(violins[0].startOffset, 0);
+  assert.ok(Math.abs(end(violins[0]) - 0.5) < 1e-6);
+  // A chord struck every half bar, the clip trimmed to one bar: the last chord heard holds no further
+  const notes = [0, 0.5, 1, 1.5].flatMap((at) => [48, 55, 64].map((m) => note(m, at, '8n')));
+  for (const p of orchestrate(notes, { ensemble: 'strings', clipLength: 1, newId })) for (const x of p.notes) assert.ok(x.startOffset >= 0 && end(x) <= 1 + 1e-6, p.name);
+});
+
+test("A tune's repeated notes are struck again over held chords; repeated chords are still held", () => {
+  // Left-hand chords held a bar each, the tune G G G Eb | F F F D in 8ths on the beats
+  const lh = [43, 51, 55].map((m) => note(m, 0, '1m')).concat([41, 50, 53].map((m) => note(m, 1, '1m')));
+  const tune = [[67, 0], [67, 0.25], [67, 0.5], [63, 0.75], [65, 1], [65, 1.25], [65, 1.5], [62, 1.75]];
+  const parts = orchestrate([...lh, ...tune.map(([m, at]) => note(m, at, '8n'))], { ensemble: 'strings', newId });
+  const violins = parts.find((p) => p.name === 'Violins').notes;
+  assert.deepEqual(midis(violins), tune.map(([m]) => m));
+  assert.deepEqual(violins.map((x) => x.startOffset), tune.map(([, at]) => at));
+  // Each held into the next (legato), none over the next
+  for (let i = 1; i < violins.length; i++) assert.ok(Math.abs(end(violins[i - 1]) - violins[i].startOffset) < 1e-6);
+  // A chord with one note in the right hand, struck again: held, top note too
+  const chords = [0, 0.25, 0.5, 0.75].flatMap((at) => [48, 55, 64].map((m) => note(m, at, '8n')));
+  for (const p of orchestrate(chords, { ensemble: 'strings', newId })) assert.equal(p.notes.length, 1, p.name);
+});
+
+test('The horn, on two voices, never plays one pitch twice at once', () => {
+  const notes = [48, 60, 64, 72].map((m) => note(m, 0, '4n')).concat([60, 72].map((m) => note(m, 0.5, '4n')), [48, 57, 65, 72].map((m) => note(m, 0.75, '4n')));
+  for (const keepRhythm of [false, true]) {
+    const horn = orchestrate(notes, { ensemble: 'stringsBrass', keepRhythm, newId }).find((p) => p.name === 'French Horn').notes;
+    for (const a of horn) for (const b of horn) if (a !== b && a.note === b.note) assert.ok(end(a) <= b.startOffset + 1e-9 || end(b) <= a.startOffset + 1e-9, `${a.note} twice`);
+  }
+});
+
+test('Chords on different passes (1st of 2, 2nd of 2) are voiced apart and keep their passes', () => {
+  const a = [48, 55, 64, 72].map((m) => ({ ...note(m, 0, '1m'), cond: { n: 1, of: 2 } }));
+  const b = [53, 57, 65, 69].map((m) => ({ ...note(m, 0, '1m'), cond: { n: 2, of: 2 } }));
+  const parts = orchestrate([...a, ...b], { ensemble: 'strings', newId });
+  for (const p of parts)
+    for (const pass of [1, 2]) {
+      // On each pass a section plays one chord's note, never both chords stacked
+      const heard = p.notes.filter((x) => x.cond.n === pass);
+      assert.equal(heard.length, 1, `${p.name} pass ${pass}: ${heard.map((x) => x.note)}`);
+    }
+  assert.deepEqual(midis(parts.find((p) => p.name === 'Double Basses').notes), [48, 53]);
+  const violins = parts.find((p) => p.name === 'Violins').notes;
+  assert.deepEqual(violins.map((x) => [midiOf(x.note), x.cond.n]).sort((x, y) => x[1] - y[1]), [[72, 1], [69, 2]]);
+  // Held notes keep how often they play
+  const chance = orchestrate([0, 0.25].flatMap((at) => [48, 64, 72].map((m) => ({ ...note(m, at, '4n'), chance: 0.5 }))), { ensemble: 'strings', newId });
+  for (const p of chance) assert.ok(p.notes.length === 1 && p.notes.every((x) => x.chance === 0.5), p.name);
+});

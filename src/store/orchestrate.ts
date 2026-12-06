@@ -11,14 +11,20 @@
  * (splitHands.ts splitByHands) leaning to the lower two voices, the right hand to the upper two.
  * The top note over everything still sounding is the tune (the soprano's), and the lowest under it
  * all the bass's; a bass note is heard for a bar however short it's played, so an unpedalled left
- * hand rolling up from it goes to the tenor. Every note goes to exactly one voice.
+ * hand rolling up from it goes to the tenor. A single line in one hand (a tune alone) stays in one
+ * voice: the soprano, or the bass for a line all in the left hand. Every note goes to exactly one
+ * voice. Notes that play on different passes (a step condition: 1st of 2, 2nd of 2) are voiced
+ * apart, each with the notes that play every pass.
  *
- * Strings sustain: unless the rhythm is kept, a note a voice plays again (a repeated chord) is held
- * on instead of struck again, and a note let go up to a bar before the voice's next one is held
- * into it (legato). The piano's sustain pedal is played as held notes first. Pure, no randomness:
- * the same notes always orchestrate the same way (scripts/orchestrate.test.mjs).
+ * Strings sustain: unless the rhythm is kept, a note struck again in a chord (a repeated chord) is
+ * held on instead of struck again, and a note let go up to a bar before the voice's next one is
+ * held into it (legato); a tune's repeated note, struck alone, is struck again. The piano's sustain
+ * pedal is played as held notes first, and only the notes the clip plays count (not those hidden by
+ * a trim). Pure, no randomness: the same notes always orchestrate the same way
+ * (scripts/orchestrate.test.mjs).
  */
 import type { ExprPoint, NoteEvent } from './timelineTypes';
+import type { Hands } from './splitHands';
 import { barsToDuration, durationToBars, uid } from './timelineTypes';
 import { INSTRUMENTS, type InstrumentKey } from '../audio/instrumentCatalog';
 import { nameOf } from './noteTools';
@@ -126,19 +132,30 @@ const quantile = (sorted: readonly number[], q: number): number => sorted[Math.m
  */
 export function findVoices(notes: readonly NoteEvent[]): Record<Voice, NoteEvent[]> {
   const out: Record<Voice, NoteEvent[]> = { bass: [], tenor: [], alto: [], soprano: [] };
-  if (!notes.length) return out;
+  const voiceOf = voicesOf(notes, splitByHands(notes));
+  notes.forEach((n, i) => out[VOICES[voiceOf[i]]].push(n));
+  return out;
+}
+
+/** Each note's voice (0 bass to 3 soprano), by findVoices' rules, the hands already found. */
+function voicesOf(notes: readonly NoteEvent[], hands: Hands): number[] {
+  const voiceOf = new Array<number>(notes.length).fill(0);
+  if (!notes.length) return voiceOf;
   const pitches = notes.map(notePitch);
   const sorted = [...pitches].sort((a, b) => a - b);
+  const groups = playedTogether(notes);
+  // The left hand leans to the lower voices, when there are two hands to tell apart
+  const leftHand = hands.left.length && hands.right.length ? new Set(hands.left) : null;
+  // One hand only: all of it the left hand's (a line low down), or the right's (a tune, chords)
+  const lowOnly = !leftHand && hands.left.length > 0;
+  // A single line in one hand, one note at a time: one voice, the tune's (a bass line's when low)
+  if (!leftHand && groups.every((g) => g.length === 1)) return voiceOf.fill(lowOnly ? 0 : 3);
   // Where each voice starts: spread over the notes used, low to high
   const at = [quantile(sorted, 0.05), quantile(sorted, 0.35), quantile(sorted, 0.65), quantile(sorted, 0.95)];
-  // The left hand leans to the lower voices, when there are two hands to tell apart
-  const hands = splitByHands(notes);
-  const leftHand = hands.left.length && hands.right.length ? new Set(hands.left) : null;
   // The notes each voice has played, to know what it still holds
   // (`heard`: until when it's heard, a bass note for a bar at least: see below)
   const sounding: Array<{ pitch: number; end: number; heard: number; voice: number }> = [];
-  const voiceOf = new Array<number>(notes.length).fill(0);
-  for (const group of playedTogether(notes)) {
+  for (const group of groups) {
     const start = notes[group[0]].startOffset;
     const ps = group.map((g) => pitches[g]);
     const k = group.length;
@@ -152,6 +169,11 @@ export function findVoices(notes: readonly NoteEvent[]): Record<Voice, NoteEvent
     // tenor's; the lowest note of a left-hand chord is a new bass note)
     const chord = (leftHand ? group.filter((g) => leftHand.has(notes[g])).length : k) > 1;
     const lowIsBass = (chord ? holding : heard).every((h) => h.pitch >= ps[0]) && (!leftHand || leftHand.has(notes[group[0]]));
+    // (In one hand, a single note with nothing but its own line heard is that line's: the tune's,
+    // or the bass line's when low, not pulled between the two)
+    const lone = !leftHand && k === 1 && heard.every((h) => h.voice === (lowOnly ? 0 : 3));
+    const top = topIsTune && !(lone && lowOnly);
+    const low = lowIsBass && !(lone && !lowOnly);
     const blockCost = (v: number, from: number, to: number): number => {
       if (to <= from) return 0;
       let cost = (to - from - 1) * DIVISI;
@@ -160,8 +182,8 @@ export function findVoices(notes: readonly NoteEvent[]): Record<Voice, NoteEvent
         cost += Math.abs(p - at[v]) + (busy[v] ? BUSY : 0);
         if (leftHand && leftHand.has(notes[group[i]]) !== v < 2) cost += OTHER_HAND;
         if (heard.some((h) => (h.voice < v && h.pitch > p) || (h.voice > v && h.pitch < p))) cost += CROSS;
-        if (i === k - 1 && topIsTune && v !== 3) cost += OUTER;
-        if (i === 0 && lowIsBass && v !== 0) cost += OUTER;
+        if (i === k - 1 && top && v !== 3) cost += OUTER;
+        if (i === 0 && low && v !== 0) cost += OUTER;
       }
       const stretch = ps[to - 1] - ps[from] - VOICE_SPAN;
       return stretch > 0 ? cost + 4 * stretch : cost;
@@ -196,8 +218,58 @@ export function findVoices(notes: readonly NoteEvent[]): Record<Voice, NoteEvent
     // (only what can still be held matters)
     if (sounding.length > 64) sounding.splice(0, sounding.length, ...sounding.filter((h) => h.heard > start + EPS));
   }
-  notes.forEach((n, i) => out[VOICES[voiceOf[i]]].push(n));
+  return voiceOf;
+}
+
+/** Which passes a note plays on (its step condition): '' for every pass. */
+const passOf = (n: Pick<NoteEvent, 'cond'>): string => (n.cond ? `${n.cond.n}/${n.cond.of}` : '');
+
+/**
+ * The notes struck in a chord: with another note of their own hand, or struck again in a chord
+ * that was a chord the time before too (the same note in two chords running). A tune's note struck
+ * alone isn't.
+ */
+function inChords(notes: readonly NoteEvent[], hands: Hands): Set<NoteEvent> {
+  const left = new Set(hands.left);
+  const out = new Set<NoteEvent>();
+  let before = new Set<number>();
+  for (const group of playedTogether(notes)) {
+    for (const side of [group.filter((g) => left.has(notes[g])), group.filter((g) => !left.has(notes[g]))]) if (side.length > 1) for (const g of side) out.add(notes[g]);
+    if (group.length > 1 && before.size > 1) for (const g of group) if (before.has(notePitch(notes[g]))) out.add(notes[g]);
+    before = new Set(group.map((g) => notePitch(notes[g])));
+  }
   return out;
+}
+
+/** One layer's notes (see layersOf): their voices, and which were struck in a chord. */
+interface Layer {
+  voices: Record<Voice, NoteEvent[]>;
+  chords: Set<NoteEvent>;
+}
+
+/**
+ * The sketch in layers: the notes played every pass, then those of each step condition (1st of 2,
+ * 2nd of 2...), each voiced (as findVoices does) with the every-pass notes it sounds with. Notes
+ * that never sound together are never one chord.
+ */
+function layersOf(notes: readonly NoteEvent[]): Layer[] {
+  const passes = ['', ...new Set(notes.filter((n) => n.cond).map(passOf))];
+  const layers: Layer[] = [];
+  for (const pass of passes) {
+    const all = notes.filter((n) => !n.cond || passOf(n) === pass);
+    if (!all.some((n) => passOf(n) === pass)) continue;
+    const hands = splitByHands(all);
+    const voiceOf = voicesOf(all, hands);
+    const chords = inChords(all, hands);
+    const layer: Layer = { voices: { bass: [], tenor: [], alto: [], soprano: [] }, chords: new Set() };
+    all.forEach((n, i) => {
+      if (passOf(n) !== pass) return;
+      layer.voices[VOICES[voiceOf[i]]].push(n);
+      if (chords.has(n)) layer.chords.add(n);
+    });
+    layers.push(layer);
+  }
+  return layers;
 }
 
 /** A note being written: its pitch, span (bars), loudness and the note it came from. */
@@ -205,18 +277,27 @@ interface Line {
   pitch: number;
   start: number;
   end: number;
+  /** Where the latest note held in it ends as written (before any legato) */
+  own: number;
   velocity: number;
   from: NoteEvent;
 }
 
-const lineOf = (n: NoteEvent): Line => ({ pitch: notePitch(n), start: n.startOffset, end: n.startOffset + durationToBars(n.duration), velocity: n.velocity, from: n });
+const lineOf = (n: NoteEvent): Line => {
+  const end = n.startOffset + durationToBars(n.duration);
+  return { pitch: notePitch(n), start: n.startOffset, end, own: end, velocity: n.velocity, from: n };
+};
+
+/** Two notes that play on the same passes, as often (step condition and chance). */
+const samePasses = (a: Line, b: Line): boolean => passOf(a.from) === passOf(b.from) && a.from.chance === b.from.chance;
 
 /**
- * A voice's notes as strings play them: a note the voice plays again (within a bar of letting it
- * go) is held on, at the louder of the two; a note let go up to a bar before the voice's next one is
- * held into it (legato).
+ * A voice's notes as strings play them: a note struck again in a chord (one of `chords`; absent:
+ * any note struck again), within a bar of letting it go, is held on, at the louder of the two; a
+ * note let go up to a bar before the voice's next one is held into it (legato). A note struck again
+ * alone (a tune's repeated note) is struck again, the one before let go where it starts.
  */
-function sustained(notes: readonly NoteEvent[]): Line[] {
+function sustained(notes: readonly NoteEvent[], chords?: ReadonlySet<NoteEvent>): Line[] {
   const out: Line[] = [];
   // The notes the voice played last time, and each pitch's latest note
   let open = new Map<number, Line>();
@@ -229,11 +310,15 @@ function sustained(notes: readonly NoteEvent[]): Line[] {
       // Held on: played last time and let go a little before, or still sounding now
       const last = latest.get(n.pitch);
       const same = next.get(n.pitch) ?? open.get(n.pitch) ?? (last && last.end >= n.start - EPS ? last : undefined);
-      if (same && same.end >= n.start - HOLD_GAP - EPS) {
+      const tied = same !== undefined && samePasses(same, n) && (same === next.get(n.pitch) || (same.end >= n.start - HOLD_GAP - EPS && (!chords || chords.has(notes[i]))));
+      if (tied) {
         same.end = Math.max(same.end, n.end);
+        same.own = Math.max(same.own, n.own);
         same.velocity = Math.max(same.velocity, n.velocity);
         next.set(n.pitch, same);
       } else {
+        // (the one before let go where it's struck again, or held into it as legato)
+        if (last && samePasses(last, n) && last.start < n.start - EPS && (last.end > n.start || (open.get(n.pitch) === last && n.start - last.end <= HOLD_GAP + EPS))) last.end = n.start;
         out.push(n);
         next.set(n.pitch, n);
         latest.set(n.pitch, n);
@@ -249,10 +334,35 @@ function sustained(notes: readonly NoteEvent[]): Line[] {
 function asPlayed(notes: readonly NoteEvent[]): Line[] {
   const lines = notes.map(lineOf).sort((a, b) => a.start - b.start || a.pitch - b.pitch);
   for (let i = 0; i < lines.length; i++) {
-    const again = lines.find((l, j) => j > i && l.pitch === lines[i].pitch && l.start > lines[i].start + EPS);
+    const again = lines.find((l, j) => j > i && l.pitch === lines[i].pitch && samePasses(l, lines[i]) && l.start > lines[i].start + EPS);
     if (again && again.start < lines[i].end) lines[i].end = again.start;
   }
   return lines;
+}
+
+/**
+ * A part playing two voices (the horn): never two notes of one pitch at once. Held (`join`), they
+ * become one note; else the first is let go where the next starts.
+ */
+function onePerPitch(lines: readonly Line[], join: boolean): Line[] {
+  const out: Line[] = [];
+  const latest = new Map<string, Line>();
+  for (const l of [...lines].sort((a, b) => a.start - b.start || a.pitch - b.pitch)) {
+    const key = `${l.pitch} ${passOf(l.from)} ${l.from.chance ?? ''}`;
+    const prev = latest.get(key);
+    if (prev && prev.end > l.start + EPS) {
+      if (join || prev.start >= l.start - EPS) {
+        prev.end = Math.max(prev.end, l.end);
+        prev.own = Math.max(prev.own, l.own);
+        prev.velocity = Math.max(prev.velocity, l.velocity);
+        continue;
+      }
+      prev.end = l.start;
+    }
+    out.push(l);
+    latest.set(key, l);
+  }
+  return out;
 }
 
 /**
@@ -286,7 +396,7 @@ export interface OrchestrateOptions {
   keepRhythm?: boolean;
   /** The piano clip's sustain pedal lane: notes it holds are held */
   sustain?: readonly ExprPoint[];
-  /** The clip's length in bars (where the pedal lets go at the latest) */
+  /** The clip's length in bars: notes hidden by a trim are left out, and nothing is held on past it */
   clipLength?: number;
   /** New note ids */
   newId?: () => string;
@@ -298,10 +408,16 @@ export interface OrchestrateOptions {
  * sketch with no tenor) is left out.
  */
 export function orchestrate(notes: readonly NoteEvent[], { ensemble, keepRhythm = false, sustain, clipLength = Infinity, newId = () => uid('note') }: OrchestrateOptions): OrchestratedPart[] {
-  const voices = findVoices(sustainNotes(notes, sustain, clipLength));
+  // Only the notes the clip plays, as the scheduler plays them (scheduler.ts groupClipNotes): none
+  // hidden by a trim, the pedal played as held notes
+  const shown = notes.filter((n) => n.startOffset >= -1e-6 && n.startOffset < clipLength - 1e-6);
+  const layers = layersOf(sustainNotes(shown, sustain, clipLength));
   const parts: OrchestratedPart[] = [];
-  for (const part of partsFor(ensemble, voices.bass)) {
-    const lines = part.voices.flatMap((v) => (keepRhythm && !part.held ? asPlayed(voices[v]) : sustained(voices[v])));
+  for (const part of partsFor(ensemble, layers.flatMap((l) => l.voices.bass))) {
+    const hold = !keepRhythm || !!part.held;
+    // (the horn holds every note struck again, the strings a chord struck again)
+    const voiced = layers.flatMap((l) => part.voices.flatMap((v) => (hold ? sustained(l.voices[v], part.held ? undefined : l.chords) : asPlayed(l.voices[v]))));
+    const lines = part.voices.length > 1 ? onePerPitch(voiced, hold) : voiced;
     if (!lines.length) continue;
     const range = INSTRUMENTS[part.instrument].range;
     const up = part.octave ?? 0;
@@ -310,12 +426,15 @@ export function orchestrate(notes: readonly NoteEvent[], { ensemble, keepRhythm 
     const scale = part.velocity ?? 1;
     const played = lines
       .map((l): NoteEvent => {
-        const keep = keepRhythm && !part.held ? { ...(l.from.chance !== undefined ? { chance: l.from.chance } : {}), ...(l.from.cond ? { cond: { ...l.from.cond } } : {}) } : {};
+        // (when it plays: a held note only ever holds notes that play on the same passes, as often)
+        const keep = { ...(l.from.chance !== undefined ? { chance: l.from.chance } : {}), ...(l.from.cond ? { cond: { ...l.from.cond } } : {}) };
+        // (held no further than the clip's end, unless the piano's own note rings past it)
+        const end = Math.min(l.end, Math.max(clipLength, l.own));
         return {
           id: newId(),
           note: nameOf(foldInto(l.pitch + shift, range)),
           startOffset: l.start,
-          duration: barsToDuration(l.end - l.start),
+          duration: barsToDuration(end - l.start),
           velocity: Math.min(1, Math.max(0.05, Math.round(l.velocity * scale * 1000) / 1000)),
           ...keep,
         };
