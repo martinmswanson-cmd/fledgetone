@@ -14,12 +14,16 @@ pub struct Preset {
 }
 
 impl Preset {
-    /// The preset as stored 0..1 values: the defaults, with its settings over them, and its
-    /// keyboard-range settings (EVEN, EVEN_ALL) over those.
+    /// The preset as stored 0..1 values: the defaults, with its settings over them, its
+    /// keyboard-range settings (EVEN, EVEN_ALL) over those, and 16 notes at once for the ones that
+    /// ring on (MORE_VOICES).
     pub fn values(&self) -> [f32; COUNT] {
         let mut v = self.values_before_range();
         for &(name, value) in EVEN_ALL.iter().chain(even(self.name)) {
             set(&mut v, self.name, name, value);
+        }
+        if MORE_VOICES.contains(&self.name) {
+            set(&mut v, self.name, "Polyphony", SIXTEEN_NOTES);
         }
         v
     }
@@ -106,6 +110,19 @@ pub const EVEN: &[(&str, &[(&str, f32)])] = &[
     ("Pad/Evolving", &[("Key tracking", 0.75)]),
     ("Chords/Synth Brass", &[("Key tracking", 0.75)]),
 ];
+
+/// The presets that let 16 notes sound at once ("Polyphony", as a fresh synth has it): the ones
+/// whose notes ring on for a second or more after their key comes up (pads, bells, the harp and
+/// the piano-like keys), so a chord played over the last one's tail, or an arpeggio, keeps its
+/// oldest notes instead of cutting them at the ninth; and Init saw, the plain sound to start one
+/// from. The rest keep 8 as they had: their notes end before more than 8 could sound, and a
+/// song saved with any preset before "Polyphony" keeps 8 (params::legacy).
+pub const MORE_VOICES: &[&str] = &[
+    "Init saw", "Keys/Bell", "Pad/Dark", "Pad/Warm strings", "Pad/Shimmer", "Pad/Glass", "Pad/Wide Wash", "Pad/Silk Wash",
+    "Keys/Saw Piano", "Keys/Harp Pluck", "Pad/Choir", "Pad/Evolving",
+];
+/// "Polyphony": 16 notes, by its place in its list
+const SIXTEEN_NOTES: f32 = 2.0;
 
 /// A preset's own keyboard-range settings (EVEN), if any
 fn even(name: &str) -> &'static [(&'static str, f32)] {
@@ -2090,6 +2107,23 @@ mod tests {
                 eprintln!("{}: {db:.1} dB, its group {median:.1} dB", p.name);
                 assert!((db - median).abs() <= 3.0, "{}: {db:.1} dB, its group {median:.1} dB", p.name);
             }
+        }
+    }
+
+    /// The presets that ring on let 16 notes sound at once, the rest keep 8 (as they had)
+    #[test]
+    fn ringing_presets_play_sixteen_notes() {
+        let poly = index_of("Polyphony").unwrap();
+        let mode = index_of("Voices").unwrap();
+        for name in MORE_VOICES {
+            let p = PRESETS.iter().find(|p| p.name == *name).unwrap_or_else(|| panic!("no preset {name}"));
+            assert_eq!(param(mode).kind.value(p.values()[mode]), 0.0, "{name} is Poly");
+        }
+        for p in PRESETS {
+            let want = if MORE_VOICES.contains(&p.name) { "16 notes" } else { "8 notes" };
+            assert_eq!(param(poly).kind.display(p.values()[poly]), want, "{}", p.name);
+            // (As a song saved before "Polyphony" has it: 8)
+            assert_eq!(param(poly).kind.display(p.values_before_range()[poly]), "8 notes", "{}", p.name);
         }
     }
 
