@@ -30,7 +30,8 @@
  *   (samplers/samplerManager.ts makeRoom; the drum rack, multi-sample, slicer and own-sample
  *   players too); the voice pools (keys, wavetable pad, brass: presets/poly.ts) retrigger their
  *   quietest voice when every voice is busy; the designed synth in mono lets the note before give
- *   way (presets/designer.ts). One short note added under a note held for eight bars ends it there,
+ *   way (presets/designer.ts); the Music Box's damper stops a tine still ringing when it's plucked
+ *   again, and buzzes as loud as that tine still rang (presets/musicBox.ts). One short note added under a note held for eight bars ends it there,
  *   and taking that short note away lets it ring on again, so a change carries along every note
  *   sounding over it, to where each stops, and every note joined to those (a cut note frees a voice
  *   or a repeat for later notes): the same run as 'legato'.
@@ -79,13 +80,13 @@ const SAMPLER_KINDS: ReadonlySet<string> = new Set(['sampled', 'custom', 'multi'
 
 /**
  * Whether a new note on `track` can end another one still sounding (the 'cuts' kind, see the top
- * of the file): every recorded instrument, the voice pools, the designed synth in mono. (The
+ * of the file): every recorded instrument, the voice pools, the designed synth in mono, the Music Box. (The
  * monophonic synths do too, and their 'legato' already carries a change the same way.)
  */
 export function cutsNotes(track: Pick<Track, 'instrumentKey' | 'synth'>): boolean {
   const def = INSTRUMENTS[track.instrumentKey];
   if (!def) return false;
-  return !!def.samples || SAMPLER_KINDS.has(def.kind) || VOICE_POOL_INSTRUMENTS.has(track.instrumentKey) || (track.instrumentKey === 'synthDesigner' && !!track.synth?.mono);
+  return !!def.samples || SAMPLER_KINDS.has(def.kind) || VOICE_POOL_INSTRUMENTS.has(track.instrumentKey) || track.instrumentKey === 'musicBoxTine' || (track.instrumentKey === 'synthDesigner' && !!track.synth?.mono);
 }
 
 /** A recording name's take ("C4|1|0" is loudness 1, take 0; a release sound's "C4|1" is take 1). */
