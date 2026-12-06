@@ -93,6 +93,7 @@ import { ANY_STATE, sameRule, transitionKey } from './transitions';
 import { defaultCurve, groupsInUse, type IntensityCurve } from './intensity';
 import { detectKey, keyOf } from './songKey';
 import { breathe } from './breathe';
+import { breatheOptions, type BreatheChoice } from './breatheSong';
 import { BUILD_BARS, buildUpSteps, dropHitSteps, HIT_BARS, partClip, snareRollSteps } from './buildDrop';
 import { keepVersion, keepVersionWhileEditing } from './versions';
 import { autosaveRemovedBy, autosaveWrittenBy, hasWork, markOpening, newSongId, songFromAnotherTab, preservePreviousSession, setAsideSession, writeAutosave, type AutosaveFailure, type AutosaveResult, type ProjectSnapshot, type SavedSession } from './project';
@@ -456,10 +457,12 @@ interface TimelineState {
   /** Every tempo (the song's and its changes) times `factor`, as one undo step. A message if one would leave 40 to 240 BPM. */
   scaleTempo: (factor: number) => string | null;
   /**
-   * Let the music breathe (breathe.ts): the tempo eases back into the end of every `phrase`
-   * measures over the loop (the whole song when the loop is off), one undo step. A message if it can't.
+   * Let the music breathe (breathe.ts): the tempo eases back into the end of every phrase over the
+   * loop (the whole song when the loop is off), the phrases ending as `choice` says (every
+   * `phrase` measures, at the markers, where the music rests), one undo step. Its points are marked
+   * as breathing, so `replace` can write it again without touching the person's own. A message if it can't.
    */
-  breatheTempo: (phrase: number, amount: number) => string | null;
+  breatheTempo: (choice: BreatheChoice) => string | null;
   /** Add a tempo change at `bar` (a jump, or a glide from the tempo before). Returns its id. */
   addTempoChange: (bar: number, bpm: number, ramp?: boolean) => string;
   /** `record`: its own undo step (a drag checkpoint()s once and passes false). */
@@ -1954,13 +1957,21 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       pendingCheckpoint = held;
     },
 
-    breatheTempo: (phrase, amount) => {
+    breatheTempo: (choice) => {
       const s = get();
-      const end = s.clips.reduce((m, c) => Math.max(m, c.startBar + c.lengthBars), 1);
-      const [from, to] = s.loopRegion.enabled ? [s.loopRegion.inBar, s.loopRegion.outBar] : [1, end];
-      const out = breathe(s.tempoPoints, songTempo(s), songMeterOf(s), { from, to, phrase, amount }, () => uid('tempo'));
+      const meter = songMeterOf(s);
+      const opts = breatheOptions(s, meter, choice);
+      if (typeof opts === 'string') return opts;
+      // (The quick menu items' points are marked too, so Breathe… can redo them)
+      const fresh = new Set<string>();
+      const newId = () => {
+        const id = uid('tempo');
+        fresh.add(id);
+        return id;
+      };
+      const out = breathe(s.tempoPoints, songTempo(s), meter, opts, newId);
       if (typeof out === 'string') return out;
-      retempo(() => out);
+      retempo(() => out.map((p) => (fresh.has(p.id) && !p.source ? { ...p, source: 'breathe' as const } : p)));
       return null;
     },
     scaleTempo: (factor) => {

@@ -822,7 +822,7 @@ const EXPRESSIVE: Lesson = {
     },
     {
       title: 'Let it breathe',
-      body: 'Close the piano roll and open the **Song** menu: **Breathe** eases the tempo back into the end of every phrase and picks it up again after, and slows into the last phrase, as a pianist playing rubato does. With the loop on it breathes only the loop; press **L** to turn the loop off for the whole song.',
+      body: 'Close the piano roll and open the **Song** menu: **Breathe** eases the tempo back into the end of every phrase and picks it up again after, and slows into the last phrase, as a pianist playing rubato does. With the loop on it breathes only the loop; press **L** to turn the loop off for the whole song. **Breathe…** lets you end phrases at your markers or where the music rests, and glide back up after each downbeat.',
       target: '#menu-song',
       task: { hint: 'Song › Breathe', begin: () => tl().tempoPoints.length, done: (n) => tl().tempoPoints.length > (n as number) },
     },
