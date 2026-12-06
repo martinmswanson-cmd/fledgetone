@@ -7,7 +7,7 @@
  */
 import { isDropTrack } from '../store/dropMoves';
 import { GROOVE_FEELS } from '../store/grooveFeels';
-import { drummerGroove } from '../store/drumGroove';
+import { drummerGroove, withFeel } from '../store/drumGroove';
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, FolderOpen, History, Mic, Minus, Monitor, Plus, Save } from 'lucide-react';
 import { retryAutosave, useLastSession, useSongMeter, useTimelineStore } from '../store/timelineStore';
@@ -19,7 +19,7 @@ import { clearPreviousSession } from '../store/project';
 import { STARTER_GROUPS, STARTERS } from '../store/starters';
 import { INSTRUMENTS } from '../audio/instrumentCatalog';
 import { keyOf, NOTE_NAMES } from '../store/songKey';
-import { DRUM_STYLES, FILLS, drummer, type DrumStyle } from '../store/smartTools';
+import { DRUM_STYLES, FILLS, drummer, drummerFeel, type DrumStyle } from '../store/smartTools';
 import { fillClipBar } from '../store/smartActions';
 import { CHORD_STYLES, chordNotesFor, PROGRESSIONS, progressionChords, type ChordStyle, type Progression } from '../store/smartTools';
 import { fitToInstrument } from '../store/smartActions';
@@ -410,15 +410,19 @@ const DrummerSheet: React.FC = () => {
     const len = sec.to - sec.from;
     const bars = Math.max(1, Math.round((len * meter.den) / meter.num));
     const notes = drummer(style, bars, 0.5, bars >= 4 ? 4 : 0, nextDrumSeed(), pocketNoteId, meter).filter((n) => n.startOffset < len - 1e-6);
-    // (A measured feel on the cell stays: the style's swing goes under it)
+    // (A measured feel on the cell stays: the style's swing goes under it. Else the style's own feel,
+    // if it has one; a feel the last style put on goes with it)
     inOneStep(() => {
       const before = cellClip(track.id, sec, false);
-      const old = useTimelineStore.getState().clips.find((c) => c.id === before)?.groove;
+      const had = useTimelineStore.getState().clips.find((c) => c.id === before)?.groove;
+      const last = cellDrumStyles.get(cellKey(track.id, sec.from));
+      const old = had?.feel && last && had.feel.id === drummerFeel(last) ? withFeel(had, null) : had;
       editCell(track.id, sec, () => notes);
       cellDrumStyles.set(cellKey(track.id, sec.from), style);
       const id = cellClip(track.id, sec, false);
       const groove = DRUM_STYLES.find((d) => d.id === style)?.groove;
-      if (id) useTimelineStore.getState().setClipGroove(id, drummerGroove(old, groove), false);
+      const feel = drummerFeel(style);
+      if (id) useTimelineStore.getState().setClipGroove(id, !old?.feel && feel ? withFeel(groove, { id: feel, amount: 1 }) : drummerGroove(old, groove), false);
     });
     close();
   };

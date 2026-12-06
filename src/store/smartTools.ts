@@ -694,18 +694,20 @@ const RIDE = 'D#2';
 const COWBELL = 'G#2';
 
 export type DrumStyle =
-  | 'house' | 'rock' | 'hiphop' | 'trap' | 'dnb' | 'funk' | 'dembow' | 'halftime' | 'syncDrop'
+  | 'house' | 'rock' | 'hiphop' | 'trap' | 'dnb' | 'break' | 'funk' | 'dembow' | 'halftime' | 'syncDrop'
   | 'waltz' | 'jig' | 'march' | 'shuffle' | 'swing' | 'bossa' | 'calypso' | 'maqsum' | 'battle' | 'tribal' | 'blast' | 'heartbeat' | 'brushes';
 /**
  * The drummer's styles. A style with a `meter` is written in it (a waltz in 3/4, a jig in 6/8);
- * the others follow the song's time signature. A style with a `groove` gives its clip that swing.
+ * the others follow the song's time signature. A style with a `groove` gives its clip that swing,
+ * and one with a `feel` gives it that measured feel (an id in grooveFeels.ts) unless another is picked.
  */
-export const DRUM_STYLES: ReadonlyArray<{ id: DrumStyle; name: string; bpm: string; meter?: { num: number; den: number }; groove?: { swing: number; grid: 8 | 16 } }> = [
+export const DRUM_STYLES: ReadonlyArray<{ id: DrumStyle; name: string; bpm: string; meter?: { num: number; den: number }; groove?: { swing: number; grid: 8 | 16 }; feel?: string }> = [
   { id: 'house', name: 'Four on the floor (house, disco, techno)', bpm: '118–130' },
   { id: 'rock', name: 'Backbeat (rock, pop)', bpm: '90–140' },
   { id: 'hiphop', name: 'Boom bap (hip-hop)', bpm: '85–98' },
   { id: 'trap', name: 'Rap beat (half time, hat rolls)', bpm: '130–150' },
   { id: 'dnb', name: 'Two-step (drum & bass)', bpm: '170–176' },
+  { id: 'break', name: 'Breakbeat (jungle, artcore)', bpm: '165–180', feel: 'artcoreBreathe' },
   { id: 'funk', name: 'Funk (ghost notes)', bpm: '95–115' },
   { id: 'dembow', name: 'Dembow (reggaeton)', bpm: '88–100' },
   { id: 'halftime', name: 'Half time (ballad, cinematic)', bpm: '60–90' },
@@ -724,6 +726,9 @@ export const DRUM_STYLES: ReadonlyArray<{ id: DrumStyle; name: string; bpm: stri
   { id: 'heartbeat', name: 'Heartbeat (horror, no kit)', bpm: '60–80' },
   { id: 'brushes', name: 'Brushes (ballad, city at night)', bpm: '60–110', groove: { swing: 0.35, grid: 8 } },
 ];
+
+/** The measured feel a Drummer clip gets: the one picked (`picked`), else the style's own, else none (''). */
+export const drummerFeel = (style: DrumStyle, picked = ''): string => picked || DRUM_STYLES.find((d) => d.id === style)?.feel || '';
 
 /**
  * One measure of a style at an intensity (0 sparse to 1 busy), as [step of 16th, drum, velocity],
@@ -773,6 +778,9 @@ function styleBar(style: DrumStyle, intensity: number, bar: number, rnd: () => n
       add([4, 12], SNARE, 0.92);
       add(busy ? sixteenths : eighths, HAT, 0.48);
       if (mid) add([14], OPEN, 0.55);
+      break;
+    case 'break':
+      hits.push(...breakBar(intensity, bar, rnd, steps));
       break;
     case 'funk':
       add([0, 3, 10], KICK, 0.92);
@@ -933,6 +941,62 @@ function styleBar(style: DrumStyle, intensity: number, bar: number, rnd: () => n
     }
   }
   return hits;
+}
+
+/**
+ * One measure of the breakbeat (jungle, artcore): a chopped-up break played on a kit. The kick on
+ * one and the "and" of three (and of one too, from steady), the snare on two and four, soft ghost
+ * snares and kicks between them, hat 8ths (a ride when busy) that open up on the last "and". With
+ * Energy past halfway it rearranges the break bar to bar, as a producer chops one: the halves of
+ * the bar swapped, a snare rush into the next bar, a kick dropped, a flam on the backbeat. The
+ * first measure is always the plain break, so the part states it before it plays with it.
+ * Written for 16 16ths; a longer measure plays its start again, a shorter one is cut (3/4 and 6/8
+ * keep two snares a measure).
+ */
+function breakBar(intensity: number, bar: number, rnd: () => number, steps: number): Array<[number, string, number]> {
+  const mid = intensity > 0.33;
+  const busy = intensity > 0.66;
+  // Ghosts at about a quarter to a third of full (the drummer's own jitter keeps them under 0.4)
+  const ghost = () => 0.25 + rnd() * 0.05;
+  let hits: Array<[number, string, number]> = [
+    [0, KICK, 0.95],
+    [10, KICK, 0.9],
+    [4, SNARE, 0.92],
+    [12, SNARE, 0.92],
+    [7, SNARE, ghost()],
+    [9, SNARE, ghost()],
+  ];
+  if (mid) hits.push([2, KICK, 0.72], [15, SNARE, ghost()]);
+  // The second bar of each pair answers the first: a ghost kick before the backbeat, a ghost on the "e" of one
+  if (mid && bar % 2 === 1) hits.push([11, KICK, 0.3], [1, SNARE, ghost()]);
+  for (let s = 0; s < 16; s += 2) hits.push([s, busy ? RIDE : HAT, s % 4 === 0 ? 0.55 : 0.45]);
+  if (busy || (mid && bar % 2 === 1)) hits.push([14, OPEN, 0.55]);
+
+  // The chops: more of them with more energy, none below halfway, never in the first measure
+  const chance = bar === 0 ? 0 : Math.max(0, Math.min(1, (intensity - 0.4) / 0.6)) * 0.85;
+  const edits = rnd() < chance ? (busy && rnd() < chance * 0.5 ? 2 : 1) : 0;
+  const picked = new Set<number>();
+  for (let e = 0; e < edits; e++) picked.add(Math.floor(rnd() * 4));
+  // Half-bar swap: the second half's slice plays first (the backbeat lands on two and four still)
+  if (picked.has(0)) hits = hits.map(([s, d, v]) => [(s + 8) % 16, d, v]);
+  // A dropped kick: the last full one of the bar goes, leaving a hole
+  if (picked.has(2)) {
+    const last = maxOf(hits.filter(([, d, v]) => d === KICK && v > 0.5).map(([s]) => s));
+    hits = hits.filter(([s, d, v]) => !(d === KICK && v > 0.5 && s === last));
+  }
+  // A snare rush in 32nds over the last beat's second half, getting louder into the next bar
+  if (picked.has(1)) {
+    hits = hits.filter(([s, d]) => !(d === SNARE && s >= 14));
+    [14, 14.5, 15, 15.5].forEach((s, i) => hits.push([s, SNARE, 0.5 + i * 0.08]));
+  }
+  // A flam: a soft grace note a 32nd before a backbeat
+  if (picked.has(3)) hits.push([(rnd() < 0.5 ? 4 : 12) - 0.5, SNARE, ghost()]);
+
+  // Into the measure: its start again past 16, cut short below (with a snare on three in 3/4 and 6/8)
+  const out: Array<[number, string, number]> = [];
+  for (const [s, d, v] of hits) for (let at = s; at < steps; at += 16) out.push([at, d, v]);
+  if (steps === 12) out.push([8, SNARE, 0.92]);
+  return out;
 }
 
 const QUIET_STYLES = new Set<DrumStyle>(['heartbeat', 'bossa', 'swing', 'waltz', 'brushes']);
