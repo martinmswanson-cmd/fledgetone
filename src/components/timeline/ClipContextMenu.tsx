@@ -3,7 +3,7 @@
  * clip, insert pattern, paste, load audio, smart tools), and the menu items other menus share.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Dices, Drum, Music4, Grid3x3, AudioLines, Layers, ArrowRightToLine, AudioWaveform, ClipboardPaste, Copy, CopyPlus, FileAudio, FlipHorizontal2, Piano, Plus, Repeat2, Scissors, Shuffle, Slice, Trash2, Sigma, ChevronsRight, Link2, Unlink } from 'lucide-react';
+import { Dices, Drum, Music4, Grid3x3, AudioLines, Layers, ArrowRightToLine, AudioWaveform, ClipboardPaste, Copy, CopyPlus, FileAudio, FlipHorizontal2, Piano, Plus, Repeat2, Scissors, Shuffle, Slice, Trash2, Sigma, ChevronsRight, Link2, Unlink, Hand } from 'lucide-react';
 import { reverseBlock } from '../../store/reverseActions';
 import { openResample } from './resampleDialogStore';
 import { doubleClip } from '../../store/vocalActions';
@@ -16,6 +16,7 @@ import { canMoveClipBetween, isAudioKind, isDropKind, isDrumKind } from '../../a
 import { isMixTrack } from '../../store/buses';
 import { bassForChords, chordsForMelody, fillClipBar, rollClipDrums, useSmartDialog } from '../../store/smartActions';
 import { FILLS } from '../../store/smartTools';
+import { openSplitHands } from './splitHandsDialogStore';
 import { menuClass, useKeepOnScreen, useMenuDismiss } from './menuHooks';
 import { dropAudioFiles, pickAudioFiles } from './audioFiles';
 import { openArrange } from './arrangeDialogStore';
@@ -244,6 +245,15 @@ export const ClipContextMenu: React.FC<ClipContextMenuProps> = ({ menu, onClose,
                 if (!made) return 'This clip has no notes to write a bass line under.';
                 showToast('A bass line on a new track, on the roots of these chords');
               }),
+            },
+            {
+              key: 'splitHands',
+              label: 'Split hands…',
+              shortcut: takeCount > 1 ? 'flatten first' : patternSize(s.clips, menuClip?.pattern) > 1 ? 'make unique first' : 'left hand to a new track',
+              icon: <Hand className="w-3.5 h-3.5" />,
+              onClick: run(() => openSplitHands(menu.clipId!)),
+              // A take folder or linked clips: split it once it's one clip of its own
+              disabled: takeCount > 1 || patternSize(s.clips, menuClip?.pattern) > 1,
             },
             {
               key: 'accompany',
