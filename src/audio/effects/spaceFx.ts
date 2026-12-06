@@ -3,11 +3,11 @@ import type { TrackFx } from '../../store/timelineTypes';
 import { ECHO_BEATS, REVERB_DECAY_MAX } from '../../store/timelineTypes';
 import { writeTime } from './lightFx';
 import { paramSetter as smoothParamSetter } from './smoothParam';
-import { INSERT_ROOM, insertRoomChannels, insertRoomChannelsSoon, ROOM_STYLES } from './roomIR';
+import { INSERT_ROOM, insertRoomChannels, insertRoomChannelsSoon, ROOM_STYLES, type InsertStyle } from './roomIR';
 import { keepOn } from '../keepOn';
 import { decodeSound, useSoundLibrary } from '../soundLibrary';
 import { roomImpulse } from './busEffects';
-import { knowRecordedRooms } from '../effectTails';
+import { knowRecordedRooms, REVERB_SYNC_MAX_SECONDS, reverbPreSeconds } from '../effectTails';
 
 /**
  * The Delay and Reverb inserts: a track's own echoes and room, as against the shared master
@@ -116,16 +116,17 @@ export function createEcho(settings: TrackFx['echo'], bpm: number): EchoUnit {
 
 /**
  * A reverb insert's impulse response at a middle decay of `decay` seconds: a designed room
- * (roomIR.ts's INSERT_ROOM: early reflections, then a tail whose highs die sooner than its lows,
- * different on each side), as loud on music as the plain noise tail it took over from.
+ * (`room`, roomIR.ts's INSERT_ROOM unless another is chosen: early reflections, then a tail whose
+ * highs die sooner than its lows, different on each side), as loud on music as the plain noise
+ * tail it took over from.
  */
-export function reverbImpulse(raw: BaseAudioContext, decay: number): AudioBuffer {
-  return impulseOf(raw, insertRoomChannels(insertDecay(decay), raw.sampleRate));
+export function reverbImpulse(raw: BaseAudioContext, decay: number, room: InsertStyle = INSERT_ROOM as InsertStyle): AudioBuffer {
+  return impulseOf(raw, insertRoomChannels(insertDecay(decay), raw.sampleRate, room));
 }
 
 /** reverbImpulse made while the page plays, a few milliseconds at a time (see roomIR.ts madeSoon). */
-export async function reverbImpulseSoon(raw: BaseAudioContext, decay: number): Promise<AudioBuffer> {
-  return impulseOf(raw, await insertRoomChannelsSoon(insertDecay(decay), raw.sampleRate));
+export async function reverbImpulseSoon(raw: BaseAudioContext, decay: number, room: InsertStyle = INSERT_ROOM as InsertStyle): Promise<AudioBuffer> {
+  return impulseOf(raw, await insertRoomChannelsSoon(insertDecay(decay), raw.sampleRate, room));
 }
 
 const insertDecay = (decay: number) => Math.max(0.05, Math.min(REVERB_DECAY_MAX, decay));
@@ -141,11 +142,18 @@ function impulseOf(raw: BaseAudioContext, [l, r]: [Float32Array<ArrayBuffer>, Fl
 }
 
 export interface ReverbUnit extends SpaceUnit {
-  set: (s: TrackFx['reverb'], ramp: number) => void;
+  /** `bpm`: the song's tempo, which a pre-delay set to a note value follows. */
+  set: (s: TrackFx['reverb'], bpm: number, ramp: number) => void;
 }
 
 /** Seconds a live Reverb insert's tail takes to come in once its first room is made (see createReverb). */
 const FIRST_TAIL_FADE = 0.03;
+/**
+ * Seconds a live Reverb insert takes to move over to a new room (another style, decay or
+ * recording): the sound goes into the new room over this while the old one rings out what it
+ * already heard, as the master reverb does (busEffects.ts), so nothing drops out or clicks.
+ */
+const ROOM_SWAP_FADE = 0.05;
 
 // A recorded room's length, for how long a Reverb insert rings (effectTails.ts has no audio in it)
 knowRecordedRooms((soundId) => useSoundLibrary.getState().metas[soundId]?.seconds);
@@ -176,10 +184,13 @@ export async function prepareRecordedRooms(soundIds: readonly string[], rate: nu
 
 /**
  * input -> dry, plus input -> pre-delay -> convolver (the tail) -> tone low-pass -> wet. The tail
- * is a designed room `decay` long, or a recorded one (`room`: an impulse response in the sound
- * library, played at the level the browser's convolver sets for it).
+ * is a designed room `decay` long (`roomStyle`: the chamber unless another is chosen), or a
+ * recorded one (`room`: an impulse response in the sound library, played at the level the
+ * browser's convolver sets for it). The pre-delay is in ms, or a note value at `bpm` (`preSync`).
+ * Live, a new room while it plays gets a convolver of its own that the sound moves over to, the
+ * old one ringing out what it heard and then let go (ROOM_SWAP_FADE).
  */
-export function createReverb(settings: TrackFx['reverb']): ReverbUnit {
+export function createReverb(settings: TrackFx['reverb'], bpm: number): ReverbUnit {
   const input = new Tone.Gain(1);
   input.channelCount = 2;
   input.channelCountMode = 'explicit';
@@ -189,9 +200,8 @@ export function createReverb(settings: TrackFx['reverb']): ReverbUnit {
   const into = input.input as unknown as AudioNode;
   const out = output.input as unknown as AudioNode;
   const dry = raw.createGain();
-  const pre = raw.createDelay(0.25);
-  const convolver = raw.createConvolver();
-  convolver.normalize = false;
+  // (Long enough for a pre-delay in time with a slow song: a 1/8 note at 30 BPM)
+  const pre = raw.createDelay(REVERB_SYNC_MAX_SECONDS);
   const tone = raw.createBiquadFilter();
   tone.type = 'lowpass';
   tone.Q.value = 0.5;
@@ -202,49 +212,104 @@ export function createReverb(settings: TrackFx['reverb']): ReverbUnit {
   // while a part plays starts on whatever it hears then, which could come in with a click
   const gate = offline ? null : raw.createGain();
   if (gate) gate.gain.value = 0;
+  const tailOut: AudioNode = gate ?? tone;
+  /** A convolver with its own feed (the sound moves between two when the room changes) and its own level (to fade one still ringing when a third comes). */
+  interface Tail {
+    feed: GainNode;
+    convolver: ConvolverNode;
+    level: GainNode;
+  }
+  const makeTail = (feedGain: number): Tail => {
+    const feed = raw.createGain();
+    feed.gain.value = feedGain;
+    const convolver = raw.createConvolver();
+    convolver.normalize = false;
+    const level = raw.createGain();
+    pre.connect(feed);
+    feed.connect(convolver);
+    convolver.connect(level);
+    level.connect(tailOut);
+    return { feed, convolver, level };
+  };
+  const dropTail = (t: Tail) => [t.feed, t.convolver, t.level].forEach((n) => n.disconnect());
   // In an export the tail is never switched off part way between notes (see keepOn.ts)
   const letGo = keepOn(into);
   into.connect(dry);
   dry.connect(out);
   into.connect(pre);
-  pre.connect(convolver);
-  if (gate) {
-    convolver.connect(gate);
-    gate.connect(tone);
-  } else convolver.connect(tone);
+  let tail = makeTail(1);
+  if (gate) gate.connect(tone);
   tone.connect(wet);
   wet.connect(out);
+  /** The tail ringing out after the last change of room, and its timer to be let go */
+  let ringing: { tail: Tail; timer: ReturnType<typeof setTimeout> } | null = null;
   let decay = -1;
+  let style: InsertStyle | undefined;
   let recorded: string | undefined;
   let made = 0;
   let gone = false;
   const play = (buffer: AudioBuffer, normalize: boolean) => {
-    const first = !convolver.buffer;
-    // (The level is the convolver's to set for a recording, ours for a designed room)
-    convolver.normalize = normalize;
-    convolver.buffer = buffer;
-    if (first && gate) {
-      const at = raw.currentTime;
-      gate.gain.setValueAtTime(0, at);
-      gate.gain.linearRampToValueAtTime(1, at + FIRST_TAIL_FADE);
+    const first = !tail.convolver.buffer;
+    if (first || offline) {
+      // (The level is the convolver's to set for a recording, ours for a designed room)
+      tail.convolver.normalize = normalize;
+      tail.convolver.buffer = buffer;
+      if (first && gate) {
+        const at = raw.currentTime;
+        gate.gain.setValueAtTime(0, at);
+        gate.gain.linearRampToValueAtTime(1, at + FIRST_TAIL_FADE);
+      }
+      return;
     }
+    // Live, into a new convolver: the sound moves over to it while the old one rings out (handed
+    // a new room, a convolver drops what it was ringing at once: the tail stopped dead)
+    const at = raw.currentTime + 0.005;
+    if (ringing) {
+      // The one still ringing from the change before is faded out quickly and let go
+      const old = ringing.tail;
+      clearTimeout(ringing.timer);
+      old.level.gain.setValueAtTime(1, at);
+      old.level.gain.linearRampToValueAtTime(0, at + ROOM_SWAP_FADE);
+      setTimeout(() => dropTail(old), (ROOM_SWAP_FADE + 0.1) * 1000);
+      ringing = null;
+    }
+    const before = tail;
+    tail = makeTail(0);
+    tail.convolver.normalize = normalize;
+    tail.convolver.buffer = buffer;
+    before.feed.gain.setValueAtTime(1, at);
+    before.feed.gain.linearRampToValueAtTime(0, at + ROOM_SWAP_FADE);
+    tail.feed.gain.setValueAtTime(0, at);
+    tail.feed.gain.linearRampToValueAtTime(1, at + ROOM_SWAP_FADE);
+    // Let go once it has rung out all it heard
+    const seconds = (before.convolver.buffer?.duration ?? 0) + ROOM_SWAP_FADE + 0.2;
+    const entry = {
+      tail: before,
+      timer: setTimeout(() => {
+        if (ringing === entry) ringing = null;
+        dropTail(before);
+      }, seconds * 1000),
+    };
+    ringing = entry;
   };
-  const set: ReverbUnit['set'] = (s, ramp) => {
+  const set: ReverbUnit['set'] = (s, tempo, ramp) => {
     // A new tail only when its room changes: another recording, or a designed room of another
-    // length (to the nearest 50 ms)
+    // style or length (to the nearest 50 ms)
     const d = Math.round(s.decay * 20) / 20;
-    if (s.room !== recorded || (!s.room && d !== decay)) {
+    const st: InsertStyle = s.roomStyle && ROOM_STYLES[s.roomStyle] ? s.roomStyle : (INSERT_ROOM as InsertStyle);
+    if (s.room !== recorded || (!s.room && (d !== decay || st !== style))) {
       recorded = s.room;
       decay = s.room ? -1 : d;
+      style = s.room ? undefined : st;
       const mine = ++made;
       // At once for an export (its rooms made beforehand, a little at a time: prepareRooms and
       // prepareRecordedRooms in exportWav.ts); live, a few milliseconds at a time (a long room
       // takes a few tenths of a second, more away from 44.1 kHz, where it's resampled), the tail
       // before playing on until it's ready (Play waits for a first one, see liveTracks.ts liveSoundsReady)
       const designed = () => {
-        if (offline) play(reverbImpulse(raw, d), false);
+        if (offline) play(reverbImpulse(raw, d, st), false);
         else
-          void reverbImpulseSoon(raw, d).then((buffer) => {
+          void reverbImpulseSoon(raw, d, st).then((buffer) => {
             if (mine === made && !gone) play(buffer, false);
           });
       };
@@ -264,21 +329,26 @@ export function createReverb(settings: TrackFx['reverb']): ReverbUnit {
           }
         );
     }
-    // (The room answers after its own short pre-delay: the knob's is the whole of it, where it can be)
-    setParam(pre.delayTime, Math.max(0, Math.min(0.2, s.preDelay / 1000) - (s.room ? 0 : ROOM_STYLES[INSERT_ROOM].preDelay)), ramp);
+    // (The room answers after its own short pre-delay: the setting's is the whole of it, where it can be)
+    setParam(pre.delayTime, Math.max(0, reverbPreSeconds(s, tempo) - (s.room ? 0 : ROOM_STYLES[st].preDelay)), ramp);
     setParam(tone.frequency, s.tone, ramp);
     const [w, dr] = mixGains(s.mix);
     setParam(wet.gain, w, ramp);
     setParam(dry.gain, dr, ramp);
   };
-  set(settings, 0);
+  set(settings, bpm, 0);
   return {
     input,
     output,
     set,
     dispose: () => {
       gone = true;
-      [dry, pre, convolver, gate, tone, wet].forEach((n) => n?.disconnect());
+      if (ringing) {
+        clearTimeout(ringing.timer);
+        dropTail(ringing.tail);
+      }
+      dropTail(tail);
+      [dry, pre, gate, tone, wet].forEach((n) => n?.disconnect());
       letGo();
       input.dispose();
       output.dispose();

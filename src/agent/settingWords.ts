@@ -60,6 +60,8 @@ const SETTING_WORDS: Readonly<Record<string, string>> = {
   pingPong: 'ping-pong',
   decay: 'decay',
   preDelay: 'pre-delay',
+  preSync: 'pre-delay in time',
+  roomStyle: 'room',
   timing: 'timing',
   dynamics: 'dynamics',
   pitch: 'pitch',

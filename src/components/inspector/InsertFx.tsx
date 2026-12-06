@@ -10,7 +10,7 @@ import { pickAudioFiles } from '../timeline/audioFiles';
 import { useTimelineStore } from '../../store/timelineStore';
 import { DuckShapeEditor } from './DuckShapeEditor';
 import { depthDb } from '../../audio/effects/duckShape';
-import type { EchoTime, FilterSlope, FilterType, GateRate, PumpTrigger, Track, TrackFx } from '../../store/timelineTypes';
+import type { EchoTime, FilterSlope, FilterType, GateRate, InsertRoomStyle, PumpTrigger, ReverbSyncTime, Track, TrackFx } from '../../store/timelineTypes';
 import {
   defaultTrackFx,
   FILTER_CUTOFF_MAX,
@@ -22,9 +22,11 @@ import {
   ECHO_TONE_MAX,
   ECHO_TONE_MIN,
   GATE_RATES,
+  INSERT_ROOM_STYLES,
   REVERB_DECAY_MAX,
   REVERB_DECAY_MIN,
   REVERB_PREDELAY_MAX,
+  REVERB_SYNC_TIMES,
   LOFI_TONE_MAX,
   LOFI_TONE_MIN,
   PUMP_RELEASE_MAX,
@@ -38,6 +40,8 @@ import { lofiBits } from '../../audio/effects/lightFx';
 import { HUMAN_MAX_CENTS, HUMAN_MAX_DYNAMICS, HUMAN_MAX_LATE } from '../../audio/human';
 import { INSTRUMENTS } from '../../audio/instrumentCatalog';
 import { isReturn } from '../../store/buses';
+import { ROOM_STYLES } from '../../audio/effects/roomIR';
+import { reverbPreSeconds } from '../../audio/effectTails';
 
 interface SliderProps {
   label: string;
@@ -367,20 +371,53 @@ const EchoPanel: React.FC<{ track: Track }> = ({ track }) => {
   );
 };
 
+/** The Reverb insert's designed rooms, by their short names, each with what it sounds like. */
+const ROOM_SHORT: Record<InsertRoomStyle, string> = { chamber: 'Chamber', hall: 'Hall', plate: 'Plate', church: 'Church', studio: 'Studio' };
+const REVERB_ROOM_OPTIONS = INSERT_ROOM_STYLES.map((id) => ({ value: id, label: ROOM_SHORT[id], title: ROOM_STYLES[id].about })) as ReadonlyArray<{ value: InsertRoomStyle | ''; label: string; title: string }>;
+/** The pre-delay in time with the song: off (in ms), or a note value. */
+const REVERB_SYNC_OPTIONS: ReadonlyArray<{ value: ReverbSyncTime | ''; label: string; title: string }> = [
+  { value: '', label: 'Off', title: 'Pre-delay in milliseconds, set with the slider' },
+  ...REVERB_SYNC_TIMES.map((t) => ({ value: t, label: t, title: `Pre-delay of a ${t} note at the song's tempo, following tempo changes` })),
+];
+
 /** Reverb (after the Delay): a room of the track's own. */
 const ReverbPanel: React.FC<{ track: Track }> = ({ track }) => {
   const fx = { ...defaultTrackFx(), ...track.fx };
   const d = defaultTrackFx();
   const r = fx.reverb;
+  const bpm = useTimelineStore((s) => s.bpm);
   const set = (patch: Partial<TrackFx['reverb']>, record = false) => useTimelineStore.getState().setTrackFx(track.id, 'reverb', patch, record);
   const accent = '#22d3ee';
   // Decay on a log scale: as much travel for 0.3 to 2 s as for 2 to 12 s
   const decayPos = (v: number) => Math.log(v / REVERB_DECAY_MIN) / Math.log(REVERB_DECAY_MAX / REVERB_DECAY_MIN);
   const decayS = (x: number) => Math.round(REVERB_DECAY_MIN * (REVERB_DECAY_MAX / REVERB_DECAY_MIN) ** x * 20) / 20;
+  // (In time with the song, the slider shows the note's length and can't be moved)
+  const syncedMs = r.preSync ? Math.round(reverbPreSeconds(r, bpm) * 1000) : null;
   return (
     <InsertPanel title="Reverb" icon={<Sparkle className="w-3.5 h-3.5" style={{ color: accent }} />} on={r.on} onToggle={() => set(r.on ? { on: false } : switchOn(track, r.mix, d.reverb.mix), true)} accent={accent}>
+      <FxChoice
+        label="Room"
+        value={r.room ? '' : (r.roomStyle ?? 'chamber')}
+        options={REVERB_ROOM_OPTIONS}
+        onChange={(style) => set({ roomStyle: style || undefined, room: undefined }, true)}
+        accent={accent}
+        disabled={!r.on || !!r.room}
+      />
       <FxSlider label="Decay" value={decayPos(r.decay)} min={0} max={1} step={0.001} format={(x) => `${decayS(x).toFixed(2)} s`} onChange={(x) => set({ decay: decayS(x) })} reset={decayPos(d.reverb.decay)} accent={accent} disabled={!r.on || !!r.room} />
-      <FxSlider label="Pre-delay" value={r.preDelay} min={0} max={REVERB_PREDELAY_MAX} step={1} format={(v) => `${Math.round(v)} ms`} onChange={(preDelay) => set({ preDelay })} reset={d.reverb.preDelay} accent={accent} disabled={!r.on} />
+      <FxSlider
+        label="Pre-delay"
+        value={syncedMs === null ? r.preDelay : Math.min(REVERB_PREDELAY_MAX, syncedMs)}
+        min={0}
+        max={REVERB_PREDELAY_MAX}
+        step={1}
+        format={(v) => `${Math.round(syncedMs ?? v)} ms`}
+        onChange={(preDelay) => set({ preDelay })}
+        reset={d.reverb.preDelay}
+        accent={accent}
+        disabled={!r.on || syncedMs !== null}
+        locked={syncedMs !== null}
+      />
+      <FxChoice label="Sync" value={r.preSync ?? ''} options={REVERB_SYNC_OPTIONS} onChange={(t) => set({ preSync: t || undefined }, true)} accent={accent} disabled={!r.on} />
       <FxSlider label="Tone" value={toneLog(r.tone)} min={0} max={1} step={0.001} format={(x) => formatHz(toneHz(x))} onChange={(x) => set({ tone: Math.round(toneHz(x)) })} reset={toneLog(d.reverb.tone)} accent={accent} disabled={!r.on} />
       <FxSlider label="Mix" value={r.mix} min={0} max={1} step={0.01} format={pct} onChange={(mix) => set({ mix })} reset={d.reverb.mix} accent={accent} disabled={!r.on} />
       <ReverbRoom room={r.room} disabled={!r.on} onChange={(room) => set({ room }, true)} />
@@ -411,12 +448,12 @@ const ReverbRoom: React.FC<{ room: string | undefined; disabled: boolean; onChan
   return (
     <div className={`flex flex-col gap-1 text-[10px] font-mono ${disabled ? 'opacity-50' : ''}`} aria-label="The reverb's room">
       <div className="flex items-center gap-1.5">
-        <span className="w-16 shrink-0 text-forge-muted uppercase">Room</span>
-        <span className="flex-1 truncate text-forge-text" title={room ? `${name ?? 'A recorded room'}: its recording sets the length of the tail, so Decay is set aside` : 'A designed room, as long as Decay says'}>
-          {room ? (name ?? 'Recorded room') : 'Designed'}
+        <span className="w-16 shrink-0 text-forge-muted uppercase">Recorded</span>
+        <span className="flex-1 truncate text-forge-text" title={room ? `${name ?? 'A recorded room'}: its recording sets the length of the tail, so Room and Decay are set aside` : 'None: the room chosen above, as long as Decay says'}>
+          {room ? (name ?? 'Recorded room') : 'None'}
         </span>
         {room && (
-          <button type="button" disabled={disabled} onClick={() => onChange(undefined)} title="Back to the designed room (Decay works again)" aria-label="Use the designed room" className="p-0.5 rounded border border-forge-border text-forge-muted hover:text-white">
+          <button type="button" disabled={disabled} onClick={() => onChange(undefined)} title="Back to the room chosen above (Decay works again)" aria-label="Use the designed room" className="p-0.5 rounded border border-forge-border text-forge-muted hover:text-white">
             <X className="w-3 h-3" />
           </button>
         )}

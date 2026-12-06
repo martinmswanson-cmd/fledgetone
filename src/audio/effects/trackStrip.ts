@@ -485,9 +485,10 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   let lofi: LightLofi | null = null;
   let echo: EchoUnit | null = null;
   let reverb: ReverbUnit | null = null;
-  /** The tempo the Delay follows, and its settings as last applied. */
+  /** The tempo the Delay (and a Reverb's pre-delay in time) follows, and their settings as last applied. */
   let tempo = 120;
   let echoSettings: Track['fx']['echo'] | null = null;
+  let reverbSettings: Track['fx']['reverb'] | null = null;
   let gateUnit: LightGate | null = null;
   let gateRate: GateRate | null = null;
   /** The drum kits' fold to mono, after the other inserts (see above), and which: all of it, or under KIT_WIDTH_FROM_HZ. */
@@ -801,7 +802,8 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
           echo?.set(fx.echo, tempo, ramp);
           break;
         case 'reverb':
-          reverb?.set(fx.reverb, ramp);
+          reverbSettings = fx.reverb;
+          reverb?.set(fx.reverb, tempo, ramp);
           break;
         case 'gate':
           gateUnit?.setShape(fx.gate.depth, fx.gate.length);
@@ -993,6 +995,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       if (bpm === tempo) return;
       tempo = bpm;
       if (echo && echoSettings) echo.set(echoSettings, tempo, 0.05);
+      if (reverb && reverbSettings?.preSync) reverb.set(reverbSettings, tempo, 0.05);
     },
     setOutput: (target) => {
       if (target === output) return;
@@ -1172,11 +1175,13 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       }
 
       if (fx.reverb?.on) {
-        if (reverb) reverb.set(fx.reverb, ramp);
-        else reverb = createReverb(fx.reverb);
+        reverbSettings = fx.reverb;
+        if (reverb) reverb.set(fx.reverb, tempo, ramp);
+        else reverb = createReverb(fx.reverb, tempo);
       } else if (reverb) {
         retired.push(reverb);
         reverb = null;
+        reverbSettings = null;
       }
 
       if (fx.gate?.on) {
