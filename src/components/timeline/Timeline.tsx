@@ -37,6 +37,7 @@ import { VariationsDialog } from './VariationsDialog';
 import { TuneDialog } from './TuneDialog';
 import { SmartDialog } from './SmartDialog';
 import { SplitHandsDialog } from './SplitHandsDialog';
+import { OrchestrateDialog } from './OrchestrateDialog';
 import { ArrangeDialog } from './ArrangeDialog';
 import { BreatheDialog } from './BreatheDialog';
 import { NewAudioTrackDrop } from './NewAudioTrackDrop';
@@ -601,6 +602,7 @@ export const Timeline: React.FC = () => {
       <BreatheDialog />
       <SmartDialog />
       <SplitHandsDialog />
+      <OrchestrateDialog />
       <ArrangeDialog />
       {takesClipId && <TakesDialog clipId={takesClipId} onClose={() => useUiStore.getState().setTakesClip(null)} />}
       {pluginBrowser && (
