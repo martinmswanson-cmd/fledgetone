@@ -8,7 +8,7 @@ import type { Clip, InstrumentKey, NoteEvent } from './timelineTypes';
 import { TOTAL_BARS, uid } from './timelineTypes';
 import { detectKey, keyOf } from './songKey';
 import type { SongKey } from './songKey';
-import { accompany, ACCOMP_STYLES, bassFromChords, chordNameIn, chordNotesFor, chordSpans, clipChordSpans, DRUM_STYLES, drummer, fillBar, harmonize, melodyOf, rollDrums } from './smartTools';
+import { accompany, ACCOMP_STYLES, bassFromChords, chordNameIn, chordNotesFor, chordSpans, clipChordSpans, DRUM_STYLES, drummer, drummerFeel, fillBar, harmonize, melodyOf, rollDrums } from './smartTools';
 import { addMeasures, isPlainMeter, measureAt, measureCount, meterAt } from '../audio/tempoMap';
 import type { Meter } from '../audio/tempoMap';
 import type { AccompStyle, BassStyle, ChordStyle, DrumStyle, FillKind } from './smartTools';
@@ -124,8 +124,9 @@ export function makeDrumClip(trackId: string, atBar: number, style: DrumStyle, b
     if (!id) return null;
     const groove = DRUM_STYLES.find((d) => d.id === style)?.groove;
     if (groove) useTimelineStore.setState((st) => ({ clips: st.clips.map((c) => (c.id === id ? { ...c, groove } : c)) }));
-    // A measured feel in place of the style's swing (the same undo step)
-    const feel = feelId && grooveFeelById(feelId) ? withFeel(groove, { id: feelId, amount: 1 }) : null;
+    // A measured feel in place of the style's swing (the same undo step): the one picked, else the style's own
+    const feelPick = drummerFeel(style, feelId);
+    const feel = feelPick && grooveFeelById(feelPick) ? withFeel(groove, { id: feelPick, amount: 1 }) : null;
     if (feel) useTimelineStore.setState((st) => ({ clips: st.clips.map((c) => (c.id === id ? { ...c, groove: feel } : c)) }));
     if (setMeter && (songMeter.num !== meter.num || songMeter.den !== meter.den)) {
       // (placeClip made the undo step: the time signature changes join it)
