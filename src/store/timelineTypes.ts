@@ -768,6 +768,12 @@ export interface Track {
   ring?: number;
   /** False: a wind or brass player who never runs out of breath (held notes hold at full level); absent: they breathe */
   breathe?: false;
+  /** A recorded piano's mics (the Piano panel, see pianoFeel.ts): close, or out in the room; absent: the player's, as recorded */
+  pianoMic?: 'close' | 'room';
+  /** A recorded piano's key and damper sounds, 0 (off) to 2 (double); absent: as recorded (1) */
+  mechanics?: number;
+  /** A recorded piano's soft pedal (una corda) down: every note darker, rounder and a little quieter; absent: up */
+  softPedal?: true;
   /** The Sub enhancer: a clean sine under every note (see bassTools.ts); absent: off */
   subLayer?: SubLayer;
 }

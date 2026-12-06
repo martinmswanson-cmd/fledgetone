@@ -19,6 +19,7 @@ import { foldToMono, isDualMono, keptLength, lengthenSustain, levelOutline, OUTL
 import { chooseNoteToSteal, noteLevelNow } from './noteStealing';
 import { blendFor, correlationOf, layerBlend } from './layerBlend';
 import { expressiveCutoff, noteAttack, OPEN_CUTOFF, QUICK_ATTACK } from './velocityTone';
+import { isPlainFeel, isRecordedPiano, mechanicsGain, MIC_STAGES, pianoAttack, pianoLevel, PUNCH_TC, punchAt, softPedalCutoff, type PianoFeel, type PianoMic } from './pianoFeel';
 import { decodedBytes, decodedOf, setDecodedBytes } from './setSizes';
 import { BLEND_ZONE, chooseExportDecodes, COPY_SEMITONES, decodeRateOf, OVERSAMPLE, indexRecordings, layerOf, layersInReach, lowMemoryDevice, neededPitches, neededSamples, quickLayer, quickSamples, songNotesByInstrument, SPARSE_QUICK, STRETCH_SEMITONES } from './songSamples';
 import type { RecordingIndex, SongNotes, TrackPlan } from './songSamples';
@@ -1597,9 +1598,10 @@ const VIBRATO_LEVEL = 0.035;
  * How a track plays its recorded instrument (Track.ring, Track.breathe), read as each note starts
  * and ends so a change is heard from the next note: `ring` seconds for a note to die away once
  * it's let go (when longer than the instrument's own release), `breathe` false for wind and brass
- * players who never run out of breath.
+ * players who never run out of breath. A recorded piano's also has its Piano panel (`mic`,
+ * `mechanics`, `softPedal`: see pianoFeel.ts), which any other instrument leaves be.
  */
-export interface PlayFeel {
+export interface PlayFeel extends PianoFeel {
   ring?: number;
   breathe?: boolean;
 }
@@ -1648,7 +1650,9 @@ function samplerVoice(
   /** A guitar (or banjo, mandolin): a chord's notes are strummed (see guitarStrum.ts) */
   strummed?: boolean,
   /** The track's ring and breath (see PlayFeel) */
-  feel?: PlayFeel
+  feel?: PlayFeel,
+  /** A recorded piano: it plays its track's Piano panel (see pianoFeel.ts) */
+  piano = false
 ): SamplerVoice {
   let loaded = false;
   const ready = attach.then(() => {
@@ -1717,18 +1721,61 @@ function samplerVoice(
   };
   /** Seconds a note can be held before the player runs out of breath, as the track has it now */
   const breathNow = () => (feel?.breathe === false ? undefined : breath);
-  /** Expressive filters, by cutoff step (see CUTOFF_STEPS_PER_OCTAVE). */
-  const filters = new Map<number, BiquadFilterNode>();
-  const filterFor = (cutoff: number): AudioNode => {
+  /** The track's Piano panel as it is now, null when it changes nothing (a piano as recorded, or not a piano) */
+  const pianoNow = (): PianoFeel | null => (piano && feel && !isPlainFeel(feel) ? feel : null);
+  /**
+   * The mics' tone stages (see MIC_STAGES), each made the first time a note plays through it and
+   * kept while the voice is: notes and their release sounds play into one, which plays into the
+   * voice's output. Shared, as the expressive filters are, so a mic costs nothing per note.
+   */
+  const stages = new Map<PianoMic, AudioNode>();
+  const stageNodes: AudioNode[] = [];
+  const micStage = (mic: PianoMic | undefined): AudioNode => {
+    if (!mic) return into;
+    const have = stages.get(mic);
+    if (have) return have;
+    const shape = MIC_STAGES[mic];
+    const input = raw.createGain();
+    let last: AudioNode = input;
+    stageNodes.push(input);
+    for (const f of shape.filters) {
+      const b = raw.createBiquadFilter();
+      b.type = f.type;
+      b.frequency.value = Math.min(f.hz, raw.sampleRate / 2 - 100);
+      b.Q.value = f.q;
+      if (f.db !== undefined) b.gain.value = f.db;
+      last.connect(b);
+      last = b;
+      stageNodes.push(b);
+    }
+    last.connect(into);
+    if (shape.stage !== undefined) {
+      // (the small stage a dead-room recording plays in: see stageChain)
+      const room = raw.createConvolver();
+      room.normalize = false;
+      room.buffer = stageResponse(raw.sampleRate);
+      const wet = raw.createGain();
+      wet.gain.value = 10 ** (shape.stage / 20);
+      last.connect(room).connect(wet).connect(into);
+      stageNodes.push(room, wet);
+    }
+    stages.set(mic, input);
+    return input;
+  };
+  /** Expressive filters, by cutoff step (see CUTOFF_STEPS_PER_OCTAVE) and the mic stage they play into. */
+  const filters = new Map<number | string, BiquadFilterNode>();
+  const filterFor = (cutoff: number, mic?: PianoMic): AudioNode => {
     const step = Math.round(Math.log2(cutoff) * CUTOFF_STEPS_PER_OCTAVE);
-    let f = filters.get(step);
+    // (one set of filters for each place notes play into: the output, or a mic's stage)
+    const key = mic ? `${mic}|${step}` : step;
+    let f = filters.get(key);
     if (!f) {
       f = raw.createBiquadFilter();
       f.type = 'lowpass';
       f.Q.value = 0.6;
       f.frequency.value = Math.min(raw.sampleRate / 2 - 1, 2 ** (step / CUTOFF_STEPS_PER_OCTAVE));
-      f.connect(into);
-      filters.set(step, f);
+      f.connect(micStage(mic));
+      filters.set(key, f);
     }
     return f;
   };
@@ -1764,6 +1811,10 @@ function samplerVoice(
     stolenAt?: number;
     /** Its rise from silence at `start` (its attack, fade in or bowed swell), seconds */
     rise?: number;
+    /** Under a track's Piano panel: how long its strike takes to come in (seconds; its key isn't let go sooner) */
+    strike?: number;
+    /** Under a close mic: its strike lifted this much at the end of its rise, settling back (see punchAt) */
+    punch?: number;
     /** The (first) recording it plays, for its release sound's level */
     buffer: AudioBuffer;
     /** A song's note's turn (see takeTurns.ts), for its release sound's take */
@@ -1941,16 +1992,22 @@ function samplerVoice(
     const base = main.rate;
     const when = Math.max(at, raw.currentTime);
     const gain = raw.createGain();
-    const v = level(note, velocity, at) * taperGain(taper, note) * scale;
+    // (a recorded piano's Piano panel: its mic, soft pedal and mechanics, see pianoFeel.ts)
+    const pf = pianoNow();
+    const punch = pf?.mic ? MIC_STAGES[pf.mic].punch : 1;
+    const v = level(note, velocity, at) * taperGain(taper, note) * scale * (pf ? pianoLevel(pf) : 1);
     // How loud it's played: its velocity, or the mod wheel's dynamics when they choose the recording
     const loudness = low >= 0 ? dyn! : velocity;
     // A held bowed note swells in (not a legato change or a short stroke, nor a note too short for it)
     const swell = bowed?.attack && !mode && hold - when >= 0.25 ? Math.min(bowAttack(bowed.attack, loudness), 0.35 * (hold - when)) : 0;
-    const rise = Math.max(noteAttack(options.attack, loudness), fade, swell);
+    const strike = pf ? pianoAttack(pf, options.attack, loudness) : noteAttack(options.attack, loudness);
+    const rise = Math.max(strike, fade, swell);
     if (rise > 0) {
       gain.gain.setValueAtTime(0, when);
-      gain.gain.linearRampToValueAtTime(v, when + rise);
-    } else gain.gain.value = v;
+      gain.gain.linearRampToValueAtTime(v * punch, when + rise);
+    } else gain.gain.value = v * punch;
+    // A close mic's strike, lifted, settles back to the note's level
+    if (punch !== 1) gain.gain.setTargetAtTime(v, when + rise, PUNCH_TC);
     // Held past the player's breath, the note fades (by half over the next few seconds)
     const breath = breathNow();
     if (breath && hold > when + breath) {
@@ -1958,8 +2015,10 @@ function samplerVoice(
       gain.gain.setTargetAtTime(v * BREATH_FLOOR, when + breath, BREATH_TC);
     }
     // (played hard enough, or not expressively: as recorded, no filter)
-    const cutoff = expressive ? expressiveCutoff(velocity, expressive.depth, Tone.Frequency(note).toFrequency(), expressive.floor) : OPEN_CUTOFF;
-    gain.connect(cutoff < OPEN_CUTOFF ? filterFor(cutoff) : into);
+    let cutoff = expressive ? expressiveCutoff(velocity, expressive.depth, Tone.Frequency(note).toFrequency(), expressive.floor) : OPEN_CUTOFF;
+    // (the soft pedal darkens every note, whichever filter is the darker)
+    if (pf?.softPedal) cutoff = Math.min(cutoff, softPedalCutoff(velocity, Tone.Frequency(note).toFrequency()));
+    gain.connect(cutoff < OPEN_CUTOFF ? filterFor(cutoff, pf?.mic) : micStage(pf?.mic));
     /**
      * A source of `buffer` (a recording, or its copy `k` times as fast) at `rate` into `to`,
      * started `offset` seconds of the recording in; returns it and when it runs out
@@ -2010,6 +2069,10 @@ function samplerVoice(
       s = { src: one.src, gain, note, level: v, start: when, until: one.end, base, played: one.from, last: when, rate: base * bendNow, releasedAt: Infinity, looping: one.end === Infinity, buffer: main.buffer };
     }
     s.rise = rise;
+    if (pf) {
+      s.strike = strike;
+      if (punch !== 1) s.punch = punch;
+    }
     // (its key-release sound's take: its turn at the loudness it plays, see releaseSound)
     const turn = turns?.[low >= 0 ? low : blend ? blend.layer : bank.tops ? loudnessOf(velocity, bank.tops) : 0];
     if (turn !== undefined) s.turn = turn;
@@ -2118,17 +2181,19 @@ function samplerVoice(
   /**
    * The sound of `s`'s key being let go at `at` (a harpsichord's jack, a piano's damper), if the
    * instrument has them and the note is still ringing: as loud against the note as they were
-   * recorded together, quieter the longer the note was held when the instrument has a `decay`.
+   * recorded together, quieter the longer the note was held when the instrument has a `decay`. A
+   * piano's are as loud as its track's Mechanics and mic have them, played through its mic.
    */
   const releaseSound = (s: Sounding, at: number) => {
     const rel = bank.releases;
     if (!rel || at >= s.until - 0.05) return;
+    const pf = pianoNow();
     const slot = rel.slots[s.turn !== undefined ? takeOf(s.turn, rel.slots.length) : releaseTurn++ % rel.slots.length];
     const found = slot && nearest(slot, Math.round(midiOfNote(s.note)));
     if (!found) return;
     const held = Math.max(0, at - s.start);
     const fade = rel.decay ? Math.max(0.25, Math.exp(-held / rel.decay)) : 1;
-    const level = s.level * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade;
+    const level = s.level * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade * (pf ? mechanicsGain(pf) : 1);
     if (!(level > 1e-5)) return;
     const src = raw.createBufferSource();
     // (its copy at the note's pitch where there's one: see pitched)
@@ -2143,7 +2208,7 @@ function samplerVoice(
     releaseSounds.add(ringing);
     const g = raw.createGain();
     g.gain.value = Math.min(4, level);
-    src.connect(g).connect(into);
+    src.connect(g).connect(micStage(pf?.mic));
     src.start(begin);
     if (strummed) {
       for (let i = comingReleases.length - 1; i >= 0; i--) if (comingReleases[i].at < at - 1) comingReleases.splice(i, 1);
@@ -2156,11 +2221,12 @@ function samplerVoice(
     };
   };
 
-  /** The level `s` is at by `at` (lower once it has run out of breath). */
+  /** The level `s` is at by `at` (lower once it has run out of breath; higher while a close mic's strike settles). */
   const levelAt = (s: Sounding, at: number) => {
+    const level = s.punch ? s.level * punchAt(s.punch, at - s.start - (s.rise ?? 0)) : s.level;
     const breath = breathNow();
-    if (!breath || at <= s.start + breath) return s.level;
-    return s.level * (BREATH_FLOOR + (1 - BREATH_FLOOR) * Math.exp(-(at - s.start - breath) / BREATH_TC));
+    if (!breath || at <= s.start + breath) return level;
+    return level * (BREATH_FLOOR + (1 - BREATH_FLOOR) * Math.exp(-(at - s.start - breath) / BREATH_TC));
   };
 
   /**
@@ -2170,7 +2236,8 @@ function samplerVoice(
    * quick fade a newer note had it set to make later.
    */
   const releaseAt = (s: Sounding, time: number, sound = true, now = false) => {
-    const at = now ? time : Math.max(time, s.start + options.attack);
+    // (a piano's strike, rounder under the soft pedal or a room mic, finishes first too)
+    const at = now ? time : Math.max(time, s.start + Math.max(options.attack, s.strike ?? 0));
     if (sound) releaseSound(s, at);
     s.releasedAt = at;
     const { tc, tail, hold } = releaseNow(s);
@@ -2391,6 +2458,7 @@ function samplerVoice(
       }
       sounding.length = 0;
       filters.forEach((f) => f.disconnect());
+      stageNodes.forEach((n) => n.disconnect());
       letGo();
       output.dispose();
       extra.forEach((n) => n.dispose());
@@ -2462,7 +2530,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel, isRecordedPiano(def));
 }
 
 /**

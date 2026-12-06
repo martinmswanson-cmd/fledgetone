@@ -26,6 +26,7 @@ import { compressorLatencyNow, measureCompressorLatency } from './compressorLate
 import { setMixDelay } from './latency';
 import { bendStamp } from './bendWindow';
 import { DELETE_FADE, mayBeHeard, retirePlan } from './letGoQuietly';
+import { pianoFeelOf } from './samplers/pianoFeel';
 
 /**
  * Live playback graph: one effects strip + one instrument per timeline track, kept in step
@@ -266,7 +267,7 @@ export function syncLiveTracks(tracks: Track[]): void {
       lt.instrument.setBass808?.(track.bass808);
       lt.instrument.setGlide?.(track.glide);
       lt.instrument.setSubLayer?.(track.subLayer);
-      lt.instrument.setFeel?.(track.ring, track.breathe);
+      lt.instrument.setFeel?.(track.ring, track.breathe, pianoFeelOf(track));
       lt.instrument.setRack?.(track.rack);
       lt.instrument.setMulti?.(track.multi);
       lt.instrument.setDrumDesign?.(track.drumDesign);
