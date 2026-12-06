@@ -1815,6 +1815,8 @@ function samplerVoice(
     strike?: number;
     /** Under a close mic: its strike lifted this much at the end of its rise, settling back (see punchAt) */
     punch?: number;
+    /** Under a track's Piano panel: its level before the mic's and soft pedal's (pianoLevel), for its release sound's */
+    bare?: number;
     /** The (first) recording it plays, for its release sound's level */
     buffer: AudioBuffer;
     /** A song's note's turn (see takeTurns.ts), for its release sound's take */
@@ -1985,6 +1987,10 @@ function samplerVoice(
       upper = null;
     }
     const frac = midiFloat - midi;
+    // (a recorded piano's Piano panel: its mic, soft pedal and mechanics, see pianoFeel.ts; the
+    // mic's stage made before the note's time is set, so its first note through it isn't late)
+    const pf = pianoNow();
+    if (pf?.mic) micStage(pf.mic);
     bendNow = ratioAt(Math.max(at, raw.currentTime));
     // (how long it sounds: to its key's release and its release's end)
     const need = hold - Math.max(at, raw.currentTime) + afterRelease();
@@ -1992,10 +1998,9 @@ function samplerVoice(
     const base = main.rate;
     const when = Math.max(at, raw.currentTime);
     const gain = raw.createGain();
-    // (a recorded piano's Piano panel: its mic, soft pedal and mechanics, see pianoFeel.ts)
-    const pf = pianoNow();
     const punch = pf?.mic ? MIC_STAGES[pf.mic].punch : 1;
-    const v = level(note, velocity, at) * taperGain(taper, note) * scale * (pf ? pianoLevel(pf) : 1);
+    const bare = level(note, velocity, at) * taperGain(taper, note) * scale;
+    const v = pf ? bare * pianoLevel(pf) : bare;
     // How loud it's played: its velocity, or the mod wheel's dynamics when they choose the recording
     const loudness = low >= 0 ? dyn! : velocity;
     // A held bowed note swells in (not a legato change or a short stroke, nor a note too short for it)
@@ -2072,6 +2077,7 @@ function samplerVoice(
     if (pf) {
       s.strike = strike;
       if (punch !== 1) s.punch = punch;
+      s.bare = bare;
     }
     // (its key-release sound's take: its turn at the loudness it plays, see releaseSound)
     const turn = turns?.[low >= 0 ? low : blend ? blend.layer : bank.tops ? loudnessOf(velocity, bank.tops) : 0];
@@ -2182,7 +2188,9 @@ function samplerVoice(
    * The sound of `s`'s key being let go at `at` (a harpsichord's jack, a piano's damper), if the
    * instrument has them and the note is still ringing: as loud against the note as they were
    * recorded together, quieter the longer the note was held when the instrument has a `decay`. A
-   * piano's are as loud as its track's Mechanics and mic have them, played through its mic.
+   * piano's are as loud as its track's Mechanics and mic have them (mechanicsGain), played through
+   * its mic: from the note's level before its mic's and soft pedal's (the soft pedal moves the
+   * hammers, not the dampers, and a mic's keys are its own level for them).
    */
   const releaseSound = (s: Sounding, at: number) => {
     const rel = bank.releases;
@@ -2193,8 +2201,10 @@ function samplerVoice(
     if (!found) return;
     const held = Math.max(0, at - s.start);
     const fade = rel.decay ? Math.max(0.25, Math.exp(-held / rel.decay)) : 1;
-    const level = s.level * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade * (pf ? mechanicsGain(pf) : 1);
+    const level = (s.bare ?? s.level) * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade * (pf ? mechanicsGain(pf) : 1);
     if (!(level > 1e-5)) return;
+    // (the mic's stage made before the sound's time is set: see start)
+    const to = micStage(pf?.mic);
     const src = raw.createBufferSource();
     // (its copy at the note's pitch where there's one: see pitched)
     const sound = pitched(found.buffer, found.interval);
@@ -2208,7 +2218,7 @@ function samplerVoice(
     releaseSounds.add(ringing);
     const g = raw.createGain();
     g.gain.value = Math.min(4, level);
-    src.connect(g).connect(micStage(pf?.mic));
+    src.connect(g).connect(to);
     src.start(begin);
     if (strummed) {
       for (let i = comingReleases.length - 1; i >= 0; i--) if (comingReleases[i].at < at - 1) comingReleases.splice(i, 1);

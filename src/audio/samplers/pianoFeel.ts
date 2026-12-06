@@ -151,7 +151,11 @@ export function pianoAttack(feel: PianoFeel, attack: number, velocity: number): 
   return Math.max(own, feel.mic ? MIC_STAGES[feel.mic].rise : 0);
 }
 
-/** The release sounds' level under `feel` (a gain: 0 for off, exactly 1 with nothing set). */
+/**
+ * The release sounds' level under `feel` (a gain: 0 for off, exactly 1 with nothing set), on the
+ * note's own level before pianoLevel: the soft pedal moves the hammers, not the dampers, and a
+ * mic's `keys` is all it does to them.
+ */
 export function mechanicsGain(feel: PianoFeel): number {
   const level = Math.max(0, Math.min(MECHANICS_MAX, feel.mechanics ?? 1));
   const db = feel.mic ? MIC_STAGES[feel.mic].keys : 0;

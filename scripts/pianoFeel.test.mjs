@@ -65,8 +65,11 @@ test('mechanics: off to double, louder with a close mic and fainter with a room 
   assert.ok(db(P.mechanicsGain({ mic: 'close' })) > 2);
   assert.ok(db(P.mechanicsGain({ mic: 'room' })) < -2);
   assert.equal(P.mechanicsGain({ mic: 'close', mechanics: 0 }), 0);
-  // the soft pedal doesn't touch the dampers
+  // the soft pedal doesn't touch the dampers (the voice plays them from the note's level before
+  // pianoLevel, which alone carries the soft pedal's and the mic's own levels)
   assert.equal(P.mechanicsGain({ softPedal: true }), 1);
+  assert.equal(P.mechanicsGain({ softPedal: true, mic: 'close', mechanics: 2 }), P.mechanicsGain({ mic: 'close', mechanics: 2 }));
+  assert.ok(Math.abs(db(P.mechanicsGain({ mic: 'room', softPedal: true })) - P.MIC_STAGES.room.keys) < 1e-9);
 });
 
 test('the mics: close is brighter with a sharper strike, room darker, further back and in the room', () => {

@@ -15,7 +15,7 @@ import { FxChoice, FxSlider } from './InsertFx';
 const st = useTimelineStore.getState;
 type Mic = 'close' | 'player' | 'room';
 const MICS: ReadonlyArray<{ value: Mic; label: string; title: string }> = [
-  { value: 'close', label: 'Close', title: 'Mics over the strings: brighter and drier, a sharper strike, more of the keys' },
+  { value: 'close', label: 'Close', title: 'Mics over the strings: brighter and closer, a sharper strike, more of the keys' },
   { value: 'player', label: 'Player', title: 'Where the player sits: the piano as recorded' },
   { value: 'room', label: 'Room', title: 'Mics out in the room: further back, a softer top, more of the room around it' },
 ];
@@ -27,7 +27,7 @@ export const PianoFeelPanel: React.FC<{ track: Track }> = ({ track }) => {
   const mic: Mic = track.pianoMic ?? 'player';
   const changed = mic !== 'player' || track.mechanics !== undefined || !!track.softPedal;
   return (
-    <div data-search="Piano" className="flex flex-col gap-2 bg-forge-bg p-2.5 rounded-lg border shadow-md transition-colors" style={{ borderColor: changed ? `${accent}66` : undefined }}>
+    <div data-search="piano mic mechanics" className="flex flex-col gap-2 bg-forge-bg p-2.5 rounded-lg border shadow-md transition-colors" style={{ borderColor: changed ? `${accent}66` : undefined }}>
       <div className="flex items-center gap-1.5">
         <Piano className="w-3.5 h-3.5" style={{ color: accent }} />
         <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-white">Piano</span>
