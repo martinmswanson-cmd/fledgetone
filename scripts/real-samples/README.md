@@ -204,8 +204,10 @@ about 720 MB of zips; each is deleted once split).
   either). A roll (`match`, the percussion and timpani rolls) is matched by its energy over its
   body (1 to 5.5 s) alone, as it's heard held: one loudness starts with an accent where another
   fades in, and matched by their starts a soft roll came out up to 10 dB louder held than a loud
-  one. A set whose every key is a different sound (`even='peak'`: the cymbal swells and the
-  tam-tams, recorded tens of dB apart) has each recording set to the same loudness at its loudest
+  one. The concert toms' soft rolls creep in over half a second or more where their loud rolls
+  start at once, so a short soft roll came out far quieter than its velocity: `trim_start` starts
+  those where they first come within 4 dB of their body, faded in over 30 ms. A set whose every
+  key is a different sound (`even='peak'`: the cymbal swells and the tam-tams, recorded tens of dB apart) has each recording set to the same loudness at its loudest
   half second instead, `keep_start` keeps a swell's quiet start rather than starting it where it
   gets loud, and `fade` is how long a recording cut at the cap fades out over (3 s for a tam-tam
   still ringing at 20 s). Missing recordings are filled from the same note's nearest loudness or other take; a

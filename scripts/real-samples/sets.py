@@ -61,7 +61,7 @@ def note_midi(name):
 
 def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=None, hi=None, retune=True, bend=True,
       pitched=True, even=True, kit=None, tail=False, sparse=False, sf2=None, iowa=None, xloop=False, steady=False, made=None,
-      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None, held=15):
+      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None, held=15, trim_start=None):
     """
     One set. `sources` is a list of (regex, octave[, midi function[, (lo, hi)[, layer map]]]): the regex matches a file's path in
     the repo, with the named groups `note` (or `index` plus a `midi` function), `layer` and,
@@ -112,12 +112,16 @@ def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=Non
     `held` (dB) is where an `xloop` note's held part ends: the last moment it is within that much of
     its loudest (15; less for a note that dies away once its bow stroke ends, so its loop holds it
     near its loudest rather than partway down its fade).
+    `trim_start` (a regex) names the files whose slow fade-in is taken off: each starts where it
+    first comes within 4 dB of its body (`match`), faded in over 30 ms. For a soft roll that
+    creeps in over most of a second where the same drum's loud roll starts at once (matched only
+    over their bodies, a short soft note would sound far quieter than its velocity says).
     """
     return {'folder': folder, 'repo': repo, 'sources': sources, 'layers': layers, 'kind': kind,
             'takes': takes, 'every': every, 'cap': cap or KINDS[kind]['cap'], 'lo': lo, 'hi': hi, 'retune': retune, 'bend': bend,
             'pitched': pitched, 'even': even, 'kit': kit, 'tail': tail, 'sparse': sparse, 'sf2': sf2,
             'iowa': iowa, 'xloop': xloop, 'steady': steady, 'made': made, 'stereo': stereo, 'keep_start': keep_start,
-            'files': files, 'fade': fade, 'like': like, 'match': match, 'held': held}
+            'files': files, 'fade': fade, 'like': like, 'match': match, 'held': held, 'trim_start': trim_start}
 
 
 NOTE = r'(?P<note>[A-Ga-g][#sb]?-?\d)'
@@ -471,7 +475,9 @@ SETS = [
     ], ['1', '2', '3', '4'], 'ringing', cap=8.0, retune=False, pitched=False, even=False),
     # Rolls held as long as the note (each looped inside its own roll): the concert bass drum, low
     # and high concert toms, the snare with its snares on, a suspended cymbal, the triangle and the
-    # snare with them off, a key each from C2 (MIDI 36)
+    # snare with them off, a key each from C2 (MIDI 36). The toms' soft rolls fade in over half a
+    # second or more where their loud ones start at once: started where they've settled (the
+    # cymbal's rolls all build up, soft and loud, and keep their start)
     S('percussion-rolls', 'vcsl', [
         (rf'{SM}/Bass Drum 2/bassdrum_roll_(?P<layer>pp|mp|mf|ff)\.wav', 0, 36, None, {'pp': 0, 'mp': 1, 'mf': 2, 'ff': 3}),
         (rf'{SM}/Tom 2/Mallet/TomL_RollM_(?P<layer>v[12])_(?P<take>rr1)_Mid\.wav', 0, 37, None, {'v1': 1, 'v2': 3}),
@@ -480,7 +486,8 @@ SETS = [
         (rf'{SI}/Suspended Cymbal 2/susCymb2_roll_(?P<layer>pp1|f1|fff1)_nloop\.wav', 0, 40, None, {'pp1': 0, 'f1': 2, 'fff1': 3}),
         (rf'{SI}/Triangles/Triangle3_Roll_(?P<layer>v2)_(?P<take>rr1)_Mid\.wav', 0, 41, None, {'v2': 2}),
         (rf'{SM}/Snare Drum, Modern 1/Snare2_rollNS_(?P<layer>v[2-5])_rr1_Mid\.wav', 0, 42, None, {'v2': 0, 'v3': 1, 'v4': 2, 'v5': 3}),
-    ], ['1', '2', '3', '4'], 'sustain', cap=6.0, xloop=True, retune=False, bend=False, pitched=False, even=False, match=ROLL_BODY),
+    ], ['1', '2', '3', '4'], 'sustain', cap=6.0, xloop=True, retune=False, bend=False, pitched=False, even=False, match=ROLL_BODY,
+      trim_start=r'Tom[LH]_RollM_v1_'),
     # The timpani rolled, soft and loud: its five drums named by number, the notes the hits measured
     # on them (the 'timpani' set), each roll tuned by lining it up with its drum's hit
     S('timpani-rolls', 'vcsl', [(rf'{SM}/Timpani 1/Roll/Timpani(?P<index>\d)_Roll_(?P<layer>v[2-5])_(?P<take>rr1)_Sum\.wav', 0, lambda i: TIMPANI_NOTES[i - 1])],

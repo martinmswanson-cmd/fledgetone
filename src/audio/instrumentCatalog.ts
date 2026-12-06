@@ -1075,7 +1075,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   orchestralPercussion: {
     key: 'orchestralPercussion', name: 'Orchestral Percussion (Real)', blurb: 'A recorded concert bass drum, snare, field drum, toms, triangles, cymbals and mark tree: film scores, marches', color: '#7c2d12', category: 'Drums & Percussion', kind: 'drums', range: [36, 48],
     samples: withRowGains(realKit('orchestral-percussion', { C1: 36, D1: 38, 'D#1': 39, F1: 41, 'F#1': 42, B1: 45, 'A#1': 46, D2: 48, 'C#2': 49, 'D#2': 51, 'G#2': 56 }), ORCHESTRAL_ROWS_DB), gain: 5.5,
-    rowLabels: { 'D#1': 'Rimshot', F1: 'Tom Low', 'F#1': 'Triangle Muted', B1: 'Tom High', 'A#1': 'Triangle', D2: 'Field Drum', 'C#2': 'Clash Cymbals', 'D#2': 'Suspended Cymbal', 'G#2': 'Mark Tree' },
+    rowLabels: { 'D#1': 'Rimshot', F1: 'Concert Tom Low', 'F#1': 'Triangle Muted', B1: 'Concert Tom High', 'A#1': 'Triangle', D2: 'Field Drum', 'C#2': 'Clash Cymbals', 'D#2': 'Suspended Cymbal', 'G#2': 'Mark Tree' },
     hatsAsRecorded: true,
   },
 

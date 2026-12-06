@@ -108,7 +108,7 @@ const namesOf = (source: SampleSource) => [...Object.keys(source.samples), ...Ob
 function newLoading(key: InstrumentKey, rate: number, live: boolean, oversample = true): Loading {
   const source = INSTRUMENTS[key].samples!;
   const names = namesOf(source);
-  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexRecordings(names, midiOfNote, source.layers ?? [1]), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
+  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexRecordings(names, midiOfNote, source.layers ?? [1], !!source.releases?.exact), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
 }
 
 /** The instrument's loading state for live playback (made empty the first time). */
@@ -509,7 +509,7 @@ export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>
         const source = INSTRUMENTS[key].samples!;
         const names = namesOf(source);
         if (!isSamplerKey(key)) return [key, names, 0] as const;
-        const index = indexRecordings(names, midiOfNote, source.layers ?? [1]);
+        const index = indexRecordings(names, midiOfNote, source.layers ?? [1], !!source.releases?.exact);
         const wheel = INSTRUMENTS[key].dynamics ? (songs.get(key)?.wheel ?? null) : null;
         const notes = songs.get(key)?.notes ?? [];
         return [key, neededSamples(index, notes, wheel), copiesCost(source, neededPitches(index, notes, wheel), rate)] as const;
@@ -2355,9 +2355,11 @@ function samplerVoice(
             if (f) want(f.buffer, f.interval, n.seconds ?? Infinity);
           }
         }
-        // (a release sound plays to its end)
+        // (a release sound plays to its end; only its own note's where each is its own, as releaseSound plays them)
+        const exact = bank.releases?.exact;
         for (const slot of bank.releases?.slots ?? []) {
-          const f = nearest(slot, midi);
+          const own = exact ? slot.get(midi) : undefined;
+          const f = exact ? (own ? { buffer: own, interval: 0 } : null) : nearest(slot, midi);
           if (f) want(f.buffer, f.interval, Infinity);
         }
       }

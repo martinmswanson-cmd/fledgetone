@@ -285,6 +285,20 @@ def start_of(x):
     return max(0, int(np.argmax(a > a.max() * 10 ** (-40 / 20))) - int(0.004 * SR))
 
 
+def settled(x, body):
+    """
+    `x` (channels by samples) from where it first comes within 4 dB of its level over `body`
+    (seconds, from and to), faded in over 30 ms (sets.py trim_start: a soft roll's slow fade-in).
+    """
+    env, h = envelope(mono(x), 0.1)
+    mid = float(np.median(env[int(body[0] / 0.1): int(body[1] / 0.1)]))
+    s = int(np.argmax(env >= mid - 4)) * h
+    y = x[:, s:].copy()
+    n = int(0.03 * SR)
+    y[:, :n] *= np.linspace(0, 1, n)
+    return y
+
+
 def peak_level(x, window=0.5, hop=0.1):
     """
     How loud a recording is at its loudest moment, in dB: the most of its A-weighted level (level)
@@ -661,6 +675,8 @@ def convert(st, root, measured):
             # (a swell keeps its quiet start: it is the sound)
             s = 0 if st['keep_start'] else start_of(mono(x))
             x = x[:, s:]
+            if st.get('trim_start') and re.search(st['trim_start'], f['file']):
+                x = settled(x, st['match'])
             if st['kind'] == 'sustain' and st['retune'] and st['bend']:
                 x, scoop = flatten_scoop(x, midi)
                 if scoop:
