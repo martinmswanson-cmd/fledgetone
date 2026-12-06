@@ -125,12 +125,58 @@ test('fitted to a length: lands at the end of it, the notes spread evenly', () =
   assert.equal(landingStep({ num: 7, den: 8 }), 1 / 8);
 });
 
-test('down from the top note, and up and back, land on the lowest note’s pitch', () => {
-  const down = sorted(glissando([note('C4', 0)], settings({ top: 72, direction: 'down' }), place(), id).notes);
-  assert.deepEqual(down.map((x) => x.note), ['C5', 'B4', 'A4', 'G4', 'F4', 'E4', 'D4', 'C4']);
-  assert.equal(down[0].startOffset, 0, 'starts with the selected note');
+test('down falls from the top note into the selected note where it is; up and back lands on its pitch', () => {
+  const r = glissando([note('C4', 1)], settings({ top: 72, direction: 'down' }), place(), id);
+  const down = sorted(r.notes);
+  // The top note opens the run, the selected C4 lands it: nothing is struck with it, nothing after it
+  assert.deepEqual(down.map((x) => x.note), ['C5', 'B4', 'A4', 'G4', 'F4', 'E4', 'D4']);
+  assert.equal(r.landing, 1);
+  assert.ok(down.every((x) => x.startOffset < 1 - 1e-9));
+  // 7 steps at 20 a second: 0.35 s (0.175 of a bar at 120) before the note, the last 0.05 s before it
+  assert.ok(Math.abs(down[0].startOffset - 0.825) < 1e-9);
+  assert.ok(Math.abs(barToSeconds(2, 120) - barToSeconds(1 + down[down.length - 1].startOffset, 120) - 0.05) < 1e-9);
+  // Fitted to a beat: it starts a beat before the note
+  const beat = sorted(glissando([note('C4', 1)], settings({ top: 72, direction: 'down', speed: { kind: 'fit', length: 'beat' } }), place(), id).notes);
+  assert.ok(Math.abs(beat[0].startOffset - 0.75) < 1e-9);
+  // Too near the clip's start: squeezed in after it
+  const tight = glissando([note('C4', 0.05)], settings({ top: 72, direction: 'down' }), place(), id);
+  assert.equal(tight.fitted, true);
+  assert.equal(sorted(tight.notes)[0].startOffset, 0);
+  assert.match(glissando([note('C4', 0)], settings({ top: 72, direction: 'down' }), place(), id), /no room/);
   const back = sorted(glissando([note('C4', 0)], settings({ top: 67, direction: 'upDown' }), place(), id).notes);
   assert.deepEqual(back.map((x) => x.note), ['D4', 'E4', 'F4', 'G4', 'F4', 'E4', 'D4', 'C4']);
+});
+
+test('the velocity swells over the run itself, from about 45% of the target, however far apart the notes are', () => {
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  for (const gap of [0.5, 1, 2]) {
+    const out = sorted(glissando([note('C4', 0), note('C5', gap)], settings({ ends: 'between', speed: { kind: 'rate', perSecond: 20 } }), place(), id).notes);
+    assert.ok(near(out[0].velocity, 0.45 * 0.8), `${gap} bar apart: ${out[0].velocity}`);
+    assert.ok(out[out.length - 1].velocity > 0.6, "rising into the second note");
+  }
+  // Up to a top note at 60 BPM, where the landing waits for the beat
+  const up = sorted(glissando([note('C4', 0)], settings({ top: 72 }), place({ tempo: 60 }), id).notes);
+  assert.ok(near(up[0].velocity, 0.45 * 0.88), `${up[0].velocity}`);
+  // Down: from the top note into the selected one
+  const down = sorted(glissando([note('C4', 2)], settings({ top: 72, direction: 'down' }), place(), id).notes);
+  assert.ok(near(down[0].velocity, 0.45 * 0.8), `${down[0].velocity}`);
+});
+
+test('lands on the beat as the meter counts it: a dotted quarter in 6/8, an eighth after a change to 7/8', () => {
+  // 16 steps (C4 to E6) at 20 a second is 0.4 of a bar at 120: the next dotted quarter is 3/4 (an eighth or quarter grid would give 1/2)
+  const six = { base: { num: 6, den: 8 }, points: [] };
+  const r = glissando([note('C4', 0)], settings({ top: 88 }), place({ meter: six }), id);
+  assert.equal(r.count, 17);
+  assert.equal(r.landing, 3 / 4);
+  // Later in the clip: every landing is a whole number of dotted quarters from the measure's start
+  for (const from of [0.1, 0.8, 1.3]) {
+    const x = glissando([note('C4', from)], settings({ top: 84 }), place({ meter: six }), id);
+    assert.ok(Math.abs(x.landing / (3 / 8) - Math.round(x.landing / (3 / 8))) < 1e-9, `${from}: ${x.landing}`);
+  }
+  // From beat 4 of a 4/4 bar into a 7/8 bar: it reaches 0.1 into the 7/8 bar and lands on its next eighth
+  const change = { base: { num: 4, den: 4 }, points: [{ id: 'm', bar: 2, num: 7, den: 8 }] };
+  const c = glissando([note('C4', 0.75)], settings({ top: 84 }), place({ meter: change }), id);
+  assert.ok(Math.abs(c.landing - 1.125) < 1e-9, `${c.landing}`);
 });
 
 test('loose timing is seeded: the same seed the same notes, never out of order, the landing exact', () => {

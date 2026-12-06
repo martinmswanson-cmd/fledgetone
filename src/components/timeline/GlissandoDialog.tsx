@@ -91,7 +91,10 @@ const GlissandoForm: React.FC<{ target: GlissandoTarget }> = ({ target }) => {
   return (
     <Modal title="Glissando" onClose={close}>
       <div className="flex flex-col gap-3 p-4 text-xs text-forge-muted" aria-label="Glissando">
-        <p>A quick sweep of notes into a note, as a hand runs over a harp's strings, a piano's keys or a row of bells. It lands on the beat, a little louder.</p>
+        <p>
+          A quick sweep of notes into a note, as a hand runs over a harp's strings, a piano's keys or a row of bells.{' '}
+          {between ? 'It runs into the last note where it is, getting louder.' : direction === 'down' ? `It falls from the top note into ${low?.note ?? 'the lowest note'} where it is, getting louder.` : 'It lands on the beat, a little louder.'}
+        </p>
         {!clip || !pitched.length ? (
           <p className="text-amber-300">Select a note to sweep from first.</p>
         ) : (

@@ -4,6 +4,7 @@ import { openSplitHands } from '../components/timeline/splitHandsDialogStore';
 import { splitHandsBlocked } from '../store/splitHandsActions';
 import { openBreathe } from '../components/timeline/breatheDialogStore';
 import { openGlissando } from '../components/timeline/glissandoDialogStore';
+import { isPitched } from '../store/keyChange';
 import { suggestBlock } from '../store/speedUpActions';
 import { INSTRUMENTS, INSTRUMENT_KEYS, isAudioKind, isDropKind, isMixKind } from '../audio/instrumentCatalog';
 import type { InstrumentKey } from '../audio/instrumentCatalog';
@@ -292,6 +293,8 @@ const SETTINGS: Item[] = [
     const s = timeline();
     const clip = s.clips.find((c) => c.id === s.editingClipId) ?? s.clips.find((c) => c.isSelected && !c.audio);
     if (!clip || clip.audio) return 'Open a clip of notes in the piano roll (or select one) first, then search again.';
+    const key = s.tracks.find((t) => t.id === clip.trackId)?.instrumentKey;
+    if (!key || isMixKind(key) || !isPitched(key)) return 'A glissando needs a pitched instrument (a harp, piano, bells...): pick a clip on one.';
     openGlissando(clip.id);
   } },
 ];

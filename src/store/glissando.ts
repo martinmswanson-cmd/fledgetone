@@ -3,10 +3,10 @@
  * strings, a pianist's thumb down the white keys, or a mallet along a row of bells. The sweep runs
  * between two selected notes, or from the lowest selected note to a chosen top note (up, down, or
  * up and back), through the song's scale (a harp's pedals set to the key), the chord's tones or
- * every white key, and lands on its last note on the beat.
+ * every white key. Up, and up and back, land on the beat; down falls into the lowest note where it is.
  *
  * Speed is in notes per second, worked out along the tempo map, so a sweep sounds as fast at 70
- * BPM as at 170; or it is fitted to fill a length. The notes rise in velocity into the landing and
+ * BPM as at 170; or it is fitted to fill a length. The run's notes rise in velocity into the landing and
  * are a touch loose in time, from a seed, so the same choice always writes the same notes.
  * Positions are bars from the clip's start, as in NoteEvent. No React, store or audio here, so
  * Node tests it (scripts/glissando.test.mjs); glissandoActions.ts writes what it gives.
@@ -69,7 +69,7 @@ export interface GlissResult {
   landing: number;
   /** Its speed as written, notes a second */
   perSecond: number;
-  /** Between two notes, too many to play at the asked speed: spread over the time there is instead */
+  /** Too many notes to play at the asked speed in the time there is (between two notes, or before the clip's start going down): spread over it instead */
   fitted: boolean;
 }
 
@@ -166,11 +166,13 @@ export function sweepStart(selected: readonly NoteEvent[], ends: GlissEnds): Not
 /**
  * The sweep for the selected notes: the notes to add, or why there's none (a sentence to show).
  * Between two notes it runs from the earliest selected note to the latest and lands on the latest
- * where it is. To a top note it starts at the lowest selected note: up lands on the top note, down
- * starts on the top note and lands on the lowest's pitch, up and back lands on the lowest's pitch;
- * the landing is a new note, on the first beat the sweep reaches at its speed (or at the end of the
- * length it fills). Notes sit 1/speed seconds apart, ending just before the landing, so a slow
- * sweep between two far-apart notes starts after the first one rings a while.
+ * where it is. To a top note it starts at the lowest selected note: up lands on the top note, up
+ * and back on the lowest's pitch, each a new note on the first beat the sweep reaches at its speed
+ * (or at the end of the length it fills); down starts on the top note and falls into the lowest
+ * note where it is, the run written just before it (squeezed in after the clip's start if need be).
+ * Notes sit 1/speed seconds apart, ending just before the landing, so a slow sweep between two
+ * far-apart notes starts after the first one rings a while. The velocity rises over the run itself,
+ * from where its first note is to the landing.
  */
 export function glissando(selected: readonly NoteEvent[], settings: GlissSettings, place: GlissPlace, newId: () => string): GlissResult | string {
   const notes = pitched(selected);
@@ -208,10 +210,17 @@ export function glissando(selected: readonly NoteEvent[], settings: GlissSetting
     if (!(top > lowMidi)) return `Pick a top note above ${low.note}.`;
     if (top > place.range[1]) return `${nameOf(top)} is above this instrument's highest note (${nameOf(place.range[1])}).`;
     path = settings.direction === 'down' ? sweepPath(top, lowMidi, pcs) : settings.direction === 'upDown' ? sweepPath(lowMidi, lowMidi, pcs, top) : sweepPath(lowMidi, top, pcs);
-    writeFirst = settings.direction === 'down';
     t0 = low.startOffset;
-    target = Math.min(1, low.velocity + 0.08);
-    landingLength = Math.max(1 / 32, durationToBars(low.duration));
+    if (settings.direction === 'down') {
+      // Down falls into the selected note where it is: the top note opens the run, the note itself lands it
+      writeFirst = true;
+      writeLanding = false;
+      land = low.startOffset;
+      target = low.velocity;
+    } else {
+      target = Math.min(1, low.velocity + 0.08);
+      landingLength = Math.max(1 / 32, durationToBars(low.duration));
+    }
   }
 
   const steps = path.length - 1;
@@ -233,6 +242,14 @@ export function glissando(selected: readonly NoteEvent[], settings: GlissSetting
       spacing = gap / steps;
       fitted = true;
     }
+  } else if (writeFirst) {
+    // Down: the run ends just before the note, starting a run's length earlier (no earlier than the clip's start)
+    const landS = secondsAt(land);
+    const room = landS - secondsAt(0);
+    if (room < EPS) return `There's no room before ${nameOf(path[steps])} for a sweep down into it: move it later in the clip, or sweep up.`;
+    const need = settings.speed.kind === 'rate' ? steps / rate : landS - barToSeconds(songBar(land) - fitBars(settings.speed.length, songBar(land) - EPS, place.meter), place.tempo);
+    spacing = Math.min(need, room) / steps;
+    fitted = need > room + 1e-9;
   } else {
     // The first beat the sweep reaches: at its speed, or at the end of the length it fills
     const reach = settings.speed.kind === 'rate' ? secondsToBar(t0s + steps / rate, place.tempo) : songBar(t0) + fitBars(settings.speed.length, songBar(t0), place.meter);
@@ -240,15 +257,18 @@ export function glissando(selected: readonly NoteEvent[], settings: GlissSetting
     land = meterGridLine(reach - EPS, beat, place.meter, 'ceil') - place.clipStart;
     spacing = settings.speed.kind === 'rate' ? 1 / rate : (secondsAt(land) - t0s) / steps;
   }
-  if (spacing < 1 / MAX_RATE - 1e-9) return `That's ${Math.round(1 / spacing)} notes a second, too fast to hear as notes: ${settings.ends === 'between' ? 'select notes further apart in time, or closer in pitch' : 'pick a longer length, or a top note closer to the start'}.`;
+  if (spacing < 1 / MAX_RATE - 1e-9) return `That's ${Math.round(1 / spacing)} notes a second, too fast to hear as notes: ${settings.ends === 'between' ? 'select notes further apart in time, or closer in pitch' : fitted ? 'move the note later in the clip, or pick a top note closer to it' : 'pick a longer length, or a top note closer to the start'}.`;
   if (land > place.clipLength - 1 / 192) return `The sweep would land past the end of the clip: make the clip longer${settings.speed.kind === 'rate' ? ', pick a faster speed' : ', pick a shorter length'} or a top note closer to the start.`;
 
-  // Each note's place, ending one spacing before the landing (the landing itself last)
+  // Each note's place, ending one spacing before the landing (the landing itself last; the start
+  // note where it is, unless the sweep writes it, as down does)
   const landS = secondsAt(land);
-  const at = path.map((_, j) => (j === 0 ? t0 : j === steps ? land : offsetAt(landS - (steps - j) * spacing)));
+  const at = path.map((_, j) => (j === 0 && !writeFirst ? t0 : j === steps ? land : offsetAt(landS - (steps - j) * spacing)));
   const rnd = seededRandom(place.seed);
-  const span = land - t0;
-  const velocityAt = (t: number) => target * (RISE_FROM + (1 - RISE_FROM) * Math.pow(Math.max(0, Math.min(1, (t - t0) / span)), 1.5));
+  // The velocity rises over the run itself, from its first written note to the landing
+  const runStart = writeFirst ? at[0] : at[1];
+  const span = land - runStart;
+  const velocityAt = (t: number) => target * (RISE_FROM + (1 - RISE_FROM) * Math.pow(Math.max(0, Math.min(1, (t - runStart) / span)), 1.5));
   const clampVel = (v: number) => Math.max(0.05, Math.min(1, Math.round(v * 1000) / 1000));
 
   // A little loose: each note in the run moved by up to 30% of the room beside it, so none swaps places
