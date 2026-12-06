@@ -396,6 +396,12 @@ const ChordsSheet: React.FC = () => {
   );
 };
 
+/** Two grooves the same, whatever order their fields are in (a saved song's may differ) */
+const sameGroove = (a: unknown, b: unknown): boolean => {
+  const sorted = (_k: string, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v);
+  return JSON.stringify(a ?? null, sorted) === JSON.stringify(b ?? null, sorted);
+};
+
 /** Each Drummer pick plays a new take on the style (the same order every session) */
 let drumSeed = 0;
 const nextDrumSeed = () => (drumSeed = (drumSeed * 7919 + 104729) % 1000003);
@@ -411,12 +417,16 @@ const DrummerSheet: React.FC = () => {
     const bars = Math.max(1, Math.round((len * meter.den) / meter.num));
     const notes = drummer(style, bars, 0.5, bars >= 4 ? 4 : 0, nextDrumSeed(), pocketNoteId, meter).filter((n) => n.startOffset < len - 1e-6);
     // (A measured feel on the cell stays: the style's swing goes under it. Else the style's own feel,
-    // if it has one; a feel the last style put on goes with it)
+    // if it has one. A feel just as a style puts it on goes with the style, unless every other clip
+    // of the track has it too (picked with Feel). Read from the clips, so Undo and a reload keep it)
     inOneStep(() => {
+      const clips = useTimelineStore.getState().clips;
       const before = cellClip(track.id, sec, false);
-      const had = useTimelineStore.getState().clips.find((c) => c.id === before)?.groove;
-      const last = cellDrumStyles.get(cellKey(track.id, sec.from));
-      const old = had?.feel && last && had.feel.id === drummerFeel(last) ? withFeel(had, null) : had;
+      const had = clips.find((c) => c.id === before)?.groove;
+      const others = clips.filter((c) => c.trackId === track.id && c.id !== before && !c.audio && c.notes.length);
+      const byStyle = !!had?.feel && DRUM_STYLES.some((d) => d.feel && sameGroove(had, withFeel(d.groove, { id: d.feel, amount: 1 })));
+      const trackWide = others.length > 0 && others.every((c) => c.groove?.feel?.id === had?.feel?.id);
+      const old = byStyle && !trackWide ? withFeel(had, null) : had;
       editCell(track.id, sec, () => notes);
       cellDrumStyles.set(cellKey(track.id, sec.from), style);
       const id = cellClip(track.id, sec, false);
@@ -439,7 +449,11 @@ const DrummerSheet: React.FC = () => {
 /** A measured feel for the whole track (every clip of it), or none: one undo step. */
 const FeelSheet: React.FC = () => {
   const { track } = useSelection();
-  const current = useTimelineStore((s) => s.clips.find((c) => c.trackId === track?.id && c.groove?.feel)?.groove?.feel?.id ?? '');
+  // The feel every clip of the track has ('' none, 'mixed' when they differ: a Drummer style can give one section's clip its own)
+  const current = useTimelineStore((s) => {
+    const ids = new Set(s.clips.filter((c) => c.trackId === track?.id && !c.audio && c.notes.length).map((c) => c.groove?.feel?.id ?? ''));
+    return ids.size > 1 ? 'mixed' : ([...ids][0] ?? '');
+  });
   if (!track) return null;
   const pick = (id: string, name: string) => {
     useTimelineStore.getState().setTrackGrooveFeel(track.id, id ? { id, amount: 1 } : null);
@@ -449,6 +463,7 @@ const FeelSheet: React.FC = () => {
   return (
     <Sheet title={`Feel: ${track.name}`} onClose={close}>
       <p className="text-xs text-forge-muted px-2 mb-2">Feels measured from real music: each part a few milliseconds early or late on each 16th, with its accents. Sets every clip on this track (pick again after adding more).</p>
+      {current === 'mixed' && <p className="text-xs text-forge-muted px-2 mb-2">The sections play with different feels now: a pick sets them all.</p>}
       <SheetItem title={`As written${current ? '' : ' ✓'}`} detail="Every note on the grid, as you put it" onClick={() => pick('', '')} />
       {GROOVE_FEELS.map((f) => (
         <SheetItem key={f.id} title={`${f.name}${current === f.id ? ' ✓' : ''}`} detail={f.about} onClick={() => pick(f.id, f.name)} />

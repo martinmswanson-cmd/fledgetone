@@ -946,10 +946,10 @@ function styleBar(style: DrumStyle, intensity: number, bar: number, rnd: () => n
 /**
  * One measure of the breakbeat (jungle, artcore): a chopped-up break played on a kit. The kick on
  * one and the "and" of three (and of one too, from steady), the snare on two and four, soft ghost
- * snares and kicks between them, hat 8ths (a ride when busy) that open up on the last "and". With
- * Energy past halfway it rearranges the break bar to bar, as a producer chops one: the halves of
- * the bar swapped, a snare rush into the next bar, a kick dropped, a flam on the backbeat. The
- * first measure is always the plain break, so the part states it before it plays with it.
+ * snares and kicks between them, hat 8ths (a ride when busy) that open up on the last "and". From
+ * a little under halfway up the Energy it rearranges the break bar to bar, as a producer chops one:
+ * the halves of the bar swapped, a snare rush into the next bar, a kick dropped, a flam on the
+ * backbeat. The first measure is always the plain break, so the part states it before it plays with it.
  * Written for 16 16ths; a longer measure plays its start again, a shorter one is cut (3/4 and 6/8
  * keep two snares a measure).
  */
@@ -972,7 +972,7 @@ function breakBar(intensity: number, bar: number, rnd: () => number, steps: numb
   for (let s = 0; s < 16; s += 2) hits.push([s, busy ? RIDE : HAT, s % 4 === 0 ? 0.55 : 0.45]);
   if (busy || (mid && bar % 2 === 1)) hits.push([14, OPEN, 0.55]);
 
-  // The chops: more of them with more energy, none below halfway, never in the first measure
+  // The chops: more of them with more energy, none below 0.4, never in the first measure
   const chance = bar === 0 ? 0 : Math.max(0, Math.min(1, (intensity - 0.4) / 0.6)) * 0.85;
   const edits = rnd() < chance ? (busy && rnd() < chance * 0.5 ? 2 : 1) : 0;
   const picked = new Set<number>();
@@ -989,12 +989,14 @@ function breakBar(intensity: number, bar: number, rnd: () => number, steps: numb
     hits = hits.filter(([s, d]) => !(d === SNARE && s >= 14));
     [14, 14.5, 15, 15.5].forEach((s, i) => hits.push([s, SNARE, 0.5 + i * 0.08]));
   }
-  // A flam: a soft grace note a 32nd before a backbeat
-  if (picked.has(3)) hits.push([(rnd() < 0.5 ? 4 : 12) - 0.5, SNARE, ghost()]);
+  // A flam: a soft grace note a 32nd before a backbeat (in 3/4 and 6/8 the second one is on three)
+  let flam: [number, string, number] | null = null;
+  if (picked.has(3)) hits.push((flam = [(rnd() < 0.5 ? 4 : steps === 12 ? 8 : 12) - 0.5, SNARE, ghost()]));
 
-  // Into the measure: its start again past 16, cut short below (with a snare on three in 3/4 and 6/8)
+  // Into the measure: its start again past 16, cut short below (with a snare on three in 3/4 and 6/8);
+  // a flam's grace note goes with its backbeat
   const out: Array<[number, string, number]> = [];
-  for (const [s, d, v] of hits) for (let at = s; at < steps; at += 16) out.push([at, d, v]);
+  for (const hit of hits) for (let at = hit[0]; at < steps; at += 16) if (hit !== flam || at + 0.5 < steps) out.push([at, hit[1], hit[2]]);
   if (steps === 12) out.push([8, SNARE, 0.92]);
   return out;
 }

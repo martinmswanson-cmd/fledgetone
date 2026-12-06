@@ -224,6 +224,18 @@ test('breakbeat: the snare on two and four every bar, soft ghosts, the same seed
     assert.ok(bar.filter((x) => x.note === 'D1' && x.velocity > 0.8).length >= 2, `3/4 measure ${m}`);
   }
   assert.ok(three.every((x) => x.startOffset < 3 - 1e-9));
+  // A flam's grace note is always a 32nd before a backbeat, in 3/4, 6/8 and 5/4 too
+  for (const meter of [{ num: 3, den: 4 }, { num: 6, den: 8 }, { num: 5, den: 4 }, undefined]) {
+    let graces = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const snares = S.drummer('break', 8, 1, 0, seed, newId, meter).filter((x) => x.note === 'D1');
+      for (const x of snares.filter((y) => y.velocity < 0.4 && Math.abs(y.startOffset * 16 - Math.round(y.startOffset * 16)) > 1e-9)) {
+        graces++;
+        assert.ok(snares.some((y) => Math.abs(y.startOffset - x.startOffset - 1 / 32) < 1e-9 && y.velocity > 0.8), `${JSON.stringify(meter)} seed ${seed}: a grace note at ${x.startOffset} with no backbeat after it`);
+      }
+    }
+    assert.ok(graces > 0, `${JSON.stringify(meter)}: some flams`);
+  }
 });
 
 test('a Drummer style can bring its own measured feel: the breakbeat plays the artcore breathe unless another is picked', async () => {
