@@ -29,7 +29,7 @@ export const INSTRUMENT_KEYS = [
   'realViolins', 'realViolinsShort', 'realViolas', 'realViolasShort', 'realPizzicato', 'realTremolo', 'realSoloViolin', 'realDoubleBass', 'realHarp',
   'realFlute', 'realFluteShort', 'realOboe', 'realClarinet', 'realBassoon',
   'realHorn', 'realHornShort', 'realTrumpet', 'realTrumpetShort', 'realTrombone', 'realTromboneShort', 'realTuba',
-  'realGrandPiano', 'realUprightPiano', 'realPipeOrgan', 'realChapelOrgan', 'realMarimba', 'realXylophone', 'realGlockenspiel',
+  'realGrandPiano', 'realUprightPiano', 'realFeltPiano', 'realSoftGrand', 'realPipeOrgan', 'realChapelOrgan', 'realMarimba', 'realXylophone', 'realGlockenspiel',
   'realAltoSax', 'realBariSax', 'realUprightBass', 'realElectricBass', 'realFlatwoundGuitar',
   'realTimpani', 'realTubularBells', 'realVibraphone', 'realHarpsichord', 'realKalimba', 'realTenorSax', 'realStrings', 'realBrass',
   'realSteelDrums', 'realElectricPiano', 'realBanjo', 'realHarmonica', 'realOcarina', 'realZither', 'realChoir', 'realChoirOoh', 'realSoloVoice', 'realChopsAiry', 'realChopsSoul', 'realChopsShout', 'realBassDrum', 'studioKit', 'sessionKit', 'brushKit', 'latinPercussion', 'percussionExtras',
@@ -209,6 +209,18 @@ export interface InstrumentDef {
    * 300 Hz (negative: a cut of the boom a room adds).
    */
   tone?: { presence?: number; presenceHz?: number; mud?: number };
+  /**
+   * Seconds its softest notes take to come in (a few milliseconds unless set): harder notes come in
+   * quicker, at full velocity as quickly as any (see noteAttack in velocityTone.ts). The felt
+   * pianos' rounded strike.
+   */
+  attack?: number;
+  /**
+   * How it plays expressively, where its category's way doesn't suit (see expressiveFor in
+   * samplerManager.ts): `depth` octaves of darkening at the softest, `rangeDb` from the softest to
+   * full, and the `floor` (Hz) soft notes darken down to (velocityTone.ts).
+   */
+  expressive?: { depth?: number; rangeDb?: number; floor?: number };
   /**
    * A bowed string, played as a string player would (see samplerManager.ts): a short note starts
    * `skip` seconds into its recording, past the bow's slow start, so fast passages speak; a note
@@ -464,9 +476,9 @@ const BLACK_LAYERS = [0.4, 0.88, 1];
  * Extra processing that turns a recording into the instrument: the erhu's nasal, vibrato-laden
  * bowing, an amp for the electric guitar's dull direct recording, a brighter acoustic guitar, the
  * mandolin's doubled strings, a string player's EQ on the violins, and a hall's softening of a
- * close, dead-room solo string ('hall'). See samplerManager.ts.
+ * close, dead-room solo string ('hall'), and felt on a piano's hammers ('felt'). See samplerManager.ts.
  */
-export type Shaping = 'erhu' | 'amp' | 'acoustic' | 'mandolin' | 'violin' | 'hall' | AmpModel;
+export type Shaping = 'erhu' | 'amp' | 'acoustic' | 'mandolin' | 'violin' | 'hall' | 'felt' | AmpModel;
 /** Guitar amps for the real electric guitar recordings (direct from the pickup): see samplerManager.ts. */
 export type AmpModel = 'cleanAmp' | 'crunchAmp' | 'leadAmp' | 'jazzAmp';
 /**
@@ -475,6 +487,19 @@ export type AmpModel = 'cleanAmp' | 'crunchAmp' | 'leadAmp' | 'jazzAmp';
  * Keep in step with shapingChain.
  */
 export const COMPRESSED_SHAPINGS: ReadonlySet<Shaping> = new Set<Shaping>(['amp', 'cleanAmp', 'jazzAmp']);
+
+/**
+ * The felt pianos' loudnesses (SampleSource.layers): the sets' softest recording up to velocity
+ * 0.6, their middle one above it. Their loudest is never played.
+ */
+const FELT_LAYERS = [0.6, 1];
+/** How long a felt piano's softest notes take to come in, seconds (InstrumentDef.attack) */
+const FELT_ATTACK = 0.014;
+/**
+ * The felt pianos played expressively (InstrumentDef.expressive): soft notes darken a long way,
+ * down to about 1.8 kHz (a felt hammer's dull thud), against the 7 kHz other instruments stop at.
+ */
+const FELT_EXPRESSIVE = { depth: 3.5, floor: 1800 };
 
 /** The solo violin set, every file it has (so no note is stretched more than a few semitones). */
 const VIOLIN_FILES = ['A3', 'C4', 'E4', 'G4', 'A4', 'C5', 'E5', 'G5', 'A5', 'C6', 'E6', 'G6', 'A6', 'C7'];
@@ -693,6 +718,22 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realUprightPiano: {
     key: 'realUprightPiano', name: 'Upright Piano (Real)', blurb: 'A recorded upright piano, three loudnesses: intimate, homely', color: '#e7e5e4', category: 'Keys & Synths', kind: 'sampled', range: realRange('upright-piano'),
     samples: { ...real('upright-piano', 0.5), releases: releasesOf('piano-release', -19, 6) }, gain: -6.8,
+  },
+  // The felt pianos play the Upright's and the Studio Grand's own files, so nothing more is
+  // downloaded: only their two softer loudnesses (a felt hammer never strikes hard), the softer up
+  // to velocity 0.6, through felt's dark top and warm body (shaping), with a strike that comes in
+  // rounded when played softly (attack) and soft notes much darker (expressive). The upright's soft
+  // recordings are already dark (about 20 dB less above 2.5 kHz than its loud ones), so the Felt
+  // Piano has no presence cut on top, which left it muffled; the Studio Grand's are bright and get one.
+  realFeltPiano: {
+    key: 'realFeltPiano', name: 'Felt Piano (Real)', blurb: 'The recorded upright with felt on the hammers: hushed, soft and woolly, for quiet film and ambient keys', color: '#d6c7b0', category: 'Keys & Synths', kind: 'sampled', range: realRange('upright-piano'),
+    samples: { ...hosted('upright-piano', HOSTED_SETS['upright-piano'].notes, FELT_LAYERS, 1, 0.5), releases: releasesOf('piano-release', -22, 6) },
+    shaping: 'felt', tone: { mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -8.6,
+  },
+  realSoftGrand: {
+    key: 'realSoftGrand', name: 'Soft Grand (Real)', blurb: 'The recorded studio grand played softly, close and dark: intimate ballads, film, lullabies', color: '#cbd5e1', category: 'Keys & Synths', kind: 'sampled', range: realRange('studio-grand'),
+    samples: { ...hosted('studio-grand', HOSTED_SETS['studio-grand'].notes, FELT_LAYERS, 1, 0.6), releases: releasesOf('piano-release', -22, 6) },
+    shaping: 'felt', tone: { presence: -4, presenceHz: 3000, mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -6,
   },
   realStudioGrand: {
     key: 'realStudioGrand', name: 'Studio Grand (Real)', blurb: 'A recorded grand piano, close and clear, three loudnesses: pop, ballads, film', color: '#f1f5f9', category: 'Keys & Synths', kind: 'sampled', range: realRange('studio-grand'),
