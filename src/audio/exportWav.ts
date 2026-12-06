@@ -1682,12 +1682,13 @@ export function downloadBlob(blob: Blob, filename: string): void {
 
 /**
  * The rooms a render's sound takes (see prepareRooms): the song reverb's designed room (unless a
- * recorded room or the lush reverb plays instead), every Reverb insert's at its decay, and the
- * guitars' studio room and the stage (a few milliseconds' work each, wanted by many instruments).
+ * recorded room or the lush reverb plays instead), every Reverb insert's at its decay in its room,
+ * and the guitars' studio room and the stage (a few milliseconds' work each, wanted by many
+ * instruments).
  */
 function roomWishes(tracks: readonly Track[], masterFx: MasterFx): RoomWish[] {
   const wishes: RoomWish[] = [{ style: 'studio', decay: STUDIO_DECAY }, 'stage'];
   if (!masterFx.room && masterFx.roomStyle !== 'lush') wishes.push({ style: masterFx.roomStyle ?? 'hall', decay: designedDecay(masterFx.reverbDecay) });
-  for (const t of tracks) if (t.fx.reverb?.on) wishes.push({ insert: insertRoomDecay(t.fx.reverb.decay) });
+  for (const t of tracks) if (t.fx.reverb?.on) wishes.push({ insert: insertRoomDecay(t.fx.reverb.decay), room: t.fx.reverb.roomStyle });
   return wishes;
 }

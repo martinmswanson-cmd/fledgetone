@@ -246,7 +246,7 @@ const SETTINGS: Item[] = [
   { title: 'Filter', keywords: 'filter lowpass highpass bandpass cutoff resonance sweep', run: trackPanel('Filter') },
   { title: 'Lo-fi', keywords: 'lofi lo fi bitcrusher bit crush crusher 8 bit tape wow vinyl dusty grit', run: trackPanel('Lo-fi') },
   { title: 'Delay (insert)', keywords: 'delay echo ping pong pingpong repeat dotted eighth slapback tape echo insert', detail: "Echoes in time with the song, on the track itself (or on a return).", run: trackPanel('Delay') },
-  { title: 'Reverb (insert)', keywords: 'reverb room hall plate space ambience tail decay predelay insert', detail: 'A room of the track’s own (or a return’s), apart from the shared master reverb.', run: trackPanel('Reverb') },
+  { title: 'Reverb (insert)', keywords: 'reverb room hall plate chamber church studio space ambience tail decay predelay sync tempo insert', detail: 'A room of the track’s own (or a return’s), apart from the shared master reverb.', run: trackPanel('Reverb') },
   { title: 'Gate (stutter)', keywords: 'gate trance gate stutter chop chopper tremolo rhythmic', run: trackPanel('Gate') },
   { title: 'Pump (sidechain)', keywords: 'pump sidechain ducking kick duck', run: trackPanel('Pump') },
   { title: 'Reverb and delay sends', keywords: 'reverb delay echo send space wet', run: trackPanel('sends') },

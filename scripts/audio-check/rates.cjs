@@ -24,9 +24,9 @@
 //   came up to 4.7 ms sooner at 96 kHz, 3.3 ms later at 32 kHz). Within 0.1 ms. (Not checked on
 //   the rooms' cases: a soft first sound, the harp's, crosses the threshold up to 0.2 ms apart.)
 // - Rooms built from a repeatable noise (a guitar's studio room, a harp's or violin's stage, the
-//   song's reverb, a track's Reverb insert): made sample by sample at each rate, each rate had
-//   another room (a note's body moved up to 6.5 dB). One note per render: its attack (0-50 ms),
-//   body (50-300 ms) and, for the reverbs, 0.3-1 s and 1-1.9 s. Within 0.2 dB.
+//   song's reverb, a track's Reverb insert in each of its rooms): made sample by sample at each
+//   rate, each rate had another room (a note's body moved up to 6.5 dB). One note per render: its
+//   attack (0-50 ms), body (50-300 ms) and, for the reverbs, 0.3-1 s and 1-1.9 s. Within 0.2 dB.
 // It exits with 1 when any case is off by more. APP_URL overrides http://localhost:5200/. Needs
 // Playwright with Chromium.
 let playwright;
@@ -73,6 +73,10 @@ const CASES = [
   ['realViolin stage', 'realViolin', ['E4', 'A4'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1],
   ['song reverb', 'realGrandPiano', ['B3', 'E4'], { reverbSend: 1 }, TAIL_WINDOWS, ROOM_LIMIT, 1],
   ['Reverb insert', 'realGrandPiano', ['B3', 'E4'], { reverb: { on: true, mix: 0.3 } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
+  ['Reverb insert hall', 'realGrandPiano', ['B3'], { reverb: { on: true, mix: 0.3, roomStyle: 'hall' } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
+  ['Reverb insert plate', 'realGrandPiano', ['B3'], { reverb: { on: true, mix: 0.3, roomStyle: 'plate' } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
+  ['Reverb insert church, pre-delay 1/16', 'realGrandPiano', ['B3'], { reverb: { on: true, mix: 0.3, roomStyle: 'church', preSync: '1/16' } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
+  ['Reverb insert studio', 'realGrandPiano', ['B3'], { reverb: { on: true, mix: 0.3, roomStyle: 'studio' } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
 ];
 
 // In the page: render case `c`'s note at every rate; each window's level (dB) and the first sound (ms)

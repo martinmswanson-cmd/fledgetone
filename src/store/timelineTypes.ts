@@ -144,8 +144,15 @@ export interface TrackFx {
     on: boolean;
     /** Tail length to -60 dB, REVERB_DECAY_MIN to REVERB_DECAY_MAX s */
     decay: number;
-    /** ms before the tail starts, 0 to 200 */
+    /** ms before the tail starts, 0 to 200 (set aside while `preSync` is set) */
     preDelay: number;
+    /**
+     * The pre-delay as a note value of the song's starting tempo (REVERB_SYNC_TIMES; tempo changes
+     * along the ruler don't move it); absent: `preDelay` ms.
+     */
+    preSync?: ReverbSyncTime;
+    /** The designed room it plays (INSERT_ROOM_STYLES); absent: 'chamber', the room every Reverb insert had before. */
+    roomStyle?: InsertRoomStyle;
     /** Low-pass on the tail, ECHO_TONE_MIN to ECHO_TONE_MAX Hz (darker is warmer) */
     tone: number;
     /** Wet mix, 0 to 1 */
@@ -263,6 +270,14 @@ export const ECHO_FEEDBACK_MAX = 0.9;
 export const REVERB_DECAY_MIN = 0.3;
 export const REVERB_DECAY_MAX = 12;
 export const REVERB_PREDELAY_MAX = 200;
+/** The designed rooms a track's Reverb insert can be (effects/roomIR.ts ROOM_STYLES), the default first. */
+export const INSERT_ROOM_STYLES = ['chamber', 'hall', 'plate', 'church', 'studio'] as const;
+export type InsertRoomStyle = (typeof INSERT_ROOM_STYLES)[number];
+/** Reverb insert pre-delays as note values of the tempo. */
+export const REVERB_SYNC_TIMES = ['1/64', '1/32', '1/16', '1/8'] as const;
+export type ReverbSyncTime = (typeof REVERB_SYNC_TIMES)[number];
+/** Each one in quarter notes. */
+export const REVERB_SYNC_BEATS: Record<ReverbSyncTime, number> = { '1/64': 1 / 16, '1/32': 0.125, '1/16': 0.25, '1/8': 0.5 };
 export const LOFI_TONE_MIN = 1000;
 export const LOFI_TONE_MAX = 20000;
 
@@ -393,6 +408,9 @@ export function normalizeTrackFx(raw: unknown): TrackFx {
       tone: num(rev.tone, d.reverb.tone, ECHO_TONE_MIN, ECHO_TONE_MAX),
       mix: num(rev.mix, d.reverb.mix, 0, 1),
       ...(typeof rev.room === 'string' && rev.room ? { room: rev.room } : {}),
+      // (The chamber is the room when none is set: kept as nothing, as older songs have it)
+      ...(INSERT_ROOM_STYLES.includes(rev.roomStyle as InsertRoomStyle) && rev.roomStyle !== 'chamber' ? { roomStyle: rev.roomStyle as InsertRoomStyle } : {}),
+      ...(REVERB_SYNC_TIMES.includes(rev.preSync as ReverbSyncTime) ? { preSync: rev.preSync as ReverbSyncTime } : {}),
     },
     human: {
       on: hum.on === true,

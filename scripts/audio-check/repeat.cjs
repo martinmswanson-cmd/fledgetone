@@ -21,8 +21,9 @@
 //   room for a long release (Wavetable's) to end between notes. Same names as KEYS; default: the
 //   KEYS ones.
 // - FX: inserts, each switched on alone on a reference instrument (FX_KEY, default reeseBass;
-//   the Pump on a kick-led pair). Default: every insert; "none" for none. LONG_FX: inserts (or
-//   "all") the same way under LONG's notes. Default: none.
+//   the Pump on a kick-led pair; "reverb:hall" and the like: the Reverb in that room, its
+//   pre-delay a 1/16 note). Default: every insert, and the Reverb in each of its rooms; "none"
+//   for none. LONG_FX: inserts (or "all") the same way under LONG's notes. Default: none.
 // - STARTERS: starter songs, their first STARTER_BARS bars (default 8). Default:
 //   lofi,latin,celtic,plaza,eastern; "none" for none.
 // THREADS sets how many parts a mix may render in at once (1: in one piece; default: the
@@ -39,7 +40,7 @@ try { playwright = require('playwright'); } catch { playwright = require('/opt/n
 const APP = process.env.APP_URL || 'http://localhost:5200/';
 const RUNS = Math.max(2, Number(process.env.RUNS || 2));
 const list = (v, fallback) => (v === undefined || v === '' ? fallback : v === 'none' ? [] : v.split(','));
-const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'human', 'peq', 'mbc', 'bassDrive', 'saturate', 'monoLow'];
+const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'reverb:hall', 'reverb:plate', 'reverb:church', 'reverb:studio', 'human', 'peq', 'mbc', 'bassDrive', 'saturate', 'monoLow'];
 
 // In the page: build case `c`, render it `runs` times, and compare
 const RENDER = async ({ c, runs, threads }) => {
@@ -103,7 +104,8 @@ const RENDER = async ({ c, runs, threads }) => {
     const p = createStarter(c.id);
     song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx: p.masterFx ?? T.DEFAULT_MASTER_FX, master: p.master };
   } else if (c.kind === 'insert') {
-    const t = track('t', c.key, { fx: { ...T.defaultTrackFx(), [c.fx]: ON[c.fx] } });
+    const [fxKey, room] = c.fx.split(':');
+    const t = track('t', c.key, { fx: { ...T.defaultTrackFx(), [fxKey]: room ? { ...ON[fxKey], roomStyle: room, preSync: '1/16' } : ON[fxKey] } });
     const tracks = [t];
     const clips = [clip('c', 't', c.bars ? gaps(c.key, c.bars) : isDrumKind(c.key) ? beat() : phrase(c.key), c.bars || 4)];
     // The Pump follows a kit's kick

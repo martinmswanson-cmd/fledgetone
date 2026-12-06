@@ -22,6 +22,7 @@ import { TOTAL_BARS } from '../store/timelineTypes';
 import { audibleIds, busChain, busOf, liveSends, soloLit } from '../store/buses';
 import { compensateTracks } from './delayCompensation';
 import { roomsMaking } from './effects/roomIR';
+import { insertTailSeconds, movingFx } from './effectTails';
 import { compressorLatencyNow, measureCompressorLatency } from './compressorLatency';
 import { setMixDelay } from './latency';
 import { bendStamp } from './bendWindow';
@@ -419,11 +420,15 @@ const awakeUntil = new Map<string, number>();
 const HELD_SECONDS = 30;
 /**
  * Seconds a track is kept awake after its last note ends: for its release, and longer for its
- * echoes, or a plugin's own (a bell model rings on, a synth may have its own delay)
+ * echoes, or a plugin's own (a bell model rings on, a synth may have its own delay). A Reverb's
+ * room longer than that (a hall or a church at a long decay, a pre-delay in time with a slow
+ * song) is waited out as the export waits for it (effectTails.ts), with a little more for the release.
  */
 const tailOf = (lt: LiveTrack) => {
-  const fx = lt.applied?.fx;
-  return fx?.reverb.on || fx?.echo.on || fx?.chorus.on || lt.applied?.plugin || lt.applied?.pluginFx?.length ? 14 : 6;
+  const t = lt.applied;
+  const fx = t?.fx;
+  const tail = fx?.reverb.on || fx?.echo.on || fx?.chorus.on || t?.plugin || t?.pluginFx?.length ? 14 : 6;
+  return t && fx?.reverb.on ? Math.max(tail, insertTailSeconds({ reverb: fx.reverb }, stripTempo, 60, movingFx(t)) + 2) : tail;
 };
 let sleepTimer = 0;
 

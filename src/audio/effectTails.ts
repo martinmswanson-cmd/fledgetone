@@ -8,11 +8,11 @@
  * then one automation lane, so one reading covers them all.
  */
 import type { Clip, MasterFx, Track, TrackFx } from '../store/timelineTypes';
-import { ECHO_BEATS, ECHO_FEEDBACK_MAX, isAutomationParam } from '../store/timelineTypes';
+import { ECHO_BEATS, ECHO_FEEDBACK_MAX, isAutomationParam, REVERB_PREDELAY_MAX, REVERB_SYNC_BEATS } from '../store/timelineTypes';
 import { withControllerLanes } from '../store/ccLanes';
 import { withStepLanes } from '../store/stepLanes';
 import { busOf, liveSends } from '../store/buses';
-import { INSERT_ROOM, roomSeconds } from './effects/roomIR';
+import { INSERT_ROOM, ROOM_STYLES, roomSeconds } from './effects/roomIR';
 import type { Tempo } from './tempoMap';
 import { minOf } from '../support/minMax';
 
@@ -34,6 +34,30 @@ export function knowRecordedRooms(seconds: (soundId: string) => number | undefin
   recordedRoomSeconds = seconds;
 }
 
+/** The longest pre-delay a Reverb insert set to a note value waits (seconds): more than a 1/8 note at the slowest tempo (0.75 s at 40 BPM). */
+export const REVERB_SYNC_MAX_SECONDS = 1;
+
+/**
+ * How long a track's Reverb insert waits before its room answers (seconds): its note value at
+ * `bpm` when it follows the tempo (`preSync`, at most REVERB_SYNC_MAX_SECONDS), else its pre-delay
+ * in ms (at most REVERB_PREDELAY_MAX). The room's own first reflections come within this, where
+ * they can (spaceFx.ts createReverb).
+ */
+export function reverbPreSeconds(reverb: Pick<TrackFx['reverb'], 'preDelay' | 'preSync'>, bpm: number): number {
+  if (reverb.preSync) return Math.min(REVERB_SYNC_MAX_SECONDS, ((REVERB_SYNC_BEATS[reverb.preSync] ?? 0) * 60) / Math.max(1, bpm));
+  return Math.min(REVERB_PREDELAY_MAX / 1000, reverb.preDelay / 1000);
+}
+
+/**
+ * When a track's Reverb insert first answers (seconds): its pre-delay (reverbPreSeconds), or a
+ * designed room's own first gap where that's longer (the church's 40 ms, the hall's 22 ms: a note
+ * value shorter than that is waited out by the room itself, see spaceFx.ts createReverb).
+ */
+export function reverbOnsetSeconds(reverb: Pick<TrackFx['reverb'], 'preDelay' | 'preSync' | 'room' | 'roomStyle'>, bpm: number): number {
+  const own = reverb.room ? 0 : (ROOM_STYLES[reverb.roomStyle ?? INSERT_ROOM]?.preDelay ?? 0);
+  return Math.max(reverbPreSeconds(reverb, bpm), own);
+}
+
 /** How many repeats an echo fed back by `feedback` takes to fall 60 dB (at least one). */
 export const echoRepeats = (feedback: number): number => (feedback > 0.001 ? Math.max(1, Math.log(0.001) / Math.log(Math.min(0.999, feedback))) : 1);
 
@@ -46,9 +70,13 @@ export const echoRepeats = (feedback: number): number => (feedback > 0.001 ? Mat
 export function insertTailSeconds(fx: Partial<TrackFx>, bpm: number, max = 60, varies: ReadonlySet<string> = new Set()): number {
   let tail = 0;
   // (A recorded room rings as long as its recording, up to ROOM_MAX_SECONDS: taken as that long
-  // where the recording's length isn't known here)
-  if (fx.reverb?.on && (fx.reverb.mix > 0 || varies.has('reverb.mix')))
-    tail = Math.max(tail, (fx.reverb.room ? Math.min(ROOM_MAX_SECONDS, recordedRoomSeconds(fx.reverb.room) ?? ROOM_MAX_SECONDS) : roomSeconds(INSERT_ROOM, fx.reverb.decay)) + (varies.has('reverb.preDelay') ? 0.2 : fx.reverb.preDelay / 1000));
+  // where the recording's length isn't known here. A pre-delay in time with the song waits its
+  // note at `bpm`, whatever a lane does to the one in ms)
+  if (fx.reverb?.on && (fx.reverb.mix > 0 || varies.has('reverb.mix'))) {
+    const r = fx.reverb;
+    const pre = r.preSync ? reverbPreSeconds(r, bpm) : varies.has('reverb.preDelay') ? REVERB_PREDELAY_MAX / 1000 : r.preDelay / 1000;
+    tail = Math.max(tail, (r.room ? Math.min(ROOM_MAX_SECONDS, recordedRoomSeconds(r.room) ?? ROOM_MAX_SECONDS) : roomSeconds(r.roomStyle ?? INSERT_ROOM, r.decay)) + pre);
+  }
   if (fx.echo?.on && (fx.echo.mix > 0 || varies.has('echo.mix'))) {
     const step = (ECHO_BEATS[fx.echo.time] ?? 0.5) * (60 / Math.max(1, bpm));
     const fb = Math.min(ECHO_FEEDBACK_MAX, varies.has('echo.feedback') ? ECHO_FEEDBACK_MAX : fx.echo.feedback);

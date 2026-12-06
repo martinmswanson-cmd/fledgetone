@@ -721,3 +721,32 @@ test('two tracks with the same name: every caution and note says which by its ro
   for (const w of both.marked.warnings) assert.match(w, /^\uE000Keys\uE001 \(track [16]\) /);
   for (const w of both.marked.warnings) assert.doesNotMatch(w, /[\uE002\uE003]/);
 });
+
+test("the Reverb's room and pre-delay in time: set as words of their choices, listed, and shown back as they can be set", async () => {
+  const { listInserts } = await import('../src/agent/catalog.ts');
+  const { toAgentSong } = await import('../src/agent/agentSong.ts');
+  const fxOf = (out) => out.song.tracks.find((t) => t.id === KEYS).fx.reverb;
+  const hall = mustApply(base(), [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { on: true, roomStyle: 'hall', preSync: '1/16' } }]);
+  assert.deepEqual([fxOf(hall).roomStyle, fxOf(hall).preSync], ['hall', '1/16']);
+  assert.deepEqual(hall.warnings, []);
+  // Back to how it starts: kept as nothing, as a saved song has it
+  const back = mustApply(hall.song, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 'chamber', preSync: 'off' } }]);
+  assert.ok(!('roomStyle' in fxOf(back)) && !('preSync' in fxOf(back)));
+  assert.deepEqual(back.warnings, []);
+  // Not one of its choices: left as it was, with a warning
+  const odd = mustApply(hall.song, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 'lush', preSync: '1/4' } }]);
+  assert.deepEqual([fxOf(odd).roomStyle, fxOf(odd).preSync], ['hall', '1/16']);
+  assert.equal(odd.warnings.filter((w) => /isn't one of its choices \(left as it was\)\.$/.test(w)).length, 2, JSON.stringify(odd.warnings));
+  assert.match(run(base(), [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 3 } }]).errors[0].message, /expected text/);
+  // A room chosen sets a recording aside, as a click on Room does
+  const song = base();
+  const recorded = { ...song, tracks: song.tracks.map((t) => (t.id === KEYS ? { ...t, fx: { ...t.fx, reverb: { ...t.fx.reverb, on: true, room: 'snd-1' } } } : t)) };
+  assert.ok(!('room' in fxOf(mustApply(recorded, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 'plate' } }]))));
+  // list_inserts names them; the settings a track shows can be given back as they are
+  const listed = listInserts('reverb')[0].settings;
+  assert.deepEqual([listed.roomStyle.default, listed.roomStyle.choices.includes('church'), listed.preSync.default, listed.preSync.choices.includes('1/8')], ['chamber', true, 'off', true]);
+  const name = hall.song.tracks.find((t) => t.id === KEYS).name;
+  const shown = toAgentSong(hall.song).tracks.find((t) => t.name === name).inserts.find((i) => i.insert === 'reverb').settings;
+  assert.deepEqual([shown.roomStyle, shown.preSync], ['hall', '1/16']);
+  mustApply(hall.song, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: shown }]);
+});
