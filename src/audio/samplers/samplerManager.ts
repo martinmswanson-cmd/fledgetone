@@ -109,7 +109,7 @@ const namesOf = (source: SampleSource) => [...Object.keys(source.samples), ...Ob
 function newLoading(key: InstrumentKey, rate: number, live: boolean, oversample = true): Loading {
   const source = INSTRUMENTS[key].samples!;
   const names = namesOf(source);
-  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexRecordings(names, midiOfNote, source.layers ?? [1]), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
+  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexRecordings(names, midiOfNote, source.layers ?? [1], !!source.releases?.exact), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
 }
 
 /** The instrument's loading state for live playback (made empty the first time). */
@@ -510,7 +510,7 @@ export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>
         const source = INSTRUMENTS[key].samples!;
         const names = namesOf(source);
         if (!isSamplerKey(key)) return [key, names, 0] as const;
-        const index = indexRecordings(names, midiOfNote, source.layers ?? [1]);
+        const index = indexRecordings(names, midiOfNote, source.layers ?? [1], !!source.releases?.exact);
         const wheel = INSTRUMENTS[key].dynamics ? (songs.get(key)?.wheel ?? null) : null;
         const notes = songs.get(key)?.notes ?? [];
         return [key, neededSamples(index, notes, wheel), copiesCost(source, neededPitches(index, notes, wheel), rate)] as const;
@@ -1479,7 +1479,7 @@ interface SlotBank {
   /** A note is playing whose own recordings may not be loaded yet: load them now (`wheel`: the mod wheel's dynamics it plays under) */
   want?: (midi: number, velocity: number, wheel?: number) => void;
   /** The sounds of keys being let go (ReleaseSounds), their takes in turn (a song's note's by its turn) */
-  releases?: { slots: Slot[]; db: number; decay?: number };
+  releases?: { slots: Slot[]; db: number; decay?: number; exact?: boolean };
   /** The slots by loudness (then take) and the loudnesses' velocity tops, for making ahead what notes will play (prepare) */
   byLayer?: Slot[][];
   tops?: number[];
@@ -2197,7 +2197,10 @@ function samplerVoice(
     if (!rel || at >= s.until - 0.05) return;
     const pf = pianoNow();
     const slot = rel.slots[s.turn !== undefined ? takeOf(s.turn, rel.slots.length) : releaseTurn++ % rel.slots.length];
-    const found = slot && nearest(slot, Math.round(midiOfNote(s.note)));
+    const midi = Math.round(midiOfNote(s.note));
+    // (only its own note's, for an instrument whose release sounds are each its own: see ReleaseSounds.exact)
+    const own = rel.exact ? slot?.get(midi) : undefined;
+    const found = rel.exact ? (own ? { buffer: own, interval: 0 } : null) : slot && nearest(slot, midi);
     if (!found) return;
     const held = Math.max(0, at - s.start);
     const fade = rel.decay ? Math.max(0.25, Math.exp(-held / rel.decay)) : 1;
@@ -2429,9 +2432,11 @@ function samplerVoice(
             if (f) want(f.buffer, f.interval, n.seconds ?? Infinity);
           }
         }
-        // (a release sound plays to its end)
+        // (a release sound plays to its end; only its own note's where each is its own, as releaseSound plays them)
+        const exact = bank.releases?.exact;
         for (const slot of bank.releases?.slots ?? []) {
-          const f = nearest(slot, midi);
+          const own = exact ? slot.get(midi) : undefined;
+          const f = exact ? (own ? { buffer: own, interval: 0 } : null) : nearest(slot, midi);
           if (f) want(f.buffer, f.interval, Infinity);
         }
       }
@@ -2540,7 +2545,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel, isRecordedPiano(def));
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay, exact: rel.exact } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel, isRecordedPiano(def));
 }
 
 /**

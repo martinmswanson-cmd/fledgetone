@@ -2,12 +2,16 @@
 # and how many cents off it plays. A library's note names can sit an octave or two from standard
 # names, and some name their files by number, so the note comes from the sound: YIN finds the
 # pitch, the name says which note was meant (or, for numbered files, the pitch alone does).
+# A set measured `like` another hosted set (timpani rolls, like the timpani's hits) is tuned by
+# lining its spectrum up with that set's recording of the same note instead.
 import os, sys, json, subprocess
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sets import SETS, KINDS
 
 SR = 44100
+HOSTED = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'fledgetone-samples')
+NAMES = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B']
 
 
 def load(p):
@@ -103,6 +107,57 @@ def cents(score, midi):
     return float(grid[k] + off), float(v[k])
 
 
+#: The log-frequency grid spectra are lined up on: steps of LIKE_STEP cents from 60 Hz to 1.5 kHz
+LIKE_STEP = 5
+LIKE_GRID = 60 * 2 ** (np.arange(int(1200 * np.log2(1500 / 60) / LIKE_STEP)) * LIKE_STEP / 1200)
+
+
+def log_spectrum(x):
+    """
+    A recording's spectrum from 0.3 to 2.5 s after its onset on LIKE_GRID, log magnitude less its
+    running average over 200 cents: where its partials lie, not its overall tilt.
+    """
+    s = onset(x)
+    seg = x[s + int(0.3 * SR): s + int(2.5 * SR)]
+    n = 1 << 18
+    mag = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), n))
+    v = np.log(np.interp(LIKE_GRID, np.fft.rfftfreq(n, 1 / SR), mag) + mag.max() * 1e-4)
+    return v - np.convolve(v, np.ones(41) / 41, mode='same')
+
+
+def like(st, plan, d):
+    """
+    A set measured like another hosted set (sets.py `like`): each file is the note its source
+    gives, played as many cents off it as its partials sit from that set's loudest recording of
+    the note (the drum's modes lined up, within a semitone either way). The pitch tracking hears
+    a timpani roll an octave off as often as not, and the sieve's harmonics aren't a drum's modes;
+    the timpani's hits already sit on their notes, and each roll is one of those drums.
+    """
+    folder = os.path.join(HOSTED, st['like'])
+    # Each note's loudest recording (its first take)
+    loudest = {}
+    for name in sorted(n for n in os.listdir(folder) if n.endswith('.mp3')):
+        note, layer, take = name[:-4].split('_')
+        midi = 12 * (int(note[-1]) + 1) + NAMES.index(note[:-1])
+        if take == '0' and int(layer) >= loudest.get(midi, (-1, ''))[0]:
+            loudest[midi] = (int(layer), name)
+    refs = {midi: log_spectrum(load(os.path.join(folder, name))) for midi, (_, name) in loudest.items()}
+
+    def lined_up(x, r, lag):
+        """How alike x's spectrum `lag` steps up is to r's (correlation over where they overlap)."""
+        a, b = x[max(0, lag): len(x) + min(0, lag)], r[max(0, -lag): len(r) + min(0, -lag)]
+        return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
+    res = {}
+    most = 100 // LIKE_STEP
+    for f in plan:
+        x = log_spectrum(load(os.path.join(d, f['file'])))
+        # (the file's partials `lag` steps higher than the reference's: that many steps sharp)
+        lag = max(range(-most, most + 1), key=lambda k: lined_up(x, refs[f['nominal']], k))
+        # (its pitch as heard, for convert.py's check of a tuning over 55 cents)
+        res[f['file']] = {'midi': f['nominal'], 'cents': float(lag * LIKE_STEP), 'yin': round(f['nominal'] + lag * LIKE_STEP / 100, 2)}
+    return res
+
+
 def main(only):
     out = json.load(open('measure.json')) if os.path.exists('measure.json') else {}
     for st in SETS:
@@ -110,6 +165,12 @@ def main(only):
         if (only and st['folder'] not in only) or not os.path.exists(os.path.join(d, 'plan.json')):
             continue
         plan = json.load(open(os.path.join(d, 'plan.json')))['files']
+        if st['like']:
+            out[st['folder']] = res = like(st, plan, d)
+            cents = ' '.join(f"{r['midi']}:{r['cents']:+.0f}" for r in sorted(res.values(), key=lambda r: r['midi']))
+            print(f"{st['folder']:20s} like {st['like']}: cents {cents}")
+            json.dump(out, open('measure.json', 'w'), indent=1)
+            continue
         if not st['pitched']:
             # Drums: each file is the note its name or source gives it, as recorded
             out[st['folder']] = {f['file']: {'midi': f['nominal'], 'cents': 0, 'yin': None} for f in plan}

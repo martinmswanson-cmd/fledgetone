@@ -382,24 +382,26 @@ function designedKit(output: Tone.InputNode, design: DrumDesign | undefined, exp
 /** A recorded kit: its recordings, the hats shortened or let ring, the extras for rows it lacks. */
 function recordedKit(key: InstrumentKey, output: Tone.InputNode, expressive = false, seed = 0): TrackInstrument {
   const kit = createSampledKit(key, output);
+  // (A kit whose hat rows are something else, its triangles, plays them as recorded: see hatsAsRecorded)
+  const hats = !INSTRUMENTS[key].hatsAsRecorded;
   // (The kit's own raise in the catalog raises its extras too: the clap takes that much less)
   const extras = createKitExtras(output, seed, CLAP_DB - (INSTRUMENTS[key].gain ?? 0));
   /** What a row's hit at pitch `r` plays: the kit's note, and its rate (an open hat a little lower) */
   const hitOf = (row: DrumRow, r: number) => ({
     note: row === 'openHat' && !kit.has(DRUM_NOTES.openHat) ? DRUM_NOTES.closedHat : DRUM_NOTES[row],
-    rate: row === 'openHat' ? 0.94 * r : r,
+    rate: row === 'openHat' && hats ? 0.94 * r : r,
   });
   const player: DrumPlayer = (row, time, v, r = 1, turns) => {
     const { note, rate } = hitOf(row, r);
     // (A song's hit plays the take its turn gives it: see takeTurns.ts)
-    const opts = row === 'closedHat' ? { seconds: 0.14, rate, turns } : { rate, turns };
+    const opts = row === 'closedHat' && hats ? { seconds: 0.14, rate, turns } : { rate, turns };
     // Still downloading: nothing (rather than the extras standing in for every row)
     if (!kit.loaded()) return;
     if (!kit.hit(note, time, v, opts)) extraHit(extras, row, time, v, r);
   };
   const play: TrackInstrument['play'] = (notes, time) => playDrums(player, notes, time, expressive, false);
   // Live: the open hat's copy a little lower, as soon as the kit is in (see sampledKit.ts)
-  if (Tone.getContext() === liveContext) void kit.ready.then(() => kit.prepare(hitOf('openHat', 1).note, 0.94)).catch(() => {});
+  if (hats && Tone.getContext() === liveContext) void kit.ready.then(() => kit.prepare(hitOf('openHat', 1).note, 0.94)).catch(() => {});
   return {
     play,
     noteOn: oneShot(play),

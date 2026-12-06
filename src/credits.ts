@@ -45,15 +45,15 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
-    prefixes: ['timpani', 'tubular-bells', 'vibraphone', 'harpsichord', 'harpsichord-release', 'piano-release', 'kalimba', 'tenor-sax', 'harmonica', 'ocarina', 'zither', 'concert-bass-drum', 'recorder', 'studio-grand', 'old-upright', 'folk-harp', 'glass-harp', 'mbira', 'balafon', 'bowed-psaltery', 'hand-chimes', 'gong', 'didgeridoo'].map((set) => `${HOSTED}${set}/`),
+    prefixes: ['timpani', 'tubular-bells', 'vibraphone', 'harpsichord', 'harpsichord-release', 'piano-release', 'kalimba', 'tenor-sax', 'harmonica', 'ocarina', 'zither', 'concert-bass-drum', 'recorder', 'studio-grand', 'old-upright', 'folk-harp', 'glass-harp', 'mbira', 'balafon', 'bowed-psaltery', 'hand-chimes', 'gong', 'didgeridoo', 'orchestral-percussion', 'percussion-rolls', 'percussion-rolls-release', 'timpani-rolls', 'cymbal-swells'].map((set) => `${HOSTED}${set}/`),
     samples:
-      'Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina, zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, and the harpsichord and piano release sounds from the [Versilian Community Sample Library (VCSL)](https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)',
+      'Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina, zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals and mark tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano release sounds from the [Versilian Community Sample Library (VCSL)](https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)',
     licence: CC0,
   },
   {
-    prefixes: ['violin', 'viola', 'cello', 'contrabass', 'nylon-guitar', 'soprano-sax', 'alto-flute', 'bass-flute', 'bass-clarinet', 'bass-trombone', 'alto-sax-vib', 'trumpet-vib', 'french-horn', 'tenor-trombone', 'tuba-iowa'].map((set) => `${HOSTED}${set}/`),
+    prefixes: ['violin', 'viola', 'cello', 'contrabass', 'nylon-guitar', 'soprano-sax', 'alto-flute', 'bass-flute', 'bass-clarinet', 'bass-trombone', 'alto-sax-vib', 'trumpet-vib', 'french-horn', 'tenor-trombone', 'tuba-iowa', 'crotales', 'tam-tams', 'bowed-vibraphone'].map((set) => `${HOSTED}${set}/`),
     samples:
-      'Solo violin, viola, cello and double bass, bowed, a nylon-string classical guitar (played by Brian Penkrot), soprano and alto saxophones, alto and bass flutes, bass clarinet, trumpet, French horn, tenor and bass trombones and tuba, from the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and the University of Iowa Electronic Music Studios (split into single notes and converted to MP3, hosted with the app)',
+      'Solo violin, viola, cello and double bass, bowed, a nylon-string classical guitar (played by Brian Penkrot), soprano and alto saxophones, alto and bass flutes, bass clarinet, trumpet, French horn, tenor and bass trombones, tuba, crotales, tam-tams and a bowed vibraphone, from the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and the University of Iowa Electronic Music Studios (split into single notes and converted to MP3, hosted with the app)',
     licence: 'Free to download and use for any project, without restrictions (the studios\' statement)',
   },
   {
@@ -142,6 +142,21 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     prefixes: [`${HOSTED}guitar-flatwound/`],
     samples: 'Electric guitar from [Emily Guitar](https://github.com/sfzinstruments/karoryfer.emilyguitar) by Karoryfer Lecolds, played by D. Smolken (converted to MP3, hosted with the app)',
     licence: CC0,
+  },
+  {
+    prefixes: [`${HOSTED}guitar-archtop/`, `${HOSTED}guitar-archtop-release/`],
+    samples: 'Archtop guitar and its release sounds from [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar) by Karoryfer Lecolds, played by D. Smolken (converted to MP3, hosted with the app)',
+    licence: CC0,
+  },
+  {
+    prefixes: [`${HOSTED}bass-darkblack/`, `${HOSTED}bass-darkblack-release/`],
+    samples: 'Fingered bass and its release sounds from [Black And Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses) by Karoryfer Lecolds (converted to MP3, hosted with the app)',
+    licence: CC0,
+  },
+  {
+    prefixes: [`${HOSTED}felt-grand/`],
+    samples: '[Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, mapped by kinwie (its softer recordings, converted to MP3, hosted with the app)',
+    licence: CC_BY,
   },
   {
     prefixes: ['guitar-black', 'guitar-green', 'guitar-black-release', 'guitar-green-release'].map((set) => `${HOSTED}${set}/`),

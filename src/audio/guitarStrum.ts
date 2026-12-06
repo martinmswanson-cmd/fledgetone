@@ -19,7 +19,7 @@
 /** The instruments strummed this way: the guitars, and the banjos and mandolin, which are strummed too. */
 export const STRUMMED: ReadonlySet<string> = new Set([
   'guitar', 'nylonGuitar', 'steelGuitar', 'electricGuitar', 'cleanGuitar', 'jazzGuitar', 'distortionGuitar', 'overdriveGuitar', 'mutedGuitar',
-  'realGuitar', 'realCrunchGuitar', 'realLeadGuitar', 'realHollowGuitar', 'realFlatwoundGuitar', 'realNylonGuitar',
+  'realGuitar', 'realCrunchGuitar', 'realLeadGuitar', 'realHollowGuitar', 'realFlatwoundGuitar', 'realNylonGuitar', 'realArchtopGuitar',
   'banjo', 'realBanjo', 'mandolin',
 ]);
 

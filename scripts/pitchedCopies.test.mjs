@@ -297,6 +297,14 @@ test('which pitches a song plays each recording at: the nearest recording of eve
   assert.equal(timed.get('rel|C4|0').get(1), Infinity);
   // Unknown lengths: all of it
   assert.equal(pitches.get('C4|0|0').get(1), Infinity);
+  // Release sounds each its own note's (ReleaseSounds.exact): only that note's, never a copy of a neighbour's
+  const exact = S.indexRecordings([...names, 'rel|C4|0', 'rel|A4|0'], midiOf, [1], true);
+  const notes = [60, 61, 62].map((midi) => ({ midi, velocity: 0.8, loudest: 0.8 }));
+  assert.ok(!S.neededPitches(exact, notes).has('rel|C4|0'));
+  const needed = S.neededSamples(exact, notes);
+  assert.ok(needed.has('rel|C4|0'));
+  assert.ok(!needed.has('rel|A4|0'));
+  assert.ok(!S.neededSamples(exact, notes.slice(1)).has('rel|C4|0'));
 });
 
 test('a track plan: every note with its chord loudest and its Human drift, and the wheel lanes', () => {

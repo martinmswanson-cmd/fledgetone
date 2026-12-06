@@ -27,10 +27,16 @@ export const HOME = fileURLToPath(new URL('../site/index.html', import.meta.url)
 const playable = () => Object.values(INSTRUMENTS).filter((d) => d.kind !== 'slicer' && d.kind !== 'audio' && d.kind !== 'bus' && d.kind !== 'plugin' && d.kind !== 'return');
 const recorded = (d) => !!d.samples;
 
-/** Instruments whose samples come from no listed source. */
-// The first recording's whole path: an ensemble's baseUrl is the samples folder, its recordings in each set's folder
-const sourceOf = (d) => d.samples.baseUrl + Object.values(d.samples.samples)[0];
-export const uncredited = () => playable().filter((d) => recorded(d) && !creditFor(sourceOf(d))).map((d) => d.key);
+// Every recording's whole path, its release sounds' too: an ensemble's baseUrl is the samples folder, its
+// recordings in each set's folder, so one instrument can take recordings from several sources
+const pathsOf = (d) => [
+  ...Object.values(d.samples.samples).map((f) => d.samples.baseUrl + f),
+  ...Object.values(d.samples.releases?.samples ?? {}).map((f) => d.samples.releases.baseUrl + f),
+];
+/** Instruments with a recording from no listed source. */
+export const uncredited = () => playable().filter((d) => recorded(d) && pathsOf(d).some((p) => !creditFor(p))).map((d) => d.key);
+/** Every source an instrument's recordings come from. */
+const creditsOf = (d) => new Set(pathsOf(d).map(creditFor));
 
 export function instrumentTable() {
   const all = playable();
@@ -52,7 +58,7 @@ export function instrumentTable() {
 }
 
 export function creditsTable() {
-  const rows = SAMPLE_CREDITS.map((c) => ({ c, names: playable().filter((d) => recorded(d) && creditFor(sourceOf(d)) === c).map((d) => d.name) })).filter((r) => r.names.length);
+  const rows = SAMPLE_CREDITS.map((c) => ({ c, names: playable().filter((d) => recorded(d) && creditsOf(d).has(c)).map((d) => d.name) })).filter((r) => r.names.length);
   return ['| Instruments | Samples | Licence |', '|---|---|---|', ...rows.map(({ c, names }) => `| ${names.join(', ')} | ${c.samples} | ${c.licence} |`)].join('\n');
 }
 

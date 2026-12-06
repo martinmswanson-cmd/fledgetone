@@ -97,6 +97,8 @@ export interface RecordingIndex {
   tops: number[];
   /** The loudness loaded first when nothing is known of the song (see quickLayer) */
   quick: number;
+  /** Each release sound plays only for its own note, not the nearest (ReleaseSounds.exact) */
+  exactReleases?: boolean;
 }
 
 /** Which loudness of `count` loads first when nothing is known of the song: one just above the middle. */
@@ -104,8 +106,8 @@ export const quickLayer = (count: number) => Math.min(count - 1, Math.floor(coun
 
 const slot = (): SlotIndex => ({ midis: [], names: new Map() });
 
-/** Index an instrument's sample names (`midiOf` reads a note name). */
-export function indexRecordings(names: string[], midiOf: (note: string) => number, tops: number[] = [1]): RecordingIndex {
+/** Index an instrument's sample names (`midiOf` reads a note name; `exactReleases`: see ReleaseSounds.exact). */
+export function indexRecordings(names: string[], midiOf: (note: string) => number, tops: number[] = [1], exactReleases = false): RecordingIndex {
   const layers: SlotIndex[][] = tops.map(() => []);
   const releases: SlotIndex[] = [];
   for (const name of names) {
@@ -122,7 +124,7 @@ export function indexRecordings(names: string[], midiOf: (note: string) => numbe
     takes[p.take].names.set(midi, name);
   }
   for (const s of [...layers.flat(), ...releases]) s.midis = [...s.names.keys()].sort((a, b) => a - b);
-  return { layers, releases, tops, quick: quickLayer(tops.length) };
+  return { layers, releases, tops, quick: quickLayer(tops.length), ...(exactReleases ? { exactReleases } : {}) };
 }
 
 /**
@@ -158,7 +160,8 @@ export function neededSamples(index: RecordingIndex, notes: SongNote[], wheel?: 
  * Every note of `notes` (once per pitch and loudnesses in reach) against the slots it can play
  * from: `take(slot, midi, neighbour)` for each slot of each loudness in reach (see neededSamples)
  * and returns the recording that slot plays it from; a note too far from it plays the first-loaded
- * slot's (taken without its neighbour), and each release slot's nearest is taken too.
+ * slot's (taken without its neighbour), and each release slot's nearest is taken too (only its own
+ * note's, where each release sound is its own: see RecordingIndex.exactReleases).
  */
 function walkNotes(index: RecordingIndex, notes: SongNote[], wheel: [number, number] | null | undefined, take: (s: SlotIndex, midi: number, neighbour: boolean) => number | undefined): void {
   const seen = new Set<string>();
@@ -181,7 +184,7 @@ function walkNotes(index: RecordingIndex, notes: SongNote[], wheel: [number, num
         if (fallback && s !== fallback && (m === undefined || Math.abs(m - note.midi) > STRETCH_SEMITONES)) take(fallback, note.midi, false);
       }
     }
-    for (const r of index.releases) take(r, note.midi, false);
+    for (const r of index.releases) if (!index.exactReleases || r.names.has(note.midi)) take(r, note.midi, false);
   }
 }
 
