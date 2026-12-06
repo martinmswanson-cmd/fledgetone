@@ -41,7 +41,7 @@ import { HUMAN_MAX_CENTS, HUMAN_MAX_DYNAMICS, HUMAN_MAX_LATE } from '../../audio
 import { INSTRUMENTS } from '../../audio/instrumentCatalog';
 import { isReturn } from '../../store/buses';
 import { ROOM_STYLES } from '../../audio/effects/roomIR';
-import { reverbPreSeconds } from '../../audio/effectTails';
+import { reverbOnsetSeconds } from '../../audio/effectTails';
 
 interface SliderProps {
   label: string;
@@ -377,7 +377,7 @@ const REVERB_ROOM_OPTIONS = INSERT_ROOM_STYLES.map((id) => ({ value: id, label: 
 /** The pre-delay in time with the song: off (in ms), or a note value. */
 const REVERB_SYNC_OPTIONS: ReadonlyArray<{ value: ReverbSyncTime | ''; label: string; title: string }> = [
   { value: '', label: 'Off', title: 'Pre-delay in milliseconds, set with the slider' },
-  ...REVERB_SYNC_TIMES.map((t) => ({ value: t, label: t, title: `Pre-delay of a ${t} note at the song's tempo, following tempo changes` })),
+  ...REVERB_SYNC_TIMES.map((t) => ({ value: t, label: t, title: `Pre-delay of a ${t} note at the song's starting tempo (the TEMPO box)` })),
 ];
 
 /** Reverb (after the Delay): a room of the track's own. */
@@ -391,8 +391,9 @@ const ReverbPanel: React.FC<{ track: Track }> = ({ track }) => {
   // Decay on a log scale: as much travel for 0.3 to 2 s as for 2 to 12 s
   const decayPos = (v: number) => Math.log(v / REVERB_DECAY_MIN) / Math.log(REVERB_DECAY_MAX / REVERB_DECAY_MIN);
   const decayS = (x: number) => Math.round(REVERB_DECAY_MIN * (REVERB_DECAY_MAX / REVERB_DECAY_MIN) ** x * 20) / 20;
-  // (In time with the song, the slider shows the note's length and can't be moved)
-  const syncedMs = r.preSync ? Math.round(reverbPreSeconds(r, bpm) * 1000) : null;
+  // (In time with the song, the slider shows when the room answers, the note's length or the
+  // room's own first gap where that's longer, and can't be moved)
+  const syncedMs = r.preSync ? Math.round(reverbOnsetSeconds(r, bpm) * 1000) : null;
   return (
     <InsertPanel title="Reverb" icon={<Sparkle className="w-3.5 h-3.5" style={{ color: accent }} />} on={r.on} onToggle={() => set(r.on ? { on: false } : switchOn(track, r.mix, d.reverb.mix), true)} accent={accent}>
       <FxChoice

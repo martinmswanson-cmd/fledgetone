@@ -200,7 +200,7 @@ export function createReverb(settings: TrackFx['reverb'], bpm: number): ReverbUn
   const into = input.input as unknown as AudioNode;
   const out = output.input as unknown as AudioNode;
   const dry = raw.createGain();
-  // (Long enough for a pre-delay in time with a slow song: a 1/8 note at 30 BPM)
+  // (Long enough for a pre-delay in time with a slow song: a 1/8 note at 40 BPM)
   const pre = raw.createDelay(REVERB_SYNC_MAX_SECONDS);
   const tone = raw.createBiquadFilter();
   tone.type = 'lowpass';
@@ -231,7 +231,15 @@ export function createReverb(settings: TrackFx['reverb'], bpm: number): ReverbUn
     level.connect(tailOut);
     return { feed, convolver, level };
   };
-  const dropTail = (t: Tail) => [t.feed, t.convolver, t.level].forEach((n) => n.disconnect());
+  const dropTail = (t: Tail) => {
+    // (Its way in from the pre-delay too, or each change of room left a dead end hanging off it)
+    try {
+      pre.disconnect(t.feed);
+    } catch {
+      // Already let go (dispose disconnects the pre-delay from everything)
+    }
+    [t.feed, t.convolver, t.level].forEach((n) => n.disconnect());
+  };
   // In an export the tail is never switched off part way between notes (see keepOn.ts)
   const letGo = keepOn(into);
   into.connect(dry);

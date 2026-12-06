@@ -35,10 +35,12 @@ import {
   DEFAULT_MONO_LOW,
   DEFAULT_SATURATE,
   FILTER_SLOPES,
+  INSERT_ROOM_STYLES,
   isAutomationParam,
   normalizeMasterSettings,
   normalizeTrackFx,
   REVERB_SEND_MAX,
+  REVERB_SYNC_TIMES,
   TOTAL_BARS,
   uid,
   withStableIds,
@@ -246,6 +248,17 @@ export function insertDefaults(insert: InsertName): Record<string, unknown> {
   if (insert === 'monoLow') return { ...DEFAULT_MONO_LOW };
   return { ...(defaultTrackFx()[insert] as unknown as Record<string, unknown>) };
 }
+
+/**
+ * Settings an insert takes that it doesn't start with (absent until set): the Pump's followed track
+ * and shape, the Reverb's room and pre-delay in time ('chamber' and 'off' are how it starts).
+ */
+export const INSERT_EXTRAS: Partial<Record<InsertName, readonly string[]>> = { pump: ['source', 'shape', 'points'], reverb: ['roomStyle', 'preSync'] };
+/** The Reverb's choices of words for set_insert, each with the word that sets it back to how it starts. */
+export const REVERB_CHOICES: Readonly<Record<'roomStyle' | 'preSync', { choices: readonly string[]; start: string }>> = {
+  roomStyle: { choices: INSERT_ROOM_STYLES, start: 'chamber' },
+  preSync: { choices: ['off', ...REVERB_SYNC_TIMES], start: 'off' },
+};
 
 /** Instruments a suggestion can't add or switch to: they play sound files or a plugin, which an agent can't give. */
 const NEEDS_FILES = new Set(['custom', 'slicer', 'audio', 'plugin', 'rack', 'multi']);
@@ -668,8 +681,9 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
         const insert = op.insert as InsertName;
         const defaults = insertDefaults(insert);
         for (const [k, v] of Object.entries(op.settings)) {
-          if (!Object.hasOwn(defaults, k) && !(insert === 'pump' && ['source', 'shape', 'points'].includes(k))) throw new OpFail(`${at}.settings.${givenKey(k)}`, `the ${insert} insert has no setting ${quoted(k)} (it has ${Object.keys(defaults).join(', ')})`);
-          const want = defaults[k];
+          const extras = INSERT_EXTRAS[insert] ?? [];
+          if (!Object.hasOwn(defaults, k) && !extras.includes(k)) throw new OpFail(`${at}.settings.${givenKey(k)}`, `the ${insert} insert has no setting ${quoted(k)} (it has ${[...Object.keys(defaults), ...(insert === 'reverb' ? extras : [])].join(', ')})`);
+          const want = insert === 'reverb' && Object.hasOwn(REVERB_CHOICES, k) ? '' : defaults[k];
           if (want !== undefined && typeof v !== typeof want && !(Array.isArray(want) && Array.isArray(v))) throw new OpFail(`${at}.settings.${givenKey(k)}`, `expected ${typeof want === 'number' ? 'a number' : typeof want === 'boolean' ? 'true or false' : Array.isArray(want) ? 'a list' : 'text'}`);
         }
         const settings = { ...op.settings };
@@ -685,6 +699,20 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
             delete settings[k];
             warn(`${tn(track)} ${insertLabel(insert)} ${settingWord(k) ?? 'setting'}: the value given isn't one of its choices (left as it was).`);
           }
+        }
+        if (insert === 'reverb') {
+          // The room and the pre-delay in time: a word of their choices ('chamber' and 'off' are kept
+          // as nothing, as the Reverb starts); any other is left as it was. A room chosen sets a
+          // recording aside, as a click on Room does
+          for (const k of ['roomStyle', 'preSync'] as const) {
+            const v = settings[k];
+            if (v === undefined) continue;
+            if (!REVERB_CHOICES[k].choices.includes(v as string)) {
+              delete settings[k];
+              warn(`${tn(track)} ${insertLabel(insert)} ${settingWord(k) ?? 'setting'}: the value given isn't one of its choices (left as it was).`);
+            } else if (v === REVERB_CHOICES[k].start) settings[k] = undefined;
+          }
+          if ('roomStyle' in settings) settings.room = undefined;
         }
         if (insert === 'pump' && settings.source !== undefined) {
           if (typeof settings.source !== 'string') throw new OpFail(`${at}.settings.source`, 'expected the id of the track the Pump ducks to');

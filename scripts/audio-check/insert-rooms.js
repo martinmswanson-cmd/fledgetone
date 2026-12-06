@@ -10,7 +10,8 @@
 //   against what the export leaves for it (effectTails.ts insertTailSeconds);
 // - pre-delay in time: a single drum hit through the plate (which answers at once), its room
 //   coming in a 1/16 note after the hit at 120 and at 90 BPM (125 and 167 ms), and 20 ms with
-//   it off;
+//   it off; and through the church, whose own first gap (40 ms) waits out a 1/64 at 120 BPM
+//   (31 ms) but not at 60 BPM (63 ms): what the synced slider shows (effectTails.ts reverbOnsetSeconds);
 // - the same twice (sample for sample), and a freeze of each room against its export (and, for
 //   scale, a freeze of the phrase with no reverb against its export).
 // Live (arg.live !== false): the piano phrase through the hall played and recorded against the
@@ -132,11 +133,17 @@ const onset = (chs) => {
   return -1;
 };
 out.preDelay = {};
-for (const [bpm, preSync] of [[120, '1/16'], [90, '1/16'], [120, '1/64'], [120, undefined]]) {
+for (const [bpm, preSync, roomStyle = 'plate'] of [[120, '1/16'], [90, '1/16'], [120, '1/64'], [120, undefined], [120, '1/64', 'church'], [60, '1/64', 'church']]) {
   const hit = [{ note: 'D1', startOffset: 0, duration: '32n' }];
   const dry = onset(await render(song('designedKit', hit, { ...reverb(), on: false }, bpm, 1), 'exact'));
-  const wet = onset(await render(song('designedKit', hit, reverb({ roomStyle: 'plate', preDelay: 20, ...(preSync ? { preSync } : {}) }), bpm, 1), 'exact'));
-  out.preDelay[`${preSync ?? 'off (20 ms)'} at ${bpm}`] = { ms: +(((wet - dry) / sr) * 1000).toFixed(1), expected: +(tails.reverbPreSeconds({ preDelay: 20, preSync }, bpm) * 1000).toFixed(1) };
+  const wet = onset(await render(song('designedKit', hit, reverb({ roomStyle, preDelay: 20, ...(preSync ? { preSync } : {}) }), bpm, 1), 'exact'));
+  out.preDelay[`${roomStyle}, ${preSync ?? 'off (20 ms)'} at ${bpm}`] = { ms: +(((wet - dry) / sr) * 1000).toFixed(1), expected: +(tails.reverbOnsetSeconds({ preDelay: 20, preSync, roomStyle }, bpm) * 1000).toFixed(1) };
+}
+// (The church's first reflection loud enough to count comes a little after the room starts: how
+// much later it answers at 60 than at 120 BPM is what to read, the 1/64's 62.5 ms against its own 40)
+{
+  const [a, b] = [out.preDelay['church, 1/64 at 120'], out.preDelay['church, 1/64 at 60']];
+  out.preDelay['church, 60 against 120 BPM'] = { ms: +(b.ms - a.ms).toFixed(1), expected: +(b.expected - a.expected).toFixed(1) };
 }
 if (arg.live === false) return out;
 

@@ -68,9 +68,28 @@ test('the pre-delay in time is its note at the song tempo, at most a second; in 
   // It follows the tempo: half as long at twice the tempo
   assert.equal(at('1/16', 240), 0.0625);
   assert.ok(Math.abs(at('1/8', 90) - 1 / 3) < 1e-12);
-  // A 1/8 note at 30 BPM is the longest the insert waits
-  assert.equal(at('1/8', 30), tails.REVERB_SYNC_MAX_SECONDS);
+  // A 1/8 note at the slowest tempo (40 BPM) waits 0.75 s; slower than a song can be, it's held at a second
+  assert.equal(at('1/8', 40), 0.75);
   assert.equal(at('1/8', 20), tails.REVERB_SYNC_MAX_SECONDS);
+});
+
+test("the room answers at its pre-delay, or its own first gap where that's longer (what the synced slider shows)", () => {
+  const onset = (reverb, bpm) => tails.reverbOnsetSeconds({ preDelay: 0, ...reverb }, bpm);
+  // The church's own gap is 40 ms: a 1/64 at 120 BPM (31 ms) is waited out by it, at 60 BPM (63 ms) it isn't
+  assert.equal(onset({ roomStyle: 'church', preSync: '1/64' }, 120), R.ROOM_STYLES.church.preDelay);
+  assert.equal(onset({ roomStyle: 'church', preSync: '1/64' }, 60), 0.0625);
+  assert.equal(onset({ roomStyle: 'hall', preSync: '1/64' }, 180), R.ROOM_STYLES.hall.preDelay);
+  // The plate answers at once: its note, whatever the tempo; an older song's chamber, as before
+  assert.equal(onset({ roomStyle: 'plate', preSync: '1/64' }, 240), 0.015625);
+  assert.equal(onset({ preDelay: 50 }, 120), 0.05);
+  assert.equal(onset({ preDelay: 0 }, 120), R.ROOM_STYLES.chamber.preDelay);
+  // A recording has no gap of its own here
+  assert.equal(onset({ room: 'snd', roomStyle: 'church', preSync: '1/64' }, 120), 0.03125);
+});
+
+test('a room let go is unhooked from the pre-delay too, and a long room keeps its track awake live until it has rung out', () => {
+  assert.match(source('audio/effects/spaceFx.ts'), /pre\.disconnect\(t\.feed\)/);
+  assert.match(source('audio/liveTracks.ts'), /insertTailSeconds\(\{ reverb: fx\.reverb \}, stripTempo, 60, movingFx\(t\)\) \+ 2/);
 });
 
 test("each room rings as long as it lasts, and a pre-delay in time adds its note at the tempo", () => {

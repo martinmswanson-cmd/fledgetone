@@ -12,7 +12,7 @@ import { ECHO_BEATS, ECHO_FEEDBACK_MAX, isAutomationParam, REVERB_PREDELAY_MAX, 
 import { withControllerLanes } from '../store/ccLanes';
 import { withStepLanes } from '../store/stepLanes';
 import { busOf, liveSends } from '../store/buses';
-import { INSERT_ROOM, roomSeconds } from './effects/roomIR';
+import { INSERT_ROOM, ROOM_STYLES, roomSeconds } from './effects/roomIR';
 import type { Tempo } from './tempoMap';
 import { minOf } from '../support/minMax';
 
@@ -34,7 +34,7 @@ export function knowRecordedRooms(seconds: (soundId: string) => number | undefin
   recordedRoomSeconds = seconds;
 }
 
-/** The longest pre-delay a Reverb insert set to a note value waits (seconds): a 1/8 note at 30 BPM. */
+/** The longest pre-delay a Reverb insert set to a note value waits (seconds): more than a 1/8 note at the slowest tempo (0.75 s at 40 BPM). */
 export const REVERB_SYNC_MAX_SECONDS = 1;
 
 /**
@@ -46,6 +46,16 @@ export const REVERB_SYNC_MAX_SECONDS = 1;
 export function reverbPreSeconds(reverb: Pick<TrackFx['reverb'], 'preDelay' | 'preSync'>, bpm: number): number {
   if (reverb.preSync) return Math.min(REVERB_SYNC_MAX_SECONDS, ((REVERB_SYNC_BEATS[reverb.preSync] ?? 0) * 60) / Math.max(1, bpm));
   return Math.min(REVERB_PREDELAY_MAX / 1000, reverb.preDelay / 1000);
+}
+
+/**
+ * When a track's Reverb insert first answers (seconds): its pre-delay (reverbPreSeconds), or a
+ * designed room's own first gap where that's longer (the church's 40 ms, the hall's 22 ms: a note
+ * value shorter than that is waited out by the room itself, see spaceFx.ts createReverb).
+ */
+export function reverbOnsetSeconds(reverb: Pick<TrackFx['reverb'], 'preDelay' | 'preSync' | 'room' | 'roomStyle'>, bpm: number): number {
+  const own = reverb.room ? 0 : (ROOM_STYLES[reverb.roomStyle ?? INSERT_ROOM]?.preDelay ?? 0);
+  return Math.max(reverbPreSeconds(reverb, bpm), own);
 }
 
 /** How many repeats an echo fed back by `feedback` takes to fall 60 dB (at least one). */

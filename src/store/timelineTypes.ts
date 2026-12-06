@@ -147,8 +147,8 @@ export interface TrackFx {
     /** ms before the tail starts, 0 to 200 (set aside while `preSync` is set) */
     preDelay: number;
     /**
-     * The pre-delay as a note value of the song's tempo (REVERB_SYNC_TIMES), following tempo
-     * changes as the Delay insert does; absent: `preDelay` ms.
+     * The pre-delay as a note value of the song's starting tempo (REVERB_SYNC_TIMES; tempo changes
+     * along the ruler don't move it); absent: `preDelay` ms.
      */
     preSync?: ReverbSyncTime;
     /** The designed room it plays (INSERT_ROOM_STYLES); absent: 'chamber', the room every Reverb insert had before. */
