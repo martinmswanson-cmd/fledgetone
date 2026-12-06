@@ -27,6 +27,9 @@ REPOS = {
     # A library of separate files on a website rather than a repository is written 'url:<address>',
     # its files listed by each set (`files`): the University of Iowa's 2014 percussion recordings
     'iowa-mis': 'url:https://theremin.music.uiowa.edu/sound%20files/',
+    'shiny': 'sfzinstruments/karoryfer.shinyguitar',  # CC0
+    'darkblue': 'sfzinstruments/karoryfer.black-and-blue-basses',  # CC0
+    'salamander': 'sfzinstruments/SalamanderGrandPiano',  # CC BY 3.0: credit Alexander Holm
 }
 
 # How each kind of note is measured and cut:
@@ -58,7 +61,7 @@ def note_midi(name):
 
 def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=None, hi=None, retune=True, bend=True,
       pitched=True, even=True, kit=None, tail=False, sparse=False, sf2=None, iowa=None, xloop=False, steady=False, made=None,
-      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None):
+      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None, held=15):
     """
     One set. `sources` is a list of (regex, octave[, midi function[, (lo, hi)[, layer map]]]): the regex matches a file's path in
     the repo, with the named groups `note` (or `index` plus a `midi` function), `layer` and,
@@ -106,12 +109,15 @@ def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=Non
     measure.py like): each file is the note its source gives (timpani rolls, like the hits).
     `match` (seconds, from and to) is where a note's loudnesses are matched instead of their start:
     a roll is heard for its body, and one loudness starts with an accent where another fades in.
+    `held` (dB) is where an `xloop` note's held part ends: the last moment it is within that much of
+    its loudest (15; less for a note that dies away once its bow stroke ends, so its loop holds it
+    near its loudest rather than partway down its fade).
     """
     return {'folder': folder, 'repo': repo, 'sources': sources, 'layers': layers, 'kind': kind,
             'takes': takes, 'every': every, 'cap': cap or KINDS[kind]['cap'], 'lo': lo, 'hi': hi, 'retune': retune, 'bend': bend,
             'pitched': pitched, 'even': even, 'kit': kit, 'tail': tail, 'sparse': sparse, 'sf2': sf2,
             'iowa': iowa, 'xloop': xloop, 'steady': steady, 'made': made, 'stereo': stereo, 'keep_start': keep_start,
-            'files': files, 'fade': fade, 'like': like, 'match': match}
+            'files': files, 'fade': fade, 'like': like, 'match': match, 'held': held}
 
 
 NOTE = r'(?P<note>[A-Ga-g][#sb]?-?\d)'
@@ -262,6 +268,10 @@ SWELLS = [
     (rf'{SI}/Suspended Cymbal 1/susCymb1_bow_20', 59),
 ]
 TAMTAM_KEYS = [('40tamtam.ff', 60), ('28tamtam.ff', 61), ('40tamtam.bow', 62), ('20windgong.ff', 63)]
+# The same recordings' vibraphone played with a bow, every note from C3 to F6 (named by the note
+# they sound), one loudness
+VIBRAPHONE = 'MIS Pitches - 2014/Percussion/Vibraphone/'
+VIBRAPHONE_NOTES = [f'{n}{o}' for o in (3, 4, 5) for n in ('C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B')] + ['C6', 'Db6', 'D6', 'Eb6', 'E6', 'F6']
 
 SETS = [
     # ---- strings (VSCO 2 CE) ----
@@ -486,6 +496,31 @@ SETS = [
     # (the crotales' two channels are one microphone's, identical)
     S('crotales', 'iowa-mis', [(CROTALES + r'Crotale\.ff\.(?P<note>[A-G]b?[678])(?P<layer>)\.stereo\.aif', 0)],
       [''], 'ringing', cap=6.0, stereo=False, files=[f'{CROTALES}Crotale.ff.{n}.stereo.aif' for n in CROTALE_NOTES]),
+    # ---- more guitars, bass, mallets and keys for film and game music ----
+    # An archtop guitar with steel strings (Shinyguitar, CC0), its microphone's recordings (not its
+    # pickup's): every third or fourth note at three of its four loudnesses (the softest, the third
+    # and the loudest), two takes each
+    S('guitar-archtop', 'shiny', [(r'Samples/acoustic/(?P<note>[a-g]b?\d)_(?P<layer>vl[134])_(?P<take>rr[13])_1\.wav', 0)],
+      ['vl1', 'vl3', 'vl4'], 'plucked', cap=5.0),
+    # A fingered electric bass (Black And Blue Basses' darker bass, CC0), every third note from its
+    # low B at four loudnesses, two takes each
+    S('bass-darkblack', 'darkblue', [(r'Samples/darkblack/reg/darkblack_(?P<note>[a-g]b?\d)_(?P<layer>p|mp|mf|f)_(?P<take>rr[13])\.wav', -1)],
+      ['p', 'mp', 'mf', 'f'], 'plucked', every=3),
+    # The vibraphone bowed (the University of Iowa, 2014): a bar sung with a bass bow, swelling in
+    # and held, every other note, looped inside its own held part: where it is within 4 dB of its
+    # loudest (each stroke lasts 2 to 4 s, then the bar rings away). Each note kept at the level it
+    # was recorded at (all at one gain, and as loud as each other at their loudest; evening them by
+    # their weighted loudness made the low notes 14 dB louder than the high). Its stereo files are a
+    # microphone pair a few centimetres apart: folded to one channel
+    S('bowed-vibraphone', 'iowa-mis', [(VIBRAPHONE + r'Vibraphone\.bow\.(?P<note>[A-G]b?[3-6])(?P<layer>)\.stereo\.aif', 0)],
+      [''], 'sustain', every=2, cap=10.0, xloop=True, held=4, bend=False, stereo=False, even=False, files=[f'{VIBRAPHONE}Vibraphone.bow.{n}.stereo.aif' for n in VIBRAPHONE_NOTES]),
+    # A concert grand's softer recordings (Salamander Grand Piano, CC BY 3.0), for the Felt Grand:
+    # every minor third from the low A to A7, three of its sixteen loudnesses, soft to fairly loud
+    # (4, 8 and 12: a felt piano is never struck hard; its softest, matched to the others' level, put
+    # the top notes' hiss 25 dB under them). (Its top C, tuned 50 cents sharp as a piano's top is,
+    # measures as a C#: A7 is stretched up to it instead)
+    S('felt-grand', 'salamander', [(r'Samples/(?P<note>[A-G]#?\d)v(?P<layer>4|8|12)\.flac', 0)],
+      ['4', '8', '12'], 'ringing', cap=16.0, retune=False, hi=105),
     # A studio drum kit: each hit mixed from its close microphones and the overheads by kit.py
     S('studio-kit', 'rustydrums', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='studio-kit'),
     S('session-kit', 'virtuosity', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='session-kit'),
@@ -542,6 +577,10 @@ RELEASES = [
     S('percussion-rolls-release', 'vcsl', [(rf'{SM}/Bass Drum 2/bassdrum_roll_(?P<take>mf|ff)_rel(?P<layer>)\.wav', 0, 36),
                                            (rf'{SI}/Suspended Cymbal 2/susCymb2_roll_(?P<take>f1|fff1)_rel(?P<layer>)\.wav', 0, 40)],
       [''], 'short', cap=6.0, retune=False, pitched=False, even=False),
+    # The archtop's and the bass's strings damped as a note is let go (their libraries' own release
+    # recordings, at the notes the sets have)
+    S('guitar-archtop-release', 'shiny', [(r'Samples/acoustic/(?P<note>[a-g]b?\d)_release_(?P<take>rr[12])_1(?P<layer>)\.wav', 0)], [''], 'short', cap=1.0, retune=False, pitched=False),
+    S('bass-darkblack-release', 'darkblue', [(r'Samples/darkblack/rel/darkblack_(?P<note>[a-g]b?\d)_rel_(?P<take>rr[12])(?P<layer>)\.wav', -1)], [''], 'short', every=3, cap=1.0, retune=False, pitched=False),
     S('piano-release', 'vcsl',[(rf'Chordophones/Zithers/Grand Piano, Kawai/Releases/GPiano_rel_{NOTE}_(?P<layer>v3)_(?P<take>rr1)_Player\.wav', 1)], ['v3'], 'short', cap=2.0, retune=False),
 ]
 SETS += RELEASES

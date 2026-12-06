@@ -29,15 +29,15 @@ export const INSTRUMENT_KEYS = [
   'realViolins', 'realViolinsShort', 'realViolas', 'realViolasShort', 'realPizzicato', 'realTremolo', 'realSoloViolin', 'realDoubleBass', 'realHarp',
   'realFlute', 'realFluteShort', 'realOboe', 'realClarinet', 'realBassoon',
   'realHorn', 'realHornShort', 'realTrumpet', 'realTrumpetShort', 'realTrombone', 'realTromboneShort', 'realTuba',
-  'realGrandPiano', 'realUprightPiano', 'realFeltPiano', 'realSoftGrand', 'realPipeOrgan', 'realChapelOrgan', 'realMarimba', 'realXylophone', 'realGlockenspiel',
-  'realAltoSax', 'realBariSax', 'realUprightBass', 'realElectricBass', 'realFlatwoundGuitar',
-  'realTimpani', 'realTubularBells', 'realVibraphone', 'realHarpsichord', 'realKalimba', 'realTenorSax', 'realStrings', 'realBrass',
+  'realGrandPiano', 'realUprightPiano', 'realFeltPiano', 'realSoftGrand', 'realFeltGrand', 'realPipeOrgan', 'realChapelOrgan', 'realMarimba', 'realXylophone', 'realGlockenspiel',
+  'realAltoSax', 'realBariSax', 'realUprightBass', 'realElectricBass', 'realFingeredBass', 'realFlatwoundGuitar',
+  'realTimpani', 'realTubularBells', 'realVibraphone', 'realBowedVibraphone', 'realHarpsichord', 'realKalimba', 'realTenorSax', 'realStrings', 'realBrass',
   'realSteelDrums', 'realElectricPiano', 'realBanjo', 'realHarmonica', 'realOcarina', 'realZither', 'realChoir', 'realChoirOoh', 'realSoloVoice', 'realChopsAiry', 'realChopsSoul', 'realChopsShout', 'realBassDrum', 'studioKit', 'sessionKit', 'brushKit', 'latinPercussion', 'percussionExtras',
   'realCelesta', 'realRecorder', 'realMutedTrumpet',
   // a music box, synthesized
   'musicBoxTine',
   'realViolin', 'realViola', 'realSoloCello', 'realContrabass',
-  'realNylonGuitar',
+  'realNylonGuitar', 'realArchtopGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
   'realFolkHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
   'orchestralPercussion', 'realPercussionRolls', 'realTimpaniRolls', 'realSwells', 'realCrotales',
@@ -640,6 +640,14 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realNylonGuitar', name: 'Classical Guitar (Real)', blurb: 'A recorded nylon-string guitar, every note soft, medium and hard: Spanish, bossa nova, fingerpicking', color: '#c2884a', category: 'Guitars & Strings', kind: 'sampled', range: realRange('nylon-guitar'),
     samples: real('nylon-guitar', 0.8), studio: -13, taper: [71, 2], gain: 5.1,
   },
+  // An archtop with steel strings, recorded through a microphone: its strings damped as a note is
+  // let go (the library's own release recordings, as loud against the notes as recorded, 16 dB
+  // under them, fading the longer it rang as the library's own 7 dB a second does). As loud as the
+  // Classical Guitar at mf over the notes both play (measured through the export)
+  realArchtopGuitar: {
+    key: 'realArchtopGuitar', name: 'Archtop Guitar (Real)', blurb: 'A recorded archtop guitar with steel strings, soft, medium and hard: jazz chords, folk, film', color: '#a8692e', category: 'Guitars & Strings', kind: 'sampled', range: realRange('guitar-archtop'),
+    samples: { ...real('guitar-archtop', 0.4), releases: releasesOf('guitar-archtop-release', -16, 1.2) }, gain: 6.5,
+  },
   realViolins: {
     key: 'realViolins', name: 'Violins (Real)', blurb: 'A recorded violin section, bowed with vibrato: soft and loud takes', color: '#ef4444', category: 'Orchestra', kind: 'sampled', range: realRange('violins-sustain'),
     samples: real('violins-sustain', 0.7), shaping: 'violin', gain: 14.9, taper: [70, 2.5], bowed: { skip: 0.12, attack: 0.15 }, dynamics: true,
@@ -770,6 +778,14 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     samples: { ...hosted('studio-grand', HOSTED_SETS['studio-grand'].notes, FELT_LAYERS, 1, 0.6), releases: releasesOf('piano-release', -22, 6) },
     shaping: 'felt', tone: { presence: -4, presenceHz: 3000, mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -6,
   },
+  // A concert grand's softer recordings (its own set, downloaded apart from the others), through
+  // the felt pianos' shaping, rounded soft strike and darker soft notes, voiced as the Soft Grand
+  // is, and as loud as it at mf
+  realFeltGrand: {
+    key: 'realFeltGrand', name: 'Felt Grand (Real)', blurb: 'A recorded concert grand, played soft and voiced dark like a felt piano, three loudnesses: quiet film, ambient, lullabies', color: '#e7dcc8', category: 'Keys & Synths', kind: 'sampled', range: realRange('felt-grand', 3),
+    samples: { ...real('felt-grand', 0.6), releases: releasesOf('piano-release', -22, 6) },
+    shaping: 'felt', tone: { presence: -4, presenceHz: 3000, mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -8.1,
+  },
   realStudioGrand: {
     key: 'realStudioGrand', name: 'Studio Grand (Real)', blurb: 'A recorded grand piano, close and clear, three loudnesses: pop, ballads, film', color: '#f1f5f9', category: 'Keys & Synths', kind: 'sampled', range: realRange('studio-grand'),
     samples: { ...real('studio-grand', 0.6), releases: releasesOf('piano-release', -19, 6) }, gain: -5.3,
@@ -890,6 +906,15 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realElectricBass', name: 'Electric Bass (Real)', blurb: 'A recorded fingered electric bass at four loudnesses', color: '#0e7490', category: 'Bass', kind: 'sampled', range: realRange('electric-bass'),
     samples: real('electric-bass', 0.25), gain: 7.8, taper: [46, 5],
   },
+  // A five-string bass played with the fingers, from its low B: its strings damped as a note is
+  // let go (the library's own release recordings: the library plays them only when asked, at up to
+  // their recorded level, 4 dB under the notes; here halfway, 10 dB under, fading as the library's
+  // own 4 dB a second does). As loud as the Electric Bass at mf over the notes both play; its upper
+  // notes, recorded 7 dB louder than its middle, taper back to it
+  realFingeredBass: {
+    key: 'realFingeredBass', name: 'Fingered Bass (Real)', blurb: 'A recorded five-string bass played with the fingers, dark and round, four loudnesses: soul, pop, film', color: '#155e75', category: 'Bass', kind: 'sampled', range: realRange('bass-darkblack'),
+    samples: { ...real('bass-darkblack', 0.25), releases: releasesOf('bass-darkblack-release', -10, 2.2) }, gain: 5.5, taper: [46, 4],
+  },
   realStrings: {
     key: 'realStrings', name: 'String Section (Real)', blurb: 'Recorded cellos, violas and violins as one section, low to high: pads, swells, film chords', color: '#f43f5e', category: 'Orchestra', kind: 'sampled', range: [36, 88],
     samples: ensemble([{ folder: 'cello-sustain', from: 36, gain: -4.4 }, { folder: 'violas-sustain', from: 50, gain: -6.9 }, { folder: 'violins-sustain', from: 62, gain: -3.6 }], 0.7), gain: 17.5, taper: [79, 3], bowed: { skip: 0.1, attack: 0.15 }, dynamics: true,
@@ -909,6 +934,13 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realVibraphone: {
     key: 'realVibraphone', name: 'Vibraphone (Real)', blurb: 'A recorded vibraphone with soft mallets: jazz, lounge, dreamy', color: '#93c5fd', category: 'Mallets & Bells', kind: 'sampled', range: realRange('vibraphone'),
     samples: real('vibraphone', 1.2), gain: -2.5, taper: [76, 5],
+  },
+  // A vibraphone's bars sung with a bow: each swells in over a second or two and is held as long as
+  // the note (looped where the bow holds it near its loudest). As loud at mf as the Vibraphone's
+  // strike is at its loudest, so its held notes sit with the Glass Harp's
+  realBowedVibraphone: {
+    key: 'realBowedVibraphone', name: 'Bowed Vibraphone (Real)', blurb: 'A recorded vibraphone played with a bow: pure, glassy tones that swell in and hold, for ambient pads and film', color: '#a5b4fc', category: 'Mallets & Bells', kind: 'sampled', range: realRange('bowed-vibraphone'),
+    samples: real('bowed-vibraphone', 1.5), gain: -10,
   },
   realHarpsichord: {
     key: 'realHarpsichord', name: 'Harpsichord (Real)', blurb: 'A recorded Flemish harpsichord: baroque, spooky, bright', color: '#d4a373', category: 'Keys & Synths', kind: 'sampled', range: realRange('harpsichord'),
@@ -1269,6 +1301,7 @@ const SEATS: Partial<Record<InstrumentKey, Seat>> = {
   realGlockenspiel: { pan: 0.25, distance: 0.7 },
   realXylophone: { pan: 0.25, distance: 0.7 },
   realCrotales: { pan: 0.25, distance: 0.7 },
+  realBowedVibraphone: { pan: 0.3, distance: 0.7 },
   realTimpaniRolls: { pan: 0, distance: 0.75 },
   realPercussionRolls: { pan: 0.1, distance: 0.75 },
   realSwells: { pan: -0.1, distance: 0.75 },

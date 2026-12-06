@@ -32,7 +32,14 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   [Emily Guitar](https://github.com/sfzinstruments/karoryfer.emilyguitar)), the baritone saxophone
   ([Bear Sax](https://github.com/sfzinstruments/karoryfer.bear-sax)),
   double bass ([Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass)) and electric bass
-  ([Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass)), the studio drum kit
+  ([Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass)), an archtop guitar with
+  steel strings ([Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar), played by
+  D. Smolken: its microphone's recordings, every third or fourth note at the softest, third and
+  loudest of its four loudnesses, two takes each, `guitar-archtop`), a five-string bass played with
+  the fingers (the darker of [Black And Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses),
+  "darkblack": every third note from its low B at four loudnesses, two takes each,
+  `bass-darkblack`), both with the library's own release sounds (`guitar-archtop-release`,
+  `bass-darkblack-release`), the studio drum kit
   ([Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums)), the brush kit
   ([Unruly Drums](https://github.com/sfzinstruments/karoryfer.unruly-drums)) and the solo
   voice (the "a" vowel of the [legato vocal tutorial](https://github.com/sfzinstruments/legato_vocal_tutorial)),
@@ -41,6 +48,14 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   the Latin percussion and the percussion extras.
 - [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano): public-domain
   samples by AKAI.
+- [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander
+  Holm, mapped by kinwie (CC BY 3.0; credit "Alexander Holm"): a Yamaha C5 concert grand, for the
+  Felt Grand (`felt-grand`). Only its softer recordings: every minor third from A0, at 3 of its 16
+  loudnesses (4, 8 and 12: a felt piano is never struck hard, and its very softest, matched to
+  the others' level, brought the top notes' hiss up to 25 dB under them). Its top C is tuned 50
+  cents sharp, as a piano's top is, and measures as a C#, so it is left out (`hi=105`) and A7 is
+  stretched up to it. Its release sounds are the VCSL piano's (`piano-release`), as the other
+  pianos'.
 - [jSteelDrum](https://github.com/sfzinstruments/jlearman.SteelDrum) by jlearman (The Unlicense,
   public domain): steel drums.
 - [E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos): an electric piano recorded
@@ -61,7 +76,9 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   bass clarinet (the earlier recordings, every semitone at
   pp, mf and ff, one zip each, whose scales name no string), and the crotales and tam-tams (the
   2014 percussion recordings, a file a note: the crotales every note from C6 to C8 as they sound,
-  struck ff; a 40" and a 28" tam-tam struck ff, the 40" bowed, and a 20" wind gong). Their terms, from the
+  struck ff; a 40" and a 28" tam-tam struck ff, the 40" bowed, and a 20" wind gong; and the
+  vibraphone bowed, every other note from C3 to E6, kept at their recorded levels, `even=False`,
+  `bowed-vibraphone`). Their terms, from the
   [MIS page](https://theremin.music.uiowa.edu/MIS.html): "Since 1997, these recordings have been
   freely available on this website and may be downloaded and used for any projects, without
   restrictions." Credited anyway.
@@ -210,7 +227,10 @@ about 720 MB of zips; each is deleted once split).
   before the loop's end, its last quarter second crossfaded into what comes before its start, and
   its level held steady from just before the loop (so a bow's swell isn't repeated); the file
   stops 0.3 s past the loop. (Repeating a 1.5 s stretch to the cap, as the other held sets do, made
-  a held string's vibrato and bowing audibly cycle every 1.5 s.) A set with `steady` (played
+  a held string's vibrato and bowing audibly cycle every 1.5 s.) The stretch is looked for where
+  the note is within `held` dB of its loudest (15 by default); the bowed vibraphone's is 4, as
+  each bow stroke lasts only 2 to 4 s before the bar rings away, and a loop reaching into that
+  decay made a held note dip and swell back every couple of seconds. A set with `steady` (played
   without vibrato) has its slow pitch drift taken out, followed every 20 ms, as the app adds the
   vibrato; its loudnesses are matched over their first half second and their body (0.3 to 1.5 s),
   not their first tenth or their peak, as a loud bowed note can start slower than a soft one; and a recording that isn't one steady note (a louder sound

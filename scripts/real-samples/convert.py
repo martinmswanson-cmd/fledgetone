@@ -203,11 +203,12 @@ XLOOP_MOST = 3.0
 XLOOP_FADE = 0.25
 
 
-def held_span(m):
+def held_span(m, within=15):
     """
     (start, end) in samples of a held note's sustain, for its loop (inner_loop): from a quarter
     second after it first comes within 6 dB of its loudest (past the bow's attack) to 0.15 s before
-    it last is within 15 dB of it (before the release); if that's under half a second (a short
+    it last is within `within` dB of it (before the release: 15, or less for a note that dies away
+    once its bow stroke ends, sets.py `held`); if that's under half a second (a short
     note, or one that swells to its end), from 0.1 s after it first comes within 6 dB (0.3 s at
     the latest) to 0.1 s before its end; None if even that's under 0.3 s.
     """
@@ -216,14 +217,14 @@ def held_span(m):
         return None
     top = np.max(env)
     first = int(np.argmax(env > top - 6))
-    last = len(env) - 1 - int(np.argmax(env[::-1] > top - 15))
+    last = len(env) - 1 - int(np.argmax(env[::-1] > top - within))
     a, b = (first + 25) * h, (last - 15) * h
     if b - a < int(0.5 * SR):
         a, b = min((first + 10) * h, int(0.3 * SR)), len(m) - int(0.1 * SR)
     return (a, b) if b - a >= int(0.3 * SR) else None
 
 
-def inner_loop(x, midi, cap):
+def inner_loop(x, midi, cap, within=15):
     """
     A held note looped inside its own recording (sets.py `xloop`): the longest stretch of its
     sustain (held_span) up to XLOOP_MOST seconds, ending 0.4 s before the cap at the latest. Its
@@ -237,7 +238,7 @@ def inner_loop(x, midi, cap):
     and None when its sustain is too short.
     """
     m = mono(x)
-    span = held_span(m)
+    span = held_span(m, within)
     if not span:
         return x, None
     b = min(span[1], cap - int(0.4 * SR))
@@ -669,7 +670,7 @@ def convert(st, root, measured):
                 if drift > 8:
                     scooped.append(f"{NAMES[midi % 12]}{midi // 12 - 1}~{drift:.0f}")
             if st['kind'] == 'sustain' and st['xloop']:
-                x, seam = inner_loop(x[:, :cap], midi, cap)
+                x, seam = inner_loop(x[:, :cap], midi, cap, st['held'])
                 if seam:
                     loops[(midi, layer, t)] = seam
                 else:

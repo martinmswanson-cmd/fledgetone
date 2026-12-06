@@ -25,15 +25,15 @@ balafon, bowed-psaltery, concert-bass-drum, cymbal-swells, didgeridoo, folk-harp
   Versilian Studios (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-alto-flute, alto-sax-vib, bass-clarinet, bass-flute, bass-trombone, cello, contrabass, crotales,
-  french-horn, nylon-guitar, soprano-sax, tam-tams, tenor-trombone, trumpet-vib, tuba-iowa, viola,
-  violin:
+alto-flute, alto-sax-vib, bass-clarinet, bass-flute, bass-trombone, bowed-vibraphone, cello,
+  contrabass, crotales, french-horn, nylon-guitar, soprano-sax, tam-tams, tenor-trombone,
+  trumpet-vib, tuba-iowa, viola, violin:
   Solo violin, viola, cello and double bass, bowed, a nylon-string classical guitar (played by Brian
   Penkrot), soprano and alto saxophones, alto and bass flutes, bass clarinet, trumpet, French
-  horn, tenor and bass trombones, tuba, crotales and tam-tams, from the University of Iowa Musical
-  Instrument Samples (https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and the
-  University of Iowa Electronic Music Studios (split into single notes and converted to MP3,
-  hosted with the app)
+  horn, tenor and bass trombones, tuba, crotales, tam-tams and a bowed vibraphone, from the
+  University of Iowa Musical Instrument Samples (https://theremin.music.uiowa.edu/MIS.html) by
+  Lawrence Fritts and the University of Iowa Electronic Music Studios (split into single notes and
+  converted to MP3, hosted with the app)
   Licence: Free to download and use for any project, without restrictions (the studios' statement)
 
 celesta:
@@ -139,6 +139,23 @@ guitar-flatwound:
   Electric guitar from Emily Guitar (https://github.com/sfzinstruments/karoryfer.emilyguitar) by
   Karoryfer Lecolds, played by D. Smolken (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
+
+guitar-archtop, guitar-archtop-release:
+  Archtop guitar and its release sounds from Shinyguitar
+  (https://github.com/sfzinstruments/karoryfer.shinyguitar) by Karoryfer Lecolds, played by D.
+  Smolken (converted to MP3, hosted with the app)
+  Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
+
+bass-darkblack, bass-darkblack-release:
+  Fingered bass and its release sounds from Black And Blue Basses
+  (https://github.com/sfzinstruments/karoryfer.black-and-blue-basses) by Karoryfer Lecolds
+  (converted to MP3, hosted with the app)
+  Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
+
+felt-grand:
+  Salamander Grand Piano (https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm,
+  mapped by kinwie (its softer recordings, converted to MP3, hosted with the app)
+  Licence: CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
 
 guitar-black, guitar-black-release, guitar-green, guitar-green-release:
   Electric guitars and their release sounds from Black And Green Guitars
