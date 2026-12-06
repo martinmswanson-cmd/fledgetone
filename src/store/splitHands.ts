@@ -6,7 +6,8 @@
  *
  * Pure: plain note lists in, plain note lists out. Every note goes to exactly one hand, unchanged
  * (same object, same id), in the order it came in. No randomness: the same notes always split the
- * same way.
+ * same way. Orchestrate (orchestrate.ts) shares the hands and the notes played at once to find
+ * its voices.
  */
 import type { NoteEvent } from './timelineTypes';
 import { durationToBars } from './timelineTypes';
@@ -33,10 +34,30 @@ const TOGETHER = 1 / 64;
 /** How far one hand reaches without stretching, in semitones (a ninth, a tenth for most players). */
 export const HAND_SPAN = 14;
 
-const pitchOf = (n: NoteEvent): number => {
+/** A note's MIDI number (middle C for a name that isn't a note). */
+export const notePitch = (n: Pick<NoteEvent, 'note'>): number => {
   const m = midiOf(n.note);
   return Number.isFinite(m) ? m : MIDDLE_C;
 };
+const pitchOf = notePitch;
+
+/**
+ * The notes played at once (starting within a 64th of a bar of the first of them), as indices into
+ * `notes`: the groups in time order, each low to high (then as they came).
+ */
+export function playedTogether(notes: readonly Pick<NoteEvent, 'note' | 'startOffset'>[]): number[][] {
+  const pitches = notes.map(notePitch);
+  const order = notes.map((_, i) => i).sort((a, b) => notes[a].startOffset - notes[b].startOffset || pitches[a] - pitches[b] || a - b);
+  const groups: number[][] = [];
+  for (let i = 0; i < order.length; ) {
+    const start = notes[order[i]].startOffset;
+    let end = i + 1;
+    while (end < order.length && notes[order[end]].startOffset - start < TOGETHER - 1e-9) end++;
+    groups.push(order.slice(i, end).sort((a, b) => pitches[a] - pitches[b] || a - b));
+    i = end;
+  }
+  return groups;
+}
 
 /**
  * The split note for a part: where the widest gap in the notes used falls between C3 and C5 (the
@@ -108,17 +129,13 @@ export function splitByHands(notes: readonly NoteEvent[], { span = HAND_SPAN }: 
   const above = pitches.filter((p) => p >= split);
   let leftAt = below.length ? median(below) : split - 7;
   let rightAt = above.length ? median(above) : split + 7;
-  // In time order (then low to high, then as they came), grouped into notes played at once
-  const order = notes.map((_, i) => i).sort((a, b) => notes[a].startOffset - notes[b].startOffset || pitches[a] - pitches[b] || a - b);
   const toLeft = new Set<number>();
   // Until when (bars) each hand holds a note down
   let leftHeld = -Infinity;
   let rightHeld = -Infinity;
-  for (let i = 0; i < order.length; ) {
-    const start = notes[order[i]].startOffset;
-    let end = i + 1;
-    while (end < order.length && notes[order[end]].startOffset - start < TOGETHER - 1e-9) end++;
-    const group = order.slice(i, end).sort((a, b) => pitches[a] - pitches[b] || a - b);
+  // In time order, grouped into notes played at once
+  for (const group of playedTogether(notes)) {
+    const start = notes[group[0]].startOffset;
     const ps = group.map((g) => pitches[g]);
     // Where to cut: the left hand takes the lowest `cut` notes (ties: the cut nearer the middle of the group)
     let cut = 0;
@@ -141,7 +158,6 @@ export function splitByHands(notes: readonly NoteEvent[], { span = HAND_SPAN }: 
     // Each hand moves most of the way to where it now plays
     if (cut > 0) leftAt = 0.3 * leftAt + 0.7 * mean(ps.slice(0, cut));
     if (cut < ps.length) rightAt = 0.3 * rightAt + 0.7 * mean(ps.slice(cut));
-    i = end;
   }
   const left: NoteEvent[] = [];
   const right: NoteEvent[] = [];

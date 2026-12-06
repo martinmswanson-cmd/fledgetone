@@ -2,6 +2,8 @@ import guideMarkdown from '../../GUIDE.md?raw';
 import { openArrange } from '../components/timeline/arrangeDialogStore';
 import { openSplitHands } from '../components/timeline/splitHandsDialogStore';
 import { splitHandsBlocked } from '../store/splitHandsActions';
+import { openOrchestrate } from '../components/timeline/orchestrateDialogStore';
+import { orchestrateBlocked } from '../store/orchestrateActions';
 import { openBreathe } from '../components/timeline/breatheDialogStore';
 import { suggestBlock } from '../store/speedUpActions';
 import { INSTRUMENTS, INSTRUMENT_KEYS, isAudioKind, isDropKind, isMixKind } from '../audio/instrumentCatalog';
@@ -128,6 +130,14 @@ const TOOLS: Item[] = [
     const blocked = splitHandsBlocked(clip.id);
     if (blocked) return blocked;
     openSplitHands(clip.id);
+  } },
+  { title: 'Orchestrate', keywords: 'orchestrate orchestra orchestration arrange strings brass woodwinds horn flute violins cellos sections voices piano sketch film score', detail: 'A piano sketch spread across string, brass or woodwind sections on new tracks (right-click a clip: Orchestrate…).', run: () => {
+    const selected = timeline().clips.filter((c) => c.isSelected && !c.audio);
+    const clip = selected.find((c) => !orchestrateBlocked(c.id)) ?? selected[0];
+    if (!clip) return 'Select a piano or keys clip first (or right-click one and choose Orchestrate…).';
+    const blocked = orchestrateBlocked(clip.id);
+    if (blocked) return blocked;
+    openOrchestrate(clip.id);
   } },
   { title: 'Versions', keywords: 'versions history go back earlier restore undo lost work recover autosave backup previous ago', detail: 'Go back to how a song was earlier: this browser keeps versions as you work (File › Versions…).', run: () => ui().setDialog('versions') },
   { title: 'FMOD / Wwise package', keywords: 'fmod wwise middleware audio engine export package studio waapi event switch container rtpc unreal', detail: 'The game music laid out for FMOD Studio or Wwise, with scripts that build it there.', run: () => ui().setDialog('engines') },

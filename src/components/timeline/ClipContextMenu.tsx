@@ -17,6 +17,7 @@ import { isMixTrack } from '../../store/buses';
 import { bassForChords, chordsForMelody, fillClipBar, rollClipDrums, useSmartDialog } from '../../store/smartActions';
 import { FILLS } from '../../store/smartTools';
 import { openSplitHands } from './splitHandsDialogStore';
+import { openOrchestrate } from './orchestrateDialogStore';
 import { menuClass, useKeepOnScreen, useMenuDismiss } from './menuHooks';
 import { dropAudioFiles, pickAudioFiles } from './audioFiles';
 import { openArrange } from './arrangeDialogStore';
@@ -254,6 +255,13 @@ export const ClipContextMenu: React.FC<ClipContextMenuProps> = ({ menu, onClose,
               onClick: run(() => openSplitHands(menu.clipId!)),
               // A take folder or linked clips: split it once it's one clip of its own
               disabled: takeCount > 1 || patternSize(s.clips, menuClip?.pattern) > 1,
+            },
+            {
+              key: 'orchestrate',
+              label: 'Orchestrate…',
+              shortcut: 'sections on new tracks',
+              icon: <Music4 className="w-3.5 h-3.5" />,
+              onClick: run(() => openOrchestrate(menu.clipId!)),
             },
             {
               key: 'accompany',
