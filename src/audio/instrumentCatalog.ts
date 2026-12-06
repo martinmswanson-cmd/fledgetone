@@ -38,6 +38,7 @@ export const INSTRUMENT_KEYS = [
   'realNylonGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
   'realFolkHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
+  'orchestralPercussion', 'realPercussionRolls', 'realTimpaniRolls', 'realSwells', 'realCrotales',
   // phase 3 additions
   'drumMachine', 'taiko',
   'subBass', 'bass808', 'bassGuitar',
@@ -129,6 +130,11 @@ export interface ReleaseSounds {
   samples: Record<string, string>;
   db: number;
   decay?: number;
+  /**
+   * Played only for the notes recorded with one (a roll's last stroke ringing on: a bass drum's
+   * isn't a snare's), not borrowed from the nearest note as a piano's dampers are.
+   */
+  exact?: boolean;
 }
 
 export interface SampleSource {
@@ -251,6 +257,11 @@ export interface InstrumentDef {
   dynamics?: boolean;
   /** A drum kit's own names for its rows, by the row's note (a percussion kit plays congas on the kick and snare rows) */
   rowLabels?: Readonly<Record<string, string>>;
+  /**
+   * A recorded kit whose hat rows play something else that rings (an orchestral kit's triangles):
+   * they play as recorded, not shortened (the closed hat) or a little lower (the open hat).
+   */
+  hatsAsRecorded?: boolean;
   /** Its notes wobble at their clip's wobble rate (Clip.wobble), chosen in the piano roll */
   wobble?: boolean;
   /**
@@ -504,6 +515,28 @@ function withRowGain(source: SampleSource, row: string, db: number): SampleSourc
 /** How much the Brush Kit's closed hat is raised (dB): to the Session and Studio Kits' hats, against the rest of their kits */
 export const BRUSH_HAT_DB = 4;
 
+/** Several rows (or notes) of a set louder or softer, by dB (see withRowGain) */
+const withRowGains = (source: SampleSource, rows: Record<string, number>): SampleSource =>
+  Object.entries(rows).reduce((s, [row, db]) => withRowGain(s, row, db), source);
+
+/**
+ * The Orchestral Percussion kit's rows raised or lowered (dB) to sit with the Session Kit's, as its
+ * kick and snare do at the kit's gain (by their loudest hits' energy over their first half second):
+ * the triangles were recorded far quieter than the Latin Percussion's, the toms, field drum and
+ * rimshot a little quieter than the drum kits' (the triangles still sit under their hats, the
+ * rimshot under theirs), the clash and suspended cymbals far louder (they still ring out over the
+ * crashes, as an orchestra's do) and the mark tree a little quieter than their cowbells.
+ */
+const ORCHESTRAL_ROWS_DB: Record<string, number> = { 'D#1': 6, F1: 4, B1: 4, D2: 6, 'F#1': 12, 'A#1': 14, 'C#2': -9, 'D#2': -9.5, 'G#2': 2 };
+
+/**
+ * The percussion rolls by note (dB): each held about 4 dB under its drum's own hit at the same
+ * velocity (its loudest 100 ms: the Concert Bass Drum's, the Orchestral Percussion kit's snare and
+ * toms, the drum kits' crash for the suspended cymbal), measured over the roll's body, as played
+ * in the app; the triangle's about as loud as its hit, as a roll rings on where a stroke dies away.
+ */
+const ROLLS_DB: Record<string, number> = { C2: -9, 'C#2': 4.5, D2: 1, 'D#2': 5.5, E2: -11.5, F2: -1, 'F#2': -4.5 };
+
 // ---------- the catalog ----------
 
 const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
@@ -754,6 +787,26 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realGong', name: 'Gong (Real)', blurb: 'A recorded gong, four loudnesses from a shimmer to a crash: endings, temples, drama', color: '#b45309', category: 'Orchestra', kind: 'sampled', range: [33, 39],
     samples: real('gong', 3), gain: 2,
   },
+  realPercussionRolls: {
+    key: 'realPercussionRolls', name: 'Percussion Rolls (Real)', blurb: 'Recorded drum and cymbal rolls held as long as the note, four loudnesses: tension, swells, build-ups', color: '#9a3412', category: 'Orchestra', kind: 'sampled', range: [36, 42],
+    // (A bass drum's and a cymbal's roll ring on when let go, as recorded; the rest stop)
+    samples: { ...withRowGains(real('percussion-rolls', 0.5), ROLLS_DB), releases: { ...releasesOf('percussion-rolls-release', -5), exact: true } }, gain: 6, dynamics: true,
+  },
+  realTimpaniRolls: {
+    key: 'realTimpaniRolls', name: 'Timpani Rolls (Real)', blurb: 'Five recorded kettle drums rolled, held as long as the note, two loudnesses: rumbles, build-ups', color: '#713f12', category: 'Orchestra', kind: 'sampled', range: [39, 58],
+    samples: real('timpani-rolls', 1.5), gain: 6, dynamics: true,
+  },
+  realSwells: {
+    key: 'realSwells', name: 'Swells & Tam-tams (Real)', blurb: 'Recorded cymbal swells, bass drum crescendos, bowed cymbals and tam-tams, one on each key: risers, hits, trailers', color: '#a16207', category: 'Orchestra', kind: 'sampled', range: [48, 63],
+    // (The tam-tams as loud as the Gong at the same velocity, by their loudest 100 ms; the cymbals'
+    // swells and bowed cymbals peak about 2 dB under them, the bass drum's crescendos as loud as the
+    // Concert Bass Drum's hits)
+    samples: ensemble([{ folder: 'cymbal-swells', from: 48, gain: 16 }, { folder: 'cymbal-swells', from: 55, gain: -5 }, { folder: 'cymbal-swells', from: 57, gain: 16 }, { folder: 'tam-tams', from: 60, gain: 0 }], 4), gain: 1.5,
+  },
+  realCrotales: {
+    key: 'realCrotales', name: 'Crotales (Real)', blurb: 'Recorded antique cymbals, two octaves of small, piercing bells: sparkle, magic, ice', color: '#f1f5f9', category: 'Mallets & Bells', kind: 'sampled', range: realRange('crotales', 0),
+    samples: real('crotales', 2), gain: 8.5,
+  },
   realDidgeridoo: {
     key: 'realDidgeridoo', name: 'Didgeridoo (Real)', blurb: 'A recorded didgeridoo drone, held as long as the note: earthy, hypnotic', color: '#92400e', category: 'World', kind: 'sampled', range: [34, 40],
     samples: real('didgeridoo', 0.5), gain: 3,
@@ -940,6 +993,12 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'percussionExtras', name: 'Percussion Extras (Real)', blurb: 'Recorded guiro, cabasa, sleigh bells, vibraslap, woodblocks, bell tree and whistle: to layer with Latin Percussion', color: '#c2410c', category: 'Drums & Percussion', kind: 'drums', range: [36, 48],
     samples: realKit('percussion-extras', { C1: 36, D1: 38, 'D#1': 39, F1: 41, 'F#1': 42, B1: 45, 'A#1': 46, D2: 48, 'C#2': 49, 'D#2': 51, 'G#2': 56 }), gain: 1,
     rowLabels: { C1: 'Timbale Low', D1: 'Woodblock Low', 'D#1': 'Woodblock High', F1: 'Guiro Slow', 'F#1': 'Cabasa', B1: 'Guiro Fast', 'A#1': 'Sleigh Bells', D2: 'Vibraslap', 'C#2': 'Bell Tree', 'D#2': 'Whistle', 'G#2': 'Agogo Low' },
+  },
+  orchestralPercussion: {
+    key: 'orchestralPercussion', name: 'Orchestral Percussion (Real)', blurb: 'A recorded concert bass drum, snare, field drum, toms, triangles, cymbals and mark tree: film scores, marches', color: '#7c2d12', category: 'Drums & Percussion', kind: 'drums', range: [36, 48],
+    samples: withRowGains(realKit('orchestral-percussion', { C1: 36, D1: 38, 'D#1': 39, F1: 41, 'F#1': 42, B1: 45, 'A#1': 46, D2: 48, 'C#2': 49, 'D#2': 51, 'G#2': 56 }), ORCHESTRAL_ROWS_DB), gain: 5.5,
+    rowLabels: { 'D#1': 'Rimshot', F1: 'Tom Low', 'F#1': 'Triangle Muted', B1: 'Tom High', 'A#1': 'Triangle', D2: 'Field Drum', 'C#2': 'Clash Cymbals', 'D#2': 'Suspended Cymbal', 'G#2': 'Mark Tree' },
+    hatsAsRecorded: true,
   },
 
 
@@ -1163,6 +1222,11 @@ const SEATS: Partial<Record<InstrumentKey, Seat>> = {
   realTubularBells: { pan: 0.3, distance: 0.75 },
   realGlockenspiel: { pan: 0.25, distance: 0.7 },
   realXylophone: { pan: 0.25, distance: 0.7 },
+  realCrotales: { pan: 0.25, distance: 0.7 },
+  realTimpaniRolls: { pan: 0, distance: 0.75 },
+  realPercussionRolls: { pan: 0.1, distance: 0.75 },
+  realSwells: { pan: -0.1, distance: 0.75 },
+  orchestralPercussion: { pan: 0.05, distance: 0.75 },
   taiko: { pan: 0, distance: 0.6 },
   choir: { pan: 0, distance: 0.7 },
   realChoir: { pan: 0, distance: 0.7 },

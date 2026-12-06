@@ -12,23 +12,28 @@ bassoon, cello-spiccato, cello-sustain, chapel-organ, clarinet, flute, flute-sta
   app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-balafon, bowed-psaltery, concert-bass-drum, didgeridoo, folk-harp, glass-harp, gong, hand-chimes,
-  harmonica, harpsichord, harpsichord-release, kalimba, mbira, ocarina, old-upright, piano-release,
-  recorder, studio-grand, tenor-sax, timpani, tubular-bells, vibraphone, zither:
+balafon, bowed-psaltery, concert-bass-drum, cymbal-swells, didgeridoo, folk-harp, glass-harp, gong,
+  hand-chimes, harmonica, harpsichord, harpsichord-release, kalimba, mbira, ocarina, old-upright,
+  orchestral-percussion, percussion-rolls, percussion-rolls-release, piano-release, recorder,
+  studio-grand, tenor-sax, timpani, timpani-rolls, tubular-bells, vibraphone, zither:
   Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina,
   zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk
-  harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, and
-  the harpsichord and piano release sounds from the Versilian Community Sample Library (VCSL)
-  (https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)
+  harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo,
+  orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals and
+  mark tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano release
+  sounds from the Versilian Community Sample Library (VCSL) (https://github.com/sgossner/VCSL) by
+  Versilian Studios (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-alto-flute, alto-sax-vib, bass-clarinet, bass-flute, bass-trombone, cello, contrabass, french-horn,
-  nylon-guitar, soprano-sax, tenor-trombone, trumpet-vib, tuba-iowa, viola, violin:
+alto-flute, alto-sax-vib, bass-clarinet, bass-flute, bass-trombone, cello, contrabass, crotales,
+  french-horn, nylon-guitar, soprano-sax, tam-tams, tenor-trombone, trumpet-vib, tuba-iowa, viola,
+  violin:
   Solo violin, viola, cello and double bass, bowed, a nylon-string classical guitar (played by Brian
   Penkrot), soprano and alto saxophones, alto and bass flutes, bass clarinet, trumpet, French
-  horn, tenor and bass trombones and tuba, from the University of Iowa Musical Instrument Samples
-  (https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and the University of Iowa
-  Electronic Music Studios (split into single notes and converted to MP3, hosted with the app)
+  horn, tenor and bass trombones, tuba, crotales and tam-tams, from the University of Iowa Musical
+  Instrument Samples (https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and the
+  University of Iowa Electronic Music Studios (split into single notes and converted to MP3,
+  hosted with the app)
   Licence: Free to download and use for any project, without restrictions (the studios' statement)
 
 celesta:

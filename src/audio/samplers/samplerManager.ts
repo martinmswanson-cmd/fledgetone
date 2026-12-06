@@ -1461,7 +1461,7 @@ interface SlotBank {
   /** A note is playing whose own recordings may not be loaded yet: load them now (`wheel`: the mod wheel's dynamics it plays under) */
   want?: (midi: number, velocity: number, wheel?: number) => void;
   /** The sounds of keys being let go (ReleaseSounds), their takes in turn (a song's note's by its turn) */
-  releases?: { slots: Slot[]; db: number; decay?: number };
+  releases?: { slots: Slot[]; db: number; decay?: number; exact?: boolean };
   /** The slots by loudness (then take) and the loudnesses' velocity tops, for making ahead what notes will play (prepare) */
   byLayer?: Slot[][];
   tops?: number[];
@@ -2107,7 +2107,10 @@ function samplerVoice(
     const rel = bank.releases;
     if (!rel || at >= s.until - 0.05) return;
     const slot = rel.slots[s.turn !== undefined ? takeOf(s.turn, rel.slots.length) : releaseTurn++ % rel.slots.length];
-    const found = slot && nearest(slot, Math.round(midiOfNote(s.note)));
+    const midi = Math.round(midiOfNote(s.note));
+    // (only its own note's, for an instrument whose release sounds are each its own: see ReleaseSounds.exact)
+    const own = rel.exact ? slot?.get(midi) : undefined;
+    const found = rel.exact ? (own ? { buffer: own, interval: 0 } : null) : slot && nearest(slot, midi);
     if (!found) return;
     const held = Math.max(0, at - s.start);
     const fade = rel.decay ? Math.max(0.25, Math.exp(-held / rel.decay)) : 1;
@@ -2444,7 +2447,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay, exact: rel.exact } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
 }
 
 /**

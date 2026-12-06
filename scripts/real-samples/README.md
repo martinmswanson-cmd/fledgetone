@@ -21,7 +21,13 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   Studios: timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica,
   ocarina, zither (a dan tranh), concert bass drum, baroque recorders (tenor, alto and soprano),
   a grand piano (a Steinway model B), an old upright (a Knight), a folk harp, wine glasses (a glass
-  harp), a mbira, a balafon, a bowed psaltery, hand chimes, a gong and a didgeridoo.
+  harp), a mbira, a balafon, a bowed psaltery, hand chimes, a gong and a didgeridoo; and an
+  orchestra's percussion: the concert bass drum, a concert snare (and its rimshot), a rope-tension
+  field drum, two concert toms, a triangle (open and muted), clash cymbals, a suspended cymbal
+  and a mark tree struck (`orchestral-percussion`), the bass drum, toms, snare (snares on and
+  off), suspended cymbal and triangle rolled (`percussion-rolls`, with the bass drum's and the
+  cymbal's roll endings, `percussion-rolls-release`), the timpani rolled (`timpani-rolls`), and
+  cymbal swells, bass drum crescendos and bowed cymbals (`cymbal-swells`).
 - Karoryfer Lecolds: electric guitars ([Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars),
   [Emily Guitar](https://github.com/sfzinstruments/karoryfer.emilyguitar)), the baritone saxophone
   ([Bear Sax](https://github.com/sfzinstruments/karoryfer.bear-sax)),
@@ -53,7 +59,9 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   files, `Piano_Other/guitar/Guitar.mono.1644.1.zip`), and the soprano and alto saxophones and
   trumpet (with vibrato), French horn, tenor and bass trombones, tuba, alto and bass flutes and
   bass clarinet (the earlier recordings, every semitone at
-  pp, mf and ff, one zip each, whose scales name no string). Their terms, from the
+  pp, mf and ff, one zip each, whose scales name no string), and the crotales and tam-tams (the
+  2014 percussion recordings, a file a note: the crotales every note from C6 to C8 as they sound,
+  struck ff; a 40" and a 28" tam-tam struck ff, the 40" bowed, and a 20" wind gong). Their terms, from the
   [MIS page](https://theremin.music.uiowa.edu/MIS.html): "Since 1997, these recordings have been
   freely available on this website and may be downloaded and used for any projects, without
   restrictions." Credited anyway.
@@ -81,6 +89,18 @@ Instruments list's other free guitars are commercial (Karoryfer's paid libraries
 "CC0" steel-string guitar sets are taken from commercial sample CDs and synthesizer ROMs, which the
 uploader couldn't put in the public domain. No free steel-string acoustic recorded note by note
 was found, so the Acoustic Guitar plays the Iowa nylon guitar voiced brighter.
+
+Also looked at, for the orchestra and its percussion: the Philharmonia Orchestra's free samples
+(their terms forbid passing them on as samples); the Sonatina Symphonic Orchestra (of mixed
+origin, parts of it taken from commercial libraries); several commercial libraries free to use
+but not to redistribute; Freesound sounds under CC BY-NC or Sampling+ (no commercial use, and
+the app promises people own the music they make); the rest of VSCO 2 Community Edition (CC0, but
+VCSL and the sets above already cover it, so only its gaps were looked at); Iowa's older
+percussion recordings (noisy, the soft crotales with about 34 dB between the note and the hiss:
+only the 2014 ones are used); a free upright piano under CC BY-SA 4.0 (ShareAlike doesn't fit
+that promise either); and SoundFonts of unknown origin (whose licences can't be traced). A toy
+piano and a music box recorded note by note on Freesound (CC BY 4.0) could be later sets; their
+original files need a Freesound login to download.
 
 ## Rebuilding them
 

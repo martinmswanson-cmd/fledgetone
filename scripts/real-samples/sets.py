@@ -119,6 +119,8 @@ V = 'Strings/Violin Section'
 VA = 'Strings/Viola Section'
 C = 'Strings/Cello Section'
 AE = 'Aerophones/Edge-blown Aerophones'
+SI = 'Idiophones/Struck Idiophones'
+SM = 'Membranophones/Struck Membranophones'
 
 # How many octaves a few libraries' note names sit below standard names (measure.py confirms: the
 # solo voice is a bass singing an octave under its files' names, as is the banjo)
@@ -224,6 +226,42 @@ KITS = {
         (56, 'Samples/perc/{mic}/agogo/Agogo_Low_v{layer}_rr{take}_{Mic}.wav', {'mid': 0}, 7),
     ]},
 }
+
+# The orchestral percussion kit's and the rolls' loudness maps: how each instrument's files name
+# their loudnesses, against the set's four (a piece recorded at fewer than four fills the others
+# from its nearest)
+TOM_LAYERS = {'v2': 1, 'v3': 2, 'v4': 3}
+# Where a roll's loudnesses are matched (seconds): its body, past its first accent or fade-in, to
+# the end of its loop
+ROLL_BODY = (1.0, 5.5)
+# The VCSL timpani's five drums' notes (Timpani1 to Timpani5), as measuring the 'timpani' set's hits found them
+TIMPANI_NOTES = [42, 47, 50, 52, 55]
+TRIANGLE_LAYERS = {'v1': 1, 'v2': 3}
+# The University of Iowa's 2014 percussion recordings (a website, 'iowa-mis'): its tam-tams and
+# wind gong, and its crotales, every note of two octaves (named by the note they sound), struck ff
+TAMTAMS = 'MIS Pitches - 2014/Percussion/Tamtams/'
+CROTALES = 'MIS Pitches - 2014/Percussion/Crotales/'
+CROTALE_NOTES = [f'{n}{o}' for o in (6, 7) for n in ('C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B')] + ['C8']
+# The swells, one a key from C3 (MIDI 48), as the app's key table lists them (GUIDE.md): suspended
+# cymbals rolled into a swell over 1.5 to 7.5 s, the bass drum's crescendo rolls, and cymbals
+# bowed; then (tam-tams) the tam-tams and wind gong struck and bowed
+SWELLS = [
+    (rf'{SI}/Suspended Cymbal 1/susCymb1_cresc_1\.5s', 48),
+    (rf'{SI}/Suspended Cymbal 1/susCymb1_cresc_2s', 49),
+    (rf'{SI}/Suspended Cymbal 2/susCymb2_cresc_2\.5s2', 50),
+    (rf'{SI}/Suspended Cymbal 1/susCymb1_cresc_4s', 51),
+    (rf'{SI}/Suspended Cymbal 2/susCymb2_cresc_4s', 52),
+    (rf'{SI}/Suspended Cymbal 2/susCymb2_cresc_7s', 53),
+    (rf'{SI}/Suspended Cymbal 1/susCymb1_cresc_7\.5s', 54),
+    (rf'{SM}/Bass Drum 2/bassdrum_cresc_short', 55),
+    (rf'{SM}/Bass Drum 2/bassdrum_cresc_med', 56),
+    (rf'{SI}/Suspended Cymbal 1/susCymb1_bow_7', 57),
+    (rf'{SI}/Suspended Cymbal 1/susCymb1_bow_17', 58),
+    # (not the second cymbal's bowed notes: recorded 45 to 53 dB under full scale, their hiss only
+    # 25 to 30 dB under them)
+    (rf'{SI}/Suspended Cymbal 1/susCymb1_bow_20', 59),
+]
+TAMTAM_KEYS = [('40tamtam.ff', 60), ('28tamtam.ff', 61), ('40tamtam.bow', 62), ('20windgong.ff', 63)]
 
 SETS = [
     # ---- strings (VSCO 2 CE) ----
@@ -399,6 +437,55 @@ SETS = [
       ['p', 'mf', 'f', 'fff'], 'ringing', cap=14.0, retune=False, pitched=False, even=False),
     S('didgeridoo', 'vcsl', [(r'Aerophones/Lip Aerophones/Didgeridoo/Didgeridoo1_Sus(?P<take>[238])_Main(?P<layer>)\.wav', 0, 37)],
       [''], 'sustain', cap=8.0, xloop=True, retune=False, pitched=False),  # (its drone is C#2, about 70 Hz: measuring hears some takes an octave low)
+    # ---- cinematic percussion (VCSL, CC0; the University of Iowa) ----
+    # An orchestra's percussion section as a drum kit, each instrument on its kit row's General MIDI
+    # note: concert bass drum, snare (snares on), a rimshot, low and high concert toms (mallets), a
+    # muted and an open triangle, a rope-tension field drum, clash cymbals, a suspended cymbal and
+    # a mark tree. VCSL has one stereo pair, so a set fetched as any other, not mixed by kit.py; each
+    # instrument's loudnesses mapped onto the kit's four (the bass drum's f and ff both its loudest,
+    # as two takes; the mark tree's slow, medium and fast strokes)
+    S('orchestral-percussion', 'vcsl', [
+        (rf'{SM}/Bass Drum 2/bassdrum_hit_(?P<layer>pp|mp|mf|f|ff)(?P<take>[12]?)\.wav', 0, 36, None, {'pp': 0, 'mp': 1, 'mf': 2, 'f': 3, 'ff': 3}),
+        (rf'{SM}/Snare Drum, Modern 1/Snare2_HitSN_(?P<layer>v[3579])_(?P<take>rr[12])_Mid\.wav', 0, 38, None, {'v3': 0, 'v5': 1, 'v7': 2, 'v9': 3}),
+        (rf'{SM}/Snare Drum, Modern 3/Snare4_rimshot_(?P<layer>v[24])_(?P<take>rr[12])_Mid\.wav', 0, 39, None, {'v2': 1, 'v4': 3}),
+        (rf'{SM}/Tom 2/Mallet/TomL_HitM_(?P<layer>v[234])_(?P<take>rr[12])_Mid\.wav', 0, 41, None, TOM_LAYERS),
+        (rf'{SI}/Triangles/Triangle3_HitM_(?P<layer>v[12])_(?P<take>rr[12])_Mid\.wav', 0, 42, None, TRIANGLE_LAYERS),
+        (rf'{SM}/Tom 1/Mallet/TomH_HitM_(?P<layer>v[234])_(?P<take>rr[12])_Mid\.wav', 0, 45, None, TOM_LAYERS),
+        (rf'{SI}/Triangles/Triangle3_Hit_(?P<layer>v[12])_(?P<take>rr[12])_Mid\.wav', 0, 46, None, TRIANGLE_LAYERS),
+        (rf'{SM}/Snare Drum, Rope Tension/Hi/RopeSnare_hi_sn_Main_(?P<layer>vl[1-4])_(?P<take>rr[1-3])\.wav', 0, 48, None, {'vl1': 0, 'vl2': 1, 'vl3': 2, 'vl4': 3}),
+        (rf'{SI}/Clash Cymbals 1/cymbal_crash1_(?P<layer>pp|mp|mf|ff)(?P<take>[1-3])\.wav', 0, 49, None, {'pp': 0, 'mp': 1, 'mf': 2, 'ff': 3}),
+        (rf'{SI}/Suspended Cymbal 2/susCymb2_hit_(?P<layer>pp|mp|mf|f|fff)1\.wav', 0, 51, None, {'pp': 0, 'mp': 1, 'mf': 1, 'f': 2, 'fff': 3}),
+        # (one sweep at every loudness: a slow, a medium and a fast one, levelled by their starts as
+        # the app levels a kit's loudnesses, came out loudest at a medium velocity)
+        (rf'{SI}/Mark Trees/Legacy/windchimes_(?P<layer>asc1)\.wav', 0, 56, None, {'asc1': 3}),
+    ], ['1', '2', '3', '4'], 'ringing', cap=8.0, retune=False, pitched=False, even=False),
+    # Rolls held as long as the note (each looped inside its own roll): the concert bass drum, low
+    # and high concert toms, the snare with its snares on, a suspended cymbal, the triangle and the
+    # snare with them off, a key each from C2 (MIDI 36)
+    S('percussion-rolls', 'vcsl', [
+        (rf'{SM}/Bass Drum 2/bassdrum_roll_(?P<layer>pp|mp|mf|ff)\.wav', 0, 36, None, {'pp': 0, 'mp': 1, 'mf': 2, 'ff': 3}),
+        (rf'{SM}/Tom 2/Mallet/TomL_RollM_(?P<layer>v[12])_(?P<take>rr1)_Mid\.wav', 0, 37, None, {'v1': 1, 'v2': 3}),
+        (rf'{SM}/Snare Drum, Modern 1/Snare2_rollSN_(?P<layer>v[245])_rr[12]_Mid\.wav', 0, 38, None, {'v2': 0, 'v4': 2, 'v5': 3}),
+        (rf'{SM}/Tom 1/Mallet/TomH_RollM_(?P<layer>v[12])_(?P<take>rr1)_Mid\.wav', 0, 39, None, {'v1': 1, 'v2': 3}),
+        (rf'{SI}/Suspended Cymbal 2/susCymb2_roll_(?P<layer>pp1|f1|fff1)_nloop\.wav', 0, 40, None, {'pp1': 0, 'f1': 2, 'fff1': 3}),
+        (rf'{SI}/Triangles/Triangle3_Roll_(?P<layer>v2)_(?P<take>rr1)_Mid\.wav', 0, 41, None, {'v2': 2}),
+        (rf'{SM}/Snare Drum, Modern 1/Snare2_rollNS_(?P<layer>v[2-5])_rr1_Mid\.wav', 0, 42, None, {'v2': 0, 'v3': 1, 'v4': 2, 'v5': 3}),
+    ], ['1', '2', '3', '4'], 'sustain', cap=6.0, xloop=True, retune=False, bend=False, pitched=False, even=False, match=ROLL_BODY),
+    # The timpani rolled, soft and loud: its five drums named by number, the notes the hits measured
+    # on them (the 'timpani' set), each roll tuned by lining it up with its drum's hit
+    S('timpani-rolls', 'vcsl', [(rf'{SM}/Timpani 1/Roll/Timpani(?P<index>\d)_Roll_(?P<layer>v[2-5])_(?P<take>rr1)_Sum\.wav', 0, lambda i: TIMPANI_NOTES[i - 1])],
+      ['v2|v3', 'v4|v5'], 'sustain', cap=6.0, xloop=True, bend=False, like='timpani', match=ROLL_BODY),
+    # Swells kept whole from their quiet start (the app's key table gives when each peaks), and the
+    # tam-tams struck and bowed, each as loud at its loudest as the others (recorded tens of dB
+    # apart); a tam-tam still rings at the cap, so it fades out over its last 3 s
+    S('cymbal-swells', 'vcsl', [(rx + r'(?P<layer>)\.wav', 0, midi) for rx, midi in SWELLS],
+      [''], 'ringing', cap=20.0, keep_start=True, retune=False, pitched=False, even='peak', fade=3.0),
+    S('tam-tams', 'iowa-mis', [(TAMTAMS + re.escape(name) + r'(?P<layer>)\.stereo\.aif', 0, midi) for name, midi in TAMTAM_KEYS],
+      [''], 'ringing', cap=20.0, retune=False, pitched=False, even='peak', fade=3.0,
+      files=[f'{TAMTAMS}{name}.stereo.aif' for name, _ in TAMTAM_KEYS]),
+    # (the crotales' two channels are one microphone's, identical)
+    S('crotales', 'iowa-mis', [(CROTALES + r'Crotale\.ff\.(?P<note>[A-G]b?[678])(?P<layer>)\.stereo\.aif', 0)],
+      [''], 'ringing', cap=6.0, stereo=False, files=[f'{CROTALES}Crotale.ff.{n}.stereo.aif' for n in CROTALE_NOTES]),
     # A studio drum kit: each hit mixed from its close microphones and the overheads by kit.py
     S('studio-kit', 'rustydrums', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='studio-kit'),
     S('session-kit', 'virtuosity', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='session-kit'),
@@ -450,6 +537,11 @@ RELEASES = [
     # library's own release sounds, every third note from the low E as the guitars' notes are)
     S('guitar-black-release', 'guitars', [(rf'Samples/black/rel/release_{NOTE}_(?P<take>rr[12])(?P<layer>)\.wav', -1)], [''], 'short', every=3, cap=1.0, retune=False, pitched=False),
     S('guitar-green-release', 'guitars', [(rf'Samples/green/rel/release_{NOTE}_(?P<take>rr[12])(?P<layer>)\.wav', -1)], [''], 'short', every=3, cap=1.0, retune=False, pitched=False),
+    # The rolls' endings: the bass drum's and the suspended cymbal's last strokes ringing out, played
+    # as a roll on their keys is let go (the other rolls stop as recorded)
+    S('percussion-rolls-release', 'vcsl', [(rf'{SM}/Bass Drum 2/bassdrum_roll_(?P<take>mf|ff)_rel(?P<layer>)\.wav', 0, 36),
+                                           (rf'{SI}/Suspended Cymbal 2/susCymb2_roll_(?P<take>f1|fff1)_rel(?P<layer>)\.wav', 0, 40)],
+      [''], 'short', cap=6.0, retune=False, pitched=False, even=False),
     S('piano-release', 'vcsl',[(rf'Chordophones/Zithers/Grand Piano, Kawai/Releases/GPiano_rel_{NOTE}_(?P<layer>v3)_(?P<take>rr1)_Player\.wav', 1)], ['v3'], 'short', cap=2.0, retune=False),
 ]
 SETS += RELEASES
