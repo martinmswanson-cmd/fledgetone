@@ -3,7 +3,7 @@ import { connectOut, createBus, createVoiceSet, onceStruck, strikeLive } from '.
 import type { NativeVoice } from './native';
 import type { PlayableNote } from '../instruments';
 import { safely } from '../instruments';
-import { combNote, renderDamperBuzz, renderTine, stillRinging } from '../musicBoxSynth';
+import { meetPluck, renderDamperBuzz, renderTine, stillRinging, tineOf } from '../musicBoxSynth';
 import { noiseKey, seededRandom } from '../seededNoise';
 import { noteJitter } from '../songPlace';
 import type { TrackPlan } from '../samplers/songSamples';
@@ -18,7 +18,8 @@ import type { TrackPlan } from '../samplers/songSamples';
  * however long it's written (a music box can't hold or stop a tine); each tine of a track's comb is
  * tuned a little off, the track's seed picking how, and each pluck a hair differently again (its
  * place in the song: noteJitter); and a tine plucked again while it still rings is stopped by its
- * damper first, which buzzes against it as loud as the tine still was.
+ * damper first, which buzzes against it as loud as the tine still was. Two notes plucking one tine
+ * within a few ms (a chord's octaves folded onto it) are one pluck, the louder, at the first's time.
  *
  * The rendered tines are shared by every music box at a rate (their noise is seeded by the note,
  * not the track: a track's own comb differs by its tuning, applied as the note plays), so ten
@@ -53,11 +54,16 @@ function samplesFor(what: 'tine' | 'buzz', midi: number, sampleRate: number): Fl
   return x;
 }
 
-/** A tine still ringing: its voice, when it was plucked and how loud. */
+/** A tine still ringing: its voice, when it was plucked, how loud and when it would stop on its own. */
 interface Ringing {
   voice: NativeVoice;
   start: number;
   level: number;
+  end: number;
+  /** Its damper's buzz against the pluck before */
+  buzz?: NativeVoice;
+  /** The pluck before it, which it damps (should another pluck take its place) */
+  before?: Ringing;
 }
 
 /** `seed`: the track's (see trackSeed), which tunes its comb. */
@@ -105,26 +111,74 @@ export function createMusicBox(output: Tone.InputNode, seed = 0) {
     return voice;
   };
 
+  /** Let a pluck go at `at` by its damper, if it still rings then. */
+  const damp = (r: Ringing | undefined, at: number) => {
+    if (r && r.end > at) voices.release(r.voice, at, DAMP);
+  };
+  /** A tine's pluck at `t`, its damper buzzing against `before` should that still ring (not kept yet: see pluck). */
+  const strike = (midi: number, t: number, level: number, rate: number, before: Ringing | undefined): Ringing => {
+    const left = before && before.start < t && before.end > t ? before.level * stillRinging(midi, t - before.start) : 0;
+    const buzz = left > BUZZ_FLOOR ? sound(bufferFor('buzz', midi), t, left * BUZZ_LEVEL, 1) : undefined;
+    const voice = sound(bufferFor('tine', midi), t, level, rate);
+    return { voice, start: t, level, end: voice.stopAt, buzz, before };
+  };
+
   const pluck = (n: PlayableNote, start: number) => {
-    const midi = combNote(Tone.Frequency(n.note).toMidi());
+    const { midi, cents: off } = tineOf(Tone.Frequency(n.note).toFrequency());
     if (!Number.isFinite(midi)) return;
     // On a whole sample: Chrome starts a buffer between samples by interpolating it, which would
     // differ with where the note fell
     const t = Math.round(start * raw.sampleRate) / raw.sampleRate;
     const level = Math.max(0, Math.min(1, n.velocity)) ** 1.5;
     if (!(level > 0)) return;
-    const cents = tuningOf(midi) + PLUCK_CENTS * noteJitter(n.note, t, 53);
+    // (The pluck's difference picked by its start as asked, not on a whole sample: the same live
+    // and in an export at any rate)
+    const cents = tuningOf(midi) + off + PLUCK_CENTS * noteJitter(n.note, start, 53);
     const rate = 2 ** (cents / 1200);
-    // The damper meets the tine still ringing (as it was before this strike: see onceStruck)
+    // By time, not the order notes come in (Human plays a chord's notes each in a call of its own,
+    // a few ms apart): plucks of one tine that close are one, the louder, at the first's time. What
+    // it does to other plucks is done once it's struck (see onceStruck)
     const was = ringing.get(midi);
-    const left = was && was.start < t && was.voice.stopAt > t ? was.level * stillRinging(midi, t - was.start) : 0;
-    if (left > BUZZ_FLOOR) sound(bufferFor('buzz', midi), t, left * BUZZ_LEVEL, 1);
-    const voice = sound(bufferFor('tine', midi), t, level, rate);
-    onceStruck(() => {
-      const before = ringing.get(midi);
-      if (before && before.voice !== voice && before.start <= t) voices.release(before.voice, t, DAMP);
-      ringing.set(midi, { voice, start: t, level });
-    });
+    switch (meetPluck(was?.start, t)) {
+      case 'join':
+        if (level > was!.level) {
+          onceStruck(() => {
+            was!.voice.amp.gain.setValueAtTime(level, was!.start);
+            was!.level = level;
+          });
+        }
+        return;
+      case 'lead': {
+        const now = strike(midi, t, Math.max(level, was!.level), rate, was!.before);
+        onceStruck(() => {
+          voices.release(was!.voice, was!.start, DAMP);
+          if (was!.buzz) voices.release(was!.buzz, was!.start, DAMP);
+          damp(now.before, t);
+          ringing.set(midi, now);
+        });
+        return;
+      }
+      case 'under': {
+        // (Sooner than the last pluck by more: it damps the one before that, and that one's damper stops it)
+        const now = strike(midi, t, level, rate, was!.before);
+        onceStruck(() => {
+          damp(now.before, t);
+          damp(now, was!.start);
+          was!.before = now;
+        });
+        return;
+      }
+      case 'next': {
+        // The damper meets the tine still ringing (as it was before this strike)
+        const now = strike(midi, t, level, rate, was);
+        onceStruck(() => {
+          damp(was, t);
+          // (Its pluck before is let go: no tine keeps every pluck of a song)
+          if (was) was.before = undefined;
+          ringing.set(midi, now);
+        });
+      }
+    }
   };
 
   /** Notes plucked together: one each tine (two notes folded onto one tine are one pluck, the louder). */
@@ -132,7 +186,7 @@ export function createMusicBox(output: Tone.InputNode, seed = 0) {
     strikeLive(bus.context, time, (start) => {
       const byTine = new Map<number, PlayableNote>();
       for (const n of notes) {
-        const midi = combNote(Tone.Frequency(n.note).toMidi());
+        const { midi } = tineOf(Tone.Frequency(n.note).toFrequency());
         const had = byTine.get(midi);
         if (!had || n.velocity > had.velocity) byTine.set(midi, n);
       }
@@ -150,7 +204,7 @@ export function createMusicBox(output: Tone.InputNode, seed = 0) {
     /** Render ahead the tines these notes pluck (an export waits for it). */
     prepare: (plan: TrackPlan) => {
       for (const n of plan.notes) {
-        const midi = combNote(Tone.Frequency(n.note).toMidi());
+        const { midi } = tineOf(Tone.Frequency(n.note).toFrequency());
         if (Number.isFinite(midi)) bufferFor('tine', midi);
       }
       return Promise.resolve();

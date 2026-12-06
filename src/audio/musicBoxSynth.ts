@@ -3,7 +3,8 @@
  * into samples. A short metallic click, the tine's fundamental, its upper bending modes (a
  * cantilever's, about 1 : 6.27 : 17.5 the fundamental) dying away much faster than it, a little
  * second harmonic from the comb's mount, a small wooden box answering the click, and a quiet tick
- * of the mechanism. Also the damper's buzz, when a pin plucks a tine that still rings. Plain maths
+ * of the mechanism. Also the damper's buzz, when a pin plucks a tine that still rings, and which
+ * tine a note plucks and how it meets the tine's last pluck (meetPluck). Plain maths
  * into a Float32Array, no Web Audio, so a note renders the same in the app, in an export and in
  * Node's tests; the noise comes from a seed (seededNoise.ts), so it repeats exactly.
  *
@@ -263,4 +264,34 @@ export function renderDamperBuzz(midi: number, sampleRate: number, seed: number)
 export function stillRinging(midi: number, since: number): number {
   if (!(since >= 0)) return 0;
   return Math.exp(-since / tauOf(tineRing(midi)));
+}
+
+/**
+ * Where a note of `hz` falls on the comb: its tine (combNote of the nearest note) and how many
+ * cents it was off that note (Human's pitch drift hands a note over by its Hz: kept, as every
+ * pitched instrument keeps it).
+ */
+export function tineOf(hz: number): { midi: number; cents: number } {
+  const exact = 69 + 12 * Math.log2(hz / 440);
+  if (!Number.isFinite(exact)) return { midi: NaN, cents: 0 };
+  const near = Math.round(exact);
+  return { midi: combNote(near), cents: (exact - near) * 100 };
+}
+
+/**
+ * Plucks of one tine closer together than this, seconds, are one pluck: two notes of a chord
+ * folded onto one tine, each moved by Human on its own (or played in calls of their own).
+ */
+export const ONE_PLUCK = 0.02;
+
+/**
+ * How a pluck at `t` meets the last pluck of its tine known, made at `was` (decided by time, not by
+ * the order the notes came in): 'join', one pluck with it at its time (this one is no sooner);
+ * 'lead', one pluck with it at this one's time (this one is sooner); 'under', sooner by more,
+ * so it rings until that one's damper; 'next', later by more (or none known), so it damps that one.
+ */
+export function meetPluck(was: number | undefined, t: number): 'join' | 'lead' | 'under' | 'next' {
+  if (was === undefined || t - was >= ONE_PLUCK) return 'next';
+  if (t >= was) return 'join';
+  return was - t < ONE_PLUCK ? 'lead' : 'under';
 }

@@ -1,4 +1,4 @@
-// The Music Box's synth (src/audio/musicBoxSynth.ts): tines in tune, under the ceiling, ending in silence, repeatable
+// The Music Box's synth (src/audio/musicBoxSynth.ts): tines in tune, under the ceiling, ending in silence, repeatable; which tine a note plucks, and plucks a few ms apart as one
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -167,4 +167,35 @@ test("the damper's buzz is short, under the ceiling, ends on 0, and follows how 
   assert.ok(stillRinging(60, 0.1) < 1 && stillRinging(60, 0.1) > stillRinging(60, 1));
   assert.ok(Math.abs(db(stillRinging(60, tineRing(60))) + 60) < 0.01, '60 dB down when the tine has rung out');
   assert.equal(stillRinging(60, -1), 0);
+});
+
+test("a note's Hz finds its tine and keeps how far Human moved it", () => {
+  const { tineOf, tineHz } = M;
+  assert.deepEqual({ ...tineOf(440) }, { midi: 69, cents: 0 });
+  const c4 = tineOf(tineHz(60));
+  assert.equal(c4.midi, 60);
+  assert.ok(Math.abs(c4.cents) < 1e-6);
+  // 12 cents sharp of C2: the C4 tine, still 12 cents sharp
+  const drifted = tineOf(tineHz(36, 12));
+  assert.equal(drifted.midi, 60);
+  assert.ok(Math.abs(drifted.cents - 12) < 1e-6);
+  const flat = tineOf(tineHz(72, -40));
+  assert.equal(flat.midi, 72);
+  assert.ok(Math.abs(flat.cents + 40) < 1e-6);
+  assert.ok(Number.isNaN(tineOf(0).midi));
+  assert.ok(Number.isNaN(tineOf(NaN).midi));
+});
+
+test('plucks of one tine a few ms apart are one, whichever comes in first', () => {
+  const { meetPluck, ONE_PLUCK } = M;
+  assert.equal(meetPluck(undefined, 1), 'next');
+  assert.equal(meetPluck(1, 1 + ONE_PLUCK), 'next');
+  assert.equal(meetPluck(1, 2), 'next');
+  // A chord's octaves on one tine, Human moving each its own way
+  assert.equal(meetPluck(1, 1), 'join');
+  assert.equal(meetPluck(1, 1.012), 'join');
+  assert.equal(meetPluck(1.012, 1), 'lead');
+  // Sooner by more: it rings until the later one's damper
+  assert.equal(meetPluck(1.5, 1), 'under');
+  assert.equal(meetPluck(1 + ONE_PLUCK, 1), 'under');
 });

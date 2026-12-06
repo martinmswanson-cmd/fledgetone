@@ -889,7 +889,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     samples: real('celesta', 1.5), gain: 5.3,
   },
   musicBoxTine: {
-    key: 'musicBoxTine', name: 'Music Box', blurb: 'A wind-up music box: steel tines plucked by pins, a tiny wooden box. Lullabies, dreams, toy shops', color: '#fbcfe8', category: 'Mallets & Bells', kind: 'synth', range: [53, 96], gain: 2.4,
+    key: 'musicBoxTine', name: 'Wind-up Music Box', blurb: 'Steel tines plucked by pins, in a tiny wooden box. Lullabies, dreams, toy shops', color: '#fbcfe8', category: 'Mallets & Bells', kind: 'synth', range: [53, 96], gain: 2.4,
   },
   realRecorder: {
     key: 'realRecorder', name: 'Recorder (Real)', blurb: 'Recorded wooden recorders (tenor, alto and soprano) played straight: pure, medieval, folk', color: '#d9f99d', category: 'Orchestra', kind: 'sampled', range: [60, 96],
