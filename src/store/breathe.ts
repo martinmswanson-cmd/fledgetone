@@ -19,6 +19,8 @@ import type { NoteEvent } from './timelineTypes';
  * Called with only the four original options it writes exactly what it always did. With any of
  * the others, the points it writes are marked `source: 'breathe'`: breathing again with `replace`
  * takes those out first, and a phrase end with the person's own tempo change in the way is left alone.
+ * The downbeat on `from` (and a V's glide back up just after it) belongs to the phrase ending
+ * there, so the breathing before the stretch stays whole.
  */
 
 export interface BreatheOptions {
@@ -61,7 +63,24 @@ const MIN_PHRASE_MEASURES = 2;
 const isBreath = (p: TempoPoint) => p.source === 'breathe';
 
 /** True when breathing written before is in the stretch from `from` to `to`. */
-export const breathesAlready = (points: readonly TempoPoint[], from: number, to: number): boolean => points.some((p) => isBreath(p) && p.bar > from - EPS && p.bar < to + EPS);
+export const breathesAlready = (points: readonly TempoPoint[], from: number, to: number): boolean => breathingIn(points, from, to).size > 0;
+
+/**
+ * The points marked as breathing after a breathe() call: the fresh ones, but not one that took
+ * the place of the person's own point on the same bar (that one stays theirs).
+ */
+export function markBreathing(points: readonly TempoPoint[], before: readonly TempoPoint[], fresh: ReadonlySet<string>): TempoPoint[] {
+  const own = before.filter((p) => !isBreath(p)).map((p) => p.bar);
+  return points.map((p) => (fresh.has(p.id) && !p.source && !own.some((b) => Math.abs(b - p.bar) < EPS) ? { ...p, source: 'breathe' as const } : p));
+}
+
+/** A tempo point after the person edits it by hand: when it changed, breathing becomes their own. */
+export function editedByHand(was: TempoPoint, now: TempoPoint): TempoPoint {
+  if (!now.source || (now.bar === was.bar && now.bpm === was.bpm && now.ramp === was.ramp)) return now;
+  const out = { ...now };
+  delete out.source;
+  return out;
+}
 
 /** The tempo points with breathing written in, or why it can't: a glide already in the range. */
 export function breathe(points: readonly TempoPoint[], tempo: Tempo, meter: MeterMap, opts: BreatheOptions, newId: () => string): TempoPoint[] | string {
@@ -81,9 +100,17 @@ export function breatheDetail(points: readonly TempoPoint[], tempo: Tempo, meter
   if (!legacy && !opts.replace && breathesAlready(points, from, to)) return 'This stretch breathes already: tick Redo breathing to write it again.';
 
   // The points that stay: all of them, or, redoing, all but the breathing written before
-  const kept = legacy ? [...points] : opts.replace ? withoutBreathing(points, from, to) : [...points];
-  const base: Tempo = legacy ? tempo : { bpm: baseBpm(tempo), points: kept };
+  const gone = legacy || !opts.replace ? new Set<TempoPoint>() : breathingIn(points, from, to);
+  const kept = points.filter((p) => !gone.has(p));
+  // A glide after the stretch that started on breathing taken out starts on `to` instead, where
+  // the new breathing ends: from the tempo it started from before
+  const sorted = sortedPoints(points);
+  const next = sorted.findIndex((p) => p.bar > to + EPS && !gone.has(p));
+  const anchor = next > 0 && sorted[next].ramp && gone.has(sorted[next - 1]) ? { bar: to, bpm: sorted[next - 1].bpm, ramp: false } : null;
+  const anchored: TempoPoint[] = anchor ? [...kept, { id: '', ...anchor }] : kept;
+  const base: Tempo = legacy ? tempo : { bpm: baseBpm(tempo), points: anchored };
   const mine = legacy ? [] : sortedPoints(kept);
+  const glides: TempoPoint[] = legacy ? [] : sortedPoints(anchored);
 
   const ends: number[] = [];
   if (opts.ends) {
@@ -104,25 +131,27 @@ export function breatheDetail(points: readonly TempoPoint[], tempo: Tempo, meter
   const done: number[] = [];
   const skipped: number[] = [];
   // Where the last phrase's breathing ended: the next one's ease starts no earlier
-  let after = from;
+  // (the first's starts after the glide back up from a V on `from`, breathing before the stretch)
+  const lead = legacy ? -1 : sorted.findIndex((p, i) => p.bar > from + EPS && !gone.has(p) && upFrom(p, sorted[i - 1], from));
+  let after = lead > 0 ? sorted[lead].bar : from;
   ends.forEach((end, i) => {
     const last = i === ends.length - 1 && ends.length > 1 && opts.ritardando !== false;
     // Where the ease starts: the last measure of the phrase (the last two for the final one)
     const back = easeStart(end, last ? ease * 2 : ease, meter);
     // (Never back past the phrase before: a short last phrase would tangle with its ease)
-    const start = Math.max(from, i > 0 ? after : from, back);
+    const start = Math.max(from, after, back);
     after = end;
     if (end - 1 / 16 - start < EPS) return;
     // The person's own tempo changes: a phrase with one inside, or under a glide, is left alone;
     // one on the downbeat or just after it plays as they wrote it, so the tempo jumps back there
-    if (mine.some((p) => p.bar > start + EPS && p.bar < end - EPS) || underGlide(mine, start, end)) {
+    if (mine.some((p) => p.bar > start + EPS && p.bar < end - EPS) || underGlide(glides, start, end)) {
       skipped.push(end);
       return;
     }
     const onEnd = mine.some((p) => Math.abs(p.bar - end) < EPS);
     const beat = 1 / measureAt(end + EPS, meter).meter.den;
     const wanted = legacy ? 0 : Math.max(0, opts.recover ?? 0) * beat;
-    const recover = wanted > EPS && !onEnd && !mine.some((p) => p.bar > end - EPS && p.bar < end + wanted + EPS) && !underGlide(mine, end, end + wanted) ? wanted : 0;
+    const recover = wanted > EPS && !onEnd && !mine.some((p) => p.bar > end - EPS && p.bar < end + wanted + EPS) && !underGlide(glides, end, end + wanted) ? wanted : 0;
     const held = tempoAt(start, base);
     const slow = held * (1 - (last ? Math.min(0.4, amount * 2) : amount));
     const back2 = tempoAt(end + EPS, base);
@@ -140,6 +169,8 @@ export function breatheDetail(points: readonly TempoPoint[], tempo: Tempo, meter
     done.push(end);
   });
   if (!legacy && !added.length) return skipped.length ? 'Your own tempo changes are at every phrase end there: it left them alone.' : 'The phrases there are too short to breathe in.';
+  // (The last phrase left alone: the glide after the stretch still starts on `to`)
+  if (anchor && !added.some((p) => Math.abs(p.bar - to) < EPS)) added.push({ id: newId(), ...anchor, source: 'breathe' });
   // The new points win where they land on an old one
   const left = kept.filter((p) => !added.some((a) => Math.abs(a.bar - p.bar) < EPS));
   const round = legacy ? (bpm: number) => Math.round(bpm * 100) / 100 : clampBpm;
@@ -159,25 +190,47 @@ function easeStart(end: number, measures: number, meter: MeterMap): number {
   return at;
 }
 
-/** True when one of `points`' glides passes over some of `from` to `to` (a glide runs from the point before it). */
+/**
+ * True when one of the person's own glides in `points` passes over some of `from` to `to` (a glide
+ * runs from the point before it). Breathing's glides aren't in the way: breathing can follow on.
+ */
 function underGlide(points: readonly TempoPoint[], from: number, to: number): boolean {
-  return points.some((p, i) => p.ramp && (i > 0 ? points[i - 1].bar : 1) < to - EPS && p.bar > from + EPS);
+  return points.some((p, i) => p.ramp && !isBreath(p) && (i > 0 ? points[i - 1].bar : 1) < to - EPS && p.bar > from + EPS);
+}
+
+/** True when `p` glides up from the bottom of a V on `at` (`prev`, the point before it): the way back up. */
+function upFrom(p: TempoPoint, prev: TempoPoint | undefined, at: number): boolean {
+  return !!prev && isBreath(prev) && isBreath(p) && prev.ramp && Math.abs(prev.bar - at) < EPS && p.ramp && p.bpm > prev.bpm;
 }
 
 /**
- * The tempo points without the breathing written before over `from` to `to`: its points in the
- * stretch, and the glide back up just after its last downbeat.
+ * The breathing written before that belongs to the stretch from `from` to `to`: its points from
+ * `from` to `to`, and the glide back up just after a V on `to`. A phrase's downbeat (the jump back
+ * after its glide down, or the bottom of its V and the glide back up after it) belongs to the
+ * phrase ending there: on `from` it stays, being the breathing before the stretch. A held point
+ * on `to`, where a later phrase starts to ease in, stays too.
  */
-function withoutBreathing(points: readonly TempoPoint[], from: number, to: number): TempoPoint[] {
+function breathingIn(points: readonly TempoPoint[], from: number, to: number): Set<TempoPoint> {
   const sorted = sortedPoints(points);
   const gone = new Set<TempoPoint>();
+  // A phrase's downbeat: the bottom of a V, or the jump back just after a glide down
+  const downbeat = (p: TempoPoint, prev: TempoPoint | undefined) => p.ramp || (!!prev && isBreath(prev) && prev.ramp);
   sorted.forEach((p, i) => {
     const prev = sorted[i - 1];
     if (!isBreath(p)) return;
-    if (p.bar > from - EPS && p.bar < to + EPS) gone.add(p);
-    else if (p.ramp && prev && gone.has(prev) && prev.bar > to - EPS) gone.add(p);
+    if (Math.abs(p.bar - from) < EPS) {
+      if (!downbeat(p, prev)) gone.add(p);
+    } else if (Math.abs(p.bar - to) < EPS) {
+      if (downbeat(p, prev)) gone.add(p);
+    } else if (p.bar > from && p.bar < to) {
+      if (!upFrom(p, prev, from)) gone.add(p);
+    } else if (p.bar > to && prev && gone.has(prev) && upFrom(p, prev, to)) gone.add(p);
   });
-  return points.filter((p) => !gone.has(p));
+  // (Where one of the person's own glides starts on breathing, that point stays: their glide plays as they heard it)
+  sorted.forEach((p, i) => {
+    if (i > 0 && p.ramp && !isBreath(p)) gone.delete(sorted[i - 1]);
+  });
+  return gone;
 }
 
 /**

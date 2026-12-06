@@ -15,7 +15,7 @@ register(
   }
 }`)
 );
-const { breathe, breatheDetail, breathesAlready, phraseEndsAt, phraseEndsFromNotes } = await import('../src/store/breathe.ts');
+const { breathe, breatheDetail, breathesAlready, editedByHand, markBreathing, phraseEndsAt, phraseEndsFromNotes } = await import('../src/store/breathe.ts');
 const { breatheOptions, breatheStretch, restTrack } = await import('../src/store/breatheSong.ts');
 const { barToSeconds, tempoAt } = await import('../src/audio/tempoMap.ts');
 const { parseProject, serializeProject } = await import('../src/store/project.ts');
@@ -183,6 +183,58 @@ test("redoing takes out only the breathing written before, and the person's own 
   // The same as breathing the person's own points afresh
   const fresh = breathe(own, { bpm: 100, points: own }, FOUR, { ...V, to: 13, amount: 0.15 }, id);
   assert.deepEqual(again.map((p) => [p.bar, p.bpm, p.ramp]), fresh.map((p) => [p.bar, p.bpm, p.ramp]));
+});
+
+test('redoing a stretch leaves the breathing before and after it whole', () => {
+  // The quick item over bars 1-17 (the store marks it), then Breathe… over 5-13 with Redo
+  const quick = breathe([], 100, FOUR, { from: 1, to: 17, phrase: 4, amount: 0.08 }, id).map((p) => ({ ...p, source: 'breathe' }));
+  assert.ok(breathesAlready(quick, 5, 13));
+  assert.ok(!breathesAlready(quick, 17, 25), 'the jump back on bar 17 belongs to the phrase ending there');
+  const redo = breathe(quick, { bpm: 100, points: quick }, FOUR, { from: 5, to: 13, phrase: 4, amount: 0.08, recover: 0, replace: true }, id);
+  const map = { bpm: 100, points: redo };
+  for (const bar of [6, 10, 14]) assert.equal(tempoAt(bar, map), 100, `back to tempo at bar ${bar}`);
+  assert.ok(tempoAt(4.9, map) < 100 && tempoAt(16.9, map) < 100, 'the phrase ends before and after the stretch still breathe');
+  // A V over 1-9, then 9-17: the V on bar 9 is the first stretch's, and stays
+  const v = breathe([], 100, FOUR, { ...V }, id);
+  assert.ok(!breathesAlready(v, 9, 17));
+  const next = breathe(v, { bpm: 100, points: v }, FOUR, { ...V, from: 9, to: 17, replace: true }, id);
+  const vmap = { bpm: 100, points: next };
+  assert.equal(tempoAt(9, vmap), 80, 'the ritardando into bar 9');
+  assert.equal(tempoAt(9.25, vmap), 100);
+  assert.equal(tempoAt(13, vmap), 90, 'and the new stretch breathes too');
+  // A later phrase easing in from the downbeat on `to`: its ease stays when the stretch before is redone
+  const long = breathe([], 100, FOUR, { from: 1, to: 17, phrase: 4, amount: 0.1, recover: 0, easeBars: 2 }, id);
+  const short = breathe(long, { bpm: 100, points: long }, FOUR, { from: 1, to: 13, phrase: 4, amount: 0.1, recover: 0, easeBars: 2, replace: true }, id);
+  const smap = { bpm: 100, points: short };
+  assert.equal(tempoAt(13, smap), 100);
+  assert.ok(tempoAt(15, smap) < 100 && tempoAt(15, smap) > 80, 'still easing into bar 17');
+  assert.equal(tempoAt(16.9375, smap), 80);
+});
+
+test("the quick items' breathing that took the place of the person's own tempo change stays theirs", () => {
+  const own = [{ id: 'j', bar: 5, bpm: 120, ramp: false }];
+  const fresh = new Set();
+  const quick = breathe(own, { bpm: 100, points: own }, FOUR, { from: 1, to: 9, phrase: 4, amount: 0.08 }, () => {
+    const k = id();
+    fresh.add(k);
+    return k;
+  });
+  const marked = markBreathing(quick, own, fresh);
+  const on5 = marked.find((p) => p.bar === 5);
+  assert.deepEqual([on5.bpm, on5.source], [120, undefined], 'their jump to 120, unmarked');
+  assert.ok(marked.filter((p) => p.bar !== 5).every((p) => p.source === 'breathe'));
+  const redo = breathe(marked, { bpm: 100, points: marked }, FOUR, { from: 1, to: 9, phrase: 4, amount: 0.08, recover: 0, replace: true }, id);
+  assert.equal(tempoAt(6, { bpm: 100, points: redo }), 120, 'Redo breathing keeps their tempo');
+});
+
+test("breathing changed by hand becomes the person's own", () => {
+  const p = { id: 'b', bar: 9, bpm: 84, ramp: true, source: 'breathe' };
+  assert.equal(editedByHand(p, { ...p }).source, 'breathe', 'nothing changed: still breathing');
+  for (const edit of [{ bpm: 70 }, { bar: 9.5 }, { ramp: false }]) assert.ok(!('source' in editedByHand(p, { ...p, ...edit })), JSON.stringify(edit));
+  // Redo breathing then leaves the edited point as it is
+  const pts = breathe([], 100, FOUR, V, id).map((x) => (x.bar === 9 ? editedByHand(x, { ...x, bpm: 70 }) : x));
+  const redo = breathe(pts, { bpm: 100, points: pts }, FOUR, { ...V, replace: true }, id);
+  assert.ok(redo.some((x) => x.bar === 9 && x.bpm === 70 && !x.source), 'the hand edit stays');
 });
 
 test("a phrase with the person's own tempo change in it is left alone; the rest still breathe", () => {

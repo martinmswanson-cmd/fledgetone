@@ -209,7 +209,7 @@ The thin top row of the ruler holds the song's tempo and time signature, and eve
   - **Back to tempo**: **Snap back on the downbeat**, or **Glide back over the first beat**: slowest on the downbeat, then back up, a V-shaped dip that breathes rather than jumps.
   - **Slow down more into the last phrase** (a ritardando): on or off.
   - It shows how many phrase ends it eases into and how much longer the stretch lasts before you press **Breathe**. One Undo step takes it out.
-  - Breathing it writes is remembered as breathing (in the project file too). Over a stretch that breathes already, tick **Redo breathing** to replace it: your own tempo changes stay. A phrase end with a tempo change of your own in the way is left alone, and the dialog says so.
+  - Breathing it writes is remembered as breathing (in the project file too). Over a stretch that breathes already, tick **Redo breathing** to replace it: your own tempo changes stay, and so does breathing you've changed by hand (it's yours from then on), and the breathing just before and after the stretch. A phrase end with a tempo change of your own in the way is left alone, and the dialog says so.
 - **Speed up into the drop** (right-click a clip: **Speed up the end**; or Arrange a beat; or right-click the ruler on the loop: **Speed up into here…**): the tempo rises over the last part of a block and snaps back on the drop. See Arranging a beat.
 - **Edit one**: click its flag. Type the **BPM** (40 to 240, to 0.01), tick **Glide from the tempo before** to make it a glide, or **Remove** it. Click the first flag to change the song's starting tempo (the same as TEMPO in the header).
 - **Move one**: drag its flag along the row. It snaps to the grid (Shift for none).

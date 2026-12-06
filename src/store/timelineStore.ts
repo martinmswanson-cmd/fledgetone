@@ -92,7 +92,7 @@ import { folderName, foldersOf, groupTracks, isTrackColor, moveToFolder, moveTra
 import { ANY_STATE, sameRule, transitionKey } from './transitions';
 import { defaultCurve, groupsInUse, type IntensityCurve } from './intensity';
 import { detectKey, keyOf } from './songKey';
-import { breathe } from './breathe';
+import { breathe, editedByHand, markBreathing } from './breathe';
 import { breatheOptions, type BreatheChoice } from './breatheSong';
 import { BUILD_BARS, buildUpSteps, dropHitSteps, HIT_BARS, partClip, snareRollSteps } from './buildDrop';
 import { keepVersion, keepVersionWhileEditing } from './versions';
@@ -1962,7 +1962,8 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       const meter = songMeterOf(s);
       const opts = breatheOptions(s, meter, choice);
       if (typeof opts === 'string') return opts;
-      // (The quick menu items' points are marked too, so Breathe… can redo them)
+      // (The quick menu items' points are marked too, so Breathe… can redo them; not one that took
+      // the place of the person's own tempo change, which stays theirs)
       const fresh = new Set<string>();
       const newId = () => {
         const id = uid('tempo');
@@ -1971,7 +1972,7 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       };
       const out = breathe(s.tempoPoints, songTempo(s), meter, opts, newId);
       if (typeof out === 'string') return out;
-      retempo(() => out.map((p) => (fresh.has(p.id) && !p.source ? { ...p, source: 'breathe' as const } : p)));
+      retempo(() => markBreathing(out, s.tempoPoints, fresh));
       return null;
     },
     scaleTempo: (factor) => {
@@ -1996,12 +1997,13 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       retempo((pts) =>
         pts.map((p) => {
           if (p.id !== id) return p;
-          return {
+          // (Breathing changed by hand is the person's own from then on: Redo breathing leaves it)
+          return editedByHand(p, {
                 ...p,
                 ...(patch.bar !== undefined ? { bar: tempoChangeMoveTo(pts, id, patch.bar) } : {}),
                 ...(patch.bpm !== undefined ? { bpm: clampBpm(patch.bpm) } : {}),
                 ...(patch.ramp !== undefined ? { ramp: patch.ramp } : {}),
-              };
+              });
         }),
         record
       ),
