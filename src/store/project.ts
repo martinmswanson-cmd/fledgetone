@@ -255,7 +255,7 @@ function parseTempoPoints(raw: unknown): TempoPoint[] {
   if (!Array.isArray(raw)) return [];
   const points = raw
     .filter((v): v is Record<string, unknown> => isObj(v) && isNum(v.bar) && isNum(v.bpm))
-    .map((v, i) => ({ id: isStr(v.id) && v.id ? v.id : `tempo-${i}`, bar: Math.min(TOTAL_BARS, v.bar as number), bpm: clampBpm(v.bpm as number), ramp: v.ramp === true }))
+    .map((v, i): TempoPoint => ({ id: isStr(v.id) && v.id ? v.id : `tempo-${i}`, bar: Math.min(TOTAL_BARS, v.bar as number), bpm: clampBpm(v.bpm as number), ramp: v.ramp === true, ...(v.source === 'breathe' ? { source: 'breathe' as const } : {}) }))
     // (bar 1's tempo is the song's own; two changes on one bar: the later one in the file)
     .filter((p) => p.bar > 1 + 1e-9);
   const byBar = new Map<number, TempoPoint>();

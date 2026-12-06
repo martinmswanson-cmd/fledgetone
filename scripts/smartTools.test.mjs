@@ -166,6 +166,89 @@ test('brushes: soft snare 8ths leaning on two and four, quiet throughout', () =>
   assert.ok(avg(snares.filter(onTwoFour)) > avg(snares.filter((n) => !onTwoFour(n))) + 0.05, 'two and four lean');
 });
 
+test('breakbeat: the snare on two and four every bar, soft ghosts, the same seed the same part, more chops with more energy', () => {
+  const inBar = (part, b) => part.filter((x) => x.startOffset >= b - 1e-9 && x.startOffset < b + 1 - 1e-9);
+  const step = (x, b) => Math.round((x.startOffset - b) * 32) / 2;
+  for (const energy of [0.1, 0.5, 0.8, 1]) {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const part = S.drummer('break', 16, energy, 0, seed, newId);
+      for (let b = 0; b < 16; b++) {
+        const bar = inBar(part, b);
+        const loud = bar.filter((x) => x.note === 'D1' && x.velocity > 0.8).map((x) => step(x, b));
+        for (const s of [4, 12]) assert.ok(loud.includes(s), `energy ${energy} seed ${seed} bar ${b}: a snare on step ${s} (${loud})`);
+        // Ghost snares (every snare off the backbeat, but the rush into the next bar) stay soft
+        for (const x of bar.filter((n) => n.note === 'D1' && ![4, 12].includes(step(n, b)) && step(n, b) < 14)) assert.ok(x.velocity < 0.4, `energy ${energy} bar ${b}: a ghost at ${step(x, b)} at ${x.velocity}`);
+        // Every bar keeps a full kick
+        assert.ok(bar.some((x) => x.note === 'C1' && x.velocity > 0.5), `energy ${energy} bar ${b}: a kick`);
+      }
+      // Every hit inside the part, on a 32nd, at a velocity the drummer allows
+      for (const x of part) {
+        assert.ok(x.startOffset >= 0 && x.startOffset < 16 - 1e-9, `${x.note} at ${x.startOffset}`);
+        assert.ok(Math.abs(x.startOffset * 32 - Math.round(x.startOffset * 32)) < 1e-9, `${x.note} at ${x.startOffset}`);
+        assert.ok(x.velocity >= 0.15 && x.velocity <= 1, `${x.velocity}`);
+      }
+    }
+  }
+  // Ghost snares between the backbeats in the plain break
+  const plain = S.drummer('break', 1, 0.2, 0, 1, newId);
+  assert.deepEqual(plain.filter((x) => x.note === 'D1').map((x) => step(x, 0)), [4, 7, 9, 12]);
+  assert.deepEqual(plain.filter((x) => x.note === 'C1').map((x) => step(x, 0)), [0, 10]);
+  // The same seed, the same part
+  const a = S.drummer('break', 16, 0.9, 4, 11, newId);
+  const b = S.drummer('break', 16, 0.9, 4, 11, newId);
+  assert.deepEqual(a.map((x) => [x.note, x.startOffset, x.velocity]), b.map((x) => [x.note, x.startOffset, x.velocity]));
+  // Bars changed from the plain break (kick and snare), over many takes: none when sparse, more when busy
+  const chopped = (energy) => {
+    let count = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const part = S.drummer('break', 16, energy, 0, seed, newId);
+      const shape = (bb) => inBar(part, bb).filter((x) => x.note === 'C1' || x.note === 'D1').map((x) => `${x.note}@${step(x, bb)}`).sort().join(' ');
+      // (bars 0 and 1 are the plain pair: each later bar against the one of its pair)
+      for (let bb = 2; bb < 16; bb++) if (shape(bb) !== shape(bb % 2)) count++;
+    }
+    return count;
+  };
+  const [sparse, steady, busy] = [chopped(0.2), chopped(0.55), chopped(0.95)];
+  assert.equal(sparse, 0);
+  assert.ok(steady > 0 && busy > steady * 2, `chopped bars: sparse ${sparse}, steady ${steady}, busy ${busy}`);
+  // Each kind of chop turns up: a half-bar swap (the kick on three, not one), a rush, a flam
+  const many = Array.from({ length: 20 }, (_, i) => S.drummer('break', 16, 1, 0, i + 1, newId)).flat();
+  const at = (x) => Math.round((x.startOffset % 1) * 32) / 2;
+  assert.ok(many.some((x) => x.note === 'C1' && at(x) === 8 && x.velocity > 0.8), 'a half-bar swap');
+  assert.ok(many.some((x) => x.note === 'D1' && at(x) === 15.5), 'a snare rush');
+  assert.ok(many.some((x) => x.note === 'D1' && (at(x) === 11.5 || at(x) === 3.5)), 'a flam');
+  // In 3/4 two snares a measure, nothing past it
+  const three = S.drummer('break', 4, 0.9, 0, 2, newId, { num: 3, den: 4 });
+  for (let m = 0; m < 4; m++) {
+    const bar = three.filter((x) => x.startOffset >= m * 0.75 - 1e-9 && x.startOffset < (m + 1) * 0.75 - 1e-9);
+    assert.ok(bar.filter((x) => x.note === 'D1' && x.velocity > 0.8).length >= 2, `3/4 measure ${m}`);
+  }
+  assert.ok(three.every((x) => x.startOffset < 3 - 1e-9));
+  // A flam's grace note is always a 32nd before a backbeat, in 3/4, 6/8 and 5/4 too
+  for (const meter of [{ num: 3, den: 4 }, { num: 6, den: 8 }, { num: 5, den: 4 }, undefined]) {
+    let graces = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const snares = S.drummer('break', 8, 1, 0, seed, newId, meter).filter((x) => x.note === 'D1');
+      for (const x of snares.filter((y) => y.velocity < 0.4 && Math.abs(y.startOffset * 16 - Math.round(y.startOffset * 16)) > 1e-9)) {
+        graces++;
+        assert.ok(snares.some((y) => Math.abs(y.startOffset - x.startOffset - 1 / 32) < 1e-9 && y.velocity > 0.8), `${JSON.stringify(meter)} seed ${seed}: a grace note at ${x.startOffset} with no backbeat after it`);
+      }
+    }
+    assert.ok(graces > 0, `${JSON.stringify(meter)}: some flams`);
+  }
+});
+
+test('a Drummer style can bring its own measured feel: the breakbeat plays the artcore breathe unless another is picked', async () => {
+  const { grooveFeelById } = await import('../src/store/grooveFeels.ts');
+  assert.equal(S.drummerFeel('break'), 'artcoreBreathe');
+  assert.equal(S.drummerFeel('break', ''), 'artcoreBreathe');
+  assert.ok(grooveFeelById(S.drummerFeel('break')), 'a feel that exists');
+  assert.equal(S.drummerFeel('break', 'artcoreBounce'), 'artcoreBounce');
+  assert.equal(S.drummerFeel('rock'), '');
+  assert.equal(S.drummerFeel('dnb', 'artcoreBounce'), 'artcoreBounce');
+  for (const s of S.DRUM_STYLES) if (s.feel) assert.ok(grooveFeelById(s.feel), s.id);
+});
+
 // ---------- Bars as the song counts them (3/4, 7/8), 4/4 as before ----------
 
 const TM = await import('../src/audio/tempoMap.ts');

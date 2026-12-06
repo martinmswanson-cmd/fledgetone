@@ -18,7 +18,7 @@ import { alwaysStereo, keepActive, nativeContextOf, nativeInputOf } from '../nat
 import { foldToMono, isDualMono, keptLength, lengthenSustain, levelOutline, OUTLINE_STEP, planRingOn, planSustain, removeDc, RING_MOST, ringOn } from './recordingMaths';
 import { chooseNoteToSteal, noteLevelNow } from './noteStealing';
 import { blendFor, correlationOf, layerBlend } from './layerBlend';
-import { expressiveCutoff, OPEN_CUTOFF } from './velocityTone';
+import { expressiveCutoff, noteAttack, OPEN_CUTOFF, QUICK_ATTACK } from './velocityTone';
 import { decodedBytes, decodedOf, setDecodedBytes } from './setSizes';
 import { BLEND_ZONE, chooseExportDecodes, COPY_SEMITONES, decodeRateOf, OVERSAMPLE, indexRecordings, layerOf, layersInReach, lowMemoryDevice, neededPitches, neededSamples, quickLayer, quickSamples, songNotesByInstrument, SPARSE_QUICK, STRETCH_SEMITONES } from './songSamples';
 import type { RecordingIndex, SongNotes, TrackPlan } from './songSamples';
@@ -1099,6 +1099,10 @@ const AMPS: Record<AmpModel, AmpSettings> = {
  *   rumble out below 90 Hz, a broad 9 dB dip centred at 2.4 kHz (the bow's bite and the bridge
  *   hill, which a close microphone hears in full and a hall softens), 2 dB at 4.3 kHz,
  *   and the top above 7 kHz rolled off by 3 dB.
+ * - felt: a piano with felt on its hammers (a practice rail's, or a softly voiced one). Felt keeps
+ *   the hammer from exciting the strings' upper partials, so the top is rolled off well below a
+ *   bare hammer's: a gentle low-pass from 4.5 kHz and a 5 dB shelf down from 2.5 kHz, and 2 dB
+ *   more body at 250 Hz, where the woolly thud is. Rumble below 40 Hz is cut.
  */
 function shapingChain(shape: Shaping | undefined, output: Tone.InputNode): ShapingChain {
   const raw = Tone.getContext().rawContext as unknown as BaseAudioContext;
@@ -1235,6 +1239,15 @@ function shapingChain(shape: Shaping | undefined, output: Tone.InputNode): Shapi
     const edge = biquad('peaking', 4300, 1.2, -2);
     const air = biquad('highshelf', 7000, 0.7, -3);
     return chain([rumble, bite, edge, air]);
+  }
+  if (shape === 'felt') {
+    // (a low-pass or high-pass biquad's Q is its peak in dB: -6 is a gentle slope with no peak,
+    // a textbook Q of 0.5; -3 is the plain Butterworth)
+    const rumble = biquad('highpass', 40, -3);
+    const body = biquad('peaking', 250, 0.8, 2);
+    const top = biquad('lowpass', 4500, -6);
+    const shade = biquad('highshelf', 2500, 0.7, -5);
+    return chain([rumble, body, top, shade]);
   }
   if (shape === 'mandolin') {
     const courses = createLightChorus({ rate: 5, delayMs: 1.8, depth: 0.35, spread: 160, wet: 0.55 });
@@ -1397,6 +1410,8 @@ export function taperGain(taper: InstrumentDef['taper'], note: string): number {
 export interface Expressive {
   depth: number;
   rangeDb: number;
+  /** The lowest cutoff, Hz (velocityTone.ts FLOOR unless the instrument asks for another) */
+  floor?: number;
 }
 
 const EXPRESSIVE_BY_CATEGORY: Partial<Record<InstrumentDef['category'], Expressive>> = {
@@ -1415,13 +1430,15 @@ const EXPRESSIVE_BY_CATEGORY: Partial<Record<InstrumentDef['category'], Expressi
 /**
  * How an instrument plays expressively (null: as recorded, e.g. drum kits and sound effects). The
  * guitars in the older General MIDI group play as the other guitars do: before, a soft note there
- * was only quieter, never darker.
+ * was only quieter, never darker. An instrument's own InstrumentDef.expressive has the last word
+ * (the felt pianos darken much further than the other pianos).
  */
 export function expressiveFor(def: InstrumentDef): Expressive | null {
   const base = EXPRESSIVE_BY_CATEGORY[STRUMMED.has(def.key) ? 'Guitars & Strings' : def.category] ?? null;
   // Recorded at several loudnesses: a soft recording is already darker, so less filtering on top
   // (their levels are matched when converted, so velocity still sets the loudness)
-  return base && (def.samples?.layers?.length ?? 0) > 1 ? { ...base, depth: base.depth * 0.4 } : base;
+  const way = base && (def.samples?.layers?.length ?? 0) > 1 ? { ...base, depth: base.depth * 0.4 } : base;
+  return way && def.expressive ? { ...way, ...def.expressive } : way;
 }
 
 /** A note's level for `velocity` (0..1) on a dB curve `rangeDb` deep. */
@@ -1929,7 +1946,7 @@ function samplerVoice(
     const loudness = low >= 0 ? dyn! : velocity;
     // A held bowed note swells in (not a legato change or a short stroke, nor a note too short for it)
     const swell = bowed?.attack && !mode && hold - when >= 0.25 ? Math.min(bowAttack(bowed.attack, loudness), 0.35 * (hold - when)) : 0;
-    const rise = Math.max(options.attack, fade, swell);
+    const rise = Math.max(noteAttack(options.attack, loudness), fade, swell);
     if (rise > 0) {
       gain.gain.setValueAtTime(0, when);
       gain.gain.linearRampToValueAtTime(v, when + rise);
@@ -1941,7 +1958,7 @@ function samplerVoice(
       gain.gain.setTargetAtTime(v * BREATH_FLOOR, when + breath, BREATH_TC);
     }
     // (played hard enough, or not expressively: as recorded, no filter)
-    const cutoff = expressive ? expressiveCutoff(velocity, expressive.depth, Tone.Frequency(note).toFrequency()) : OPEN_CUTOFF;
+    const cutoff = expressive ? expressiveCutoff(velocity, expressive.depth, Tone.Frequency(note).toFrequency(), expressive.floor) : OPEN_CUTOFF;
     gain.connect(cutoff < OPEN_CUTOFF ? filterFor(cutoff) : into);
     /**
      * A source of `buffer` (a recording, or its copy `k` times as fast) at `rate` into `to`,
@@ -2395,8 +2412,9 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
   const out = new Tone.Gain(1).connect(chain.input);
   // Two channels from here on, whether a note's recording has one or two (see alwaysStereo)
   alwaysStereo(out);
-  // A few ms of attack: a recording stretched to another pitch doesn't always start at zero
-  const options = { attack: 0.004, release: def.samples?.release ?? 1 };
+  // A few ms of attack: a recording stretched to another pitch doesn't always start at zero (the
+  // felt pianos' soft notes take longer: InstrumentDef.attack, see noteAttack)
+  const options = { attack: def.attack ?? QUICK_ATTACK, release: def.samples?.release ?? 1 };
   const layers = def.samples?.layers ?? [1];
   // One slot per loudness and take (layered names are note|layer|take): a note plays the slot for
   // its velocity, its takes in turn (a song's note by its turn, see takeTurns.ts)

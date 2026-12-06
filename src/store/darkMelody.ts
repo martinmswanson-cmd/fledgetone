@@ -36,7 +36,7 @@ export const DARK_SCALES: ReadonlyArray<{ id: DarkScale; name: string }> = [
 
 /** The sounds a new track can have, and the instrument each one is. */
 export const DARK_SOUNDS: ReadonlyArray<{ id: DarkSound; name: string; instrument: InstrumentKey }> = [
-  { id: 'bell', name: 'Bell', instrument: 'musicBox' },
+  { id: 'bell', name: 'Bell', instrument: 'musicBoxTine' },
   { id: 'pluck', name: 'Pluck', instrument: 'pluck' },
   { id: 'piano', name: 'Piano', instrument: 'piano' },
 ];

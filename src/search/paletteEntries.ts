@@ -1,5 +1,8 @@
 import guideMarkdown from '../../GUIDE.md?raw';
 import { openArrange } from '../components/timeline/arrangeDialogStore';
+import { openSplitHands } from '../components/timeline/splitHandsDialogStore';
+import { splitHandsBlocked } from '../store/splitHandsActions';
+import { openBreathe } from '../components/timeline/breatheDialogStore';
 import { suggestBlock } from '../store/speedUpActions';
 import { INSTRUMENTS, INSTRUMENT_KEYS, isAudioKind, isDropKind, isMixKind } from '../audio/instrumentCatalog';
 import type { InstrumentKey } from '../audio/instrumentCatalog';
@@ -118,6 +121,14 @@ const TOOLS: Item[] = [
     if (!clip) return 'Record or drop a vocal onto the timeline first: then right-click it, Tune vocal…';
     ui().setTuneClip(clip.id);
   } },
+  { title: 'Split hands', keywords: 'split hands left hand right hand lh rh piano keys two tracks separate bass treble', detail: "A piano part's left hand onto its own track, with the same sound (right-click a clip: Split hands…).", run: () => {
+    const selected = timeline().clips.filter((c) => c.isSelected && !c.audio);
+    const clip = selected.find((c) => !splitHandsBlocked(c.id)) ?? selected[0];
+    if (!clip) return 'Select a piano or keys clip first (or right-click one and choose Split hands…).';
+    const blocked = splitHandsBlocked(clip.id);
+    if (blocked) return blocked;
+    openSplitHands(clip.id);
+  } },
   { title: 'Versions', keywords: 'versions history go back earlier restore undo lost work recover autosave backup previous ago', detail: 'Go back to how a song was earlier: this browser keeps versions as you work (File › Versions…).', run: () => ui().setDialog('versions') },
   { title: 'FMOD / Wwise package', keywords: 'fmod wwise middleware audio engine export package studio waapi event switch container rtpc unreal', detail: 'The game music laid out for FMOD Studio or Wwise, with scripts that build it there.', run: () => ui().setDialog('engines') },
   { title: 'Transition matrix', keywords: 'transition transitions matrix fill riser impact crossfade stinger bridge state switch from to', detail: 'How each game state hands over to each other one (Game preview).', run: () => ui().setDialog('game') },
@@ -216,6 +227,7 @@ const SETTINGS: Item[] = [
     if (await press('button[title^="Fit to time"]')) await press('[aria-label="What to fit"] button:last-child');
   } },
   { title: 'Fit tempo to a time', keywords: 'fit duration seconds length video tempo', detail: 'Set the tempo so the loop, the song or some bars last a given time.', run: async () => void (await press('button[title^="Fit to time"]')) },
+  { title: 'Breathe', keywords: 'breathe rubato tempo phrase ritardando rit slow down push pull expressive piano cinematic felt v dip ease', detail: 'The tempo eases into each phrase end and picks up after, as a pianist playing rubato does. One undo step.', run: openBreathe },
   { title: 'Swing', keywords: 'swing shuffle groove triplet feel', run: show('[aria-label="Swing"]') },
   { title: 'Listening volume', keywords: 'master volume listening output level loud quiet speakers headphones', detail: 'How loud you hear the song. It never changes an export.', run: show('[aria-label="Listening volume"]') },
   { title: 'Loudness meter', keywords: 'loudness lufs true peak meter level streaming', run: masterPanel('loudness') },

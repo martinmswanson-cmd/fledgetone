@@ -76,7 +76,7 @@ export function costumeFromPreset(preset: CostumePreset, tracks: readonly Track[
     if (preset === 'eightBit') {
       swap = role === 'drums' ? { instrument: 'chipDrums' } : role === 'bass' ? { instrument: 'chipBass' } : role === 'pad' || role === 'fx' ? { mute: true } : { instrument: 'chipLead' };
     } else if (preset === 'musicBox') {
-      swap = role === 'drums' || role === 'fx' || role === 'pad' ? { mute: true } : { instrument: 'musicBox' };
+      swap = role === 'drums' || role === 'fx' || role === 'pad' ? { mute: true } : { instrument: 'musicBoxTine' };
     } else if (preset === 'piano') {
       swap = role === 'drums' || role === 'fx' ? { mute: true } : { instrument: 'realGrandPiano' };
     } else if (preset === 'night') {
