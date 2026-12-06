@@ -31,7 +31,7 @@ const db = (g) => 20 * Math.log10(g);
 
 test('the recorded pianos have it, and nothing else', () => {
   const pianos = INSTRUMENT_KEYS.filter((k) => P.isRecordedPiano(INSTRUMENTS[k]));
-  assert.deepEqual(new Set(pianos), new Set(['piano', 'realGrandPiano', 'realUprightPiano', 'realFeltPiano', 'realSoftGrand', 'realStudioGrand', 'realOldUpright']));
+  assert.deepEqual(new Set(pianos), new Set(['piano', 'realGrandPiano', 'realUprightPiano', 'realFeltPiano', 'realSoftGrand', 'realFeltGrand', 'realStudioGrand', 'realOldUpright']));
   // the harpsichord lets go with its own (jack) sounds, the electric piano with none
   for (const k of ['realHarpsichord', 'realElectricPiano', 'keys', 'realMarimba']) assert.equal(P.isRecordedPiano(INSTRUMENTS[k]), false, k);
 });
