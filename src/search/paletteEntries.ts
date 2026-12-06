@@ -3,6 +3,7 @@ import { openArrange } from '../components/timeline/arrangeDialogStore';
 import { openSplitHands } from '../components/timeline/splitHandsDialogStore';
 import { splitHandsBlocked } from '../store/splitHandsActions';
 import { openBreathe } from '../components/timeline/breatheDialogStore';
+import { openGlissando } from '../components/timeline/glissandoDialogStore';
 import { suggestBlock } from '../store/speedUpActions';
 import { INSTRUMENTS, INSTRUMENT_KEYS, isAudioKind, isDropKind, isMixKind } from '../audio/instrumentCatalog';
 import type { InstrumentKey } from '../audio/instrumentCatalog';
@@ -287,6 +288,12 @@ const SETTINGS: Item[] = [
   { title: 'Step sequencer', keywords: 'steps step sequencer grid drum pattern piano roll', run: pianoRoll('steps') },
   { title: 'Ghost notes', keywords: 'ghost notes other tracks piano roll', run: pianoRoll('ghosts') },
   { title: 'Wobble rate', keywords: 'wobble dubstep lfo rate piano roll', run: pianoRoll('wobble') },
+  { title: 'Glissando (harp, piano, bells)', keywords: 'glissando gliss sweep harp piano bells run scale chord white keys flourish piano roll', detail: 'A quick sweep of notes into a note, in key, landing on the beat. Opens on the clip in the piano roll, or the selected clip.', run: () => {
+    const s = timeline();
+    const clip = s.clips.find((c) => c.id === s.editingClipId) ?? s.clips.find((c) => c.isSelected && !c.audio);
+    if (!clip || clip.audio) return 'Open a clip of notes in the piano roll (or select one) first, then search again.';
+    openGlissando(clip.id);
+  } },
 ];
 
 function instrumentEntry(key: InstrumentKey): PaletteEntry {
