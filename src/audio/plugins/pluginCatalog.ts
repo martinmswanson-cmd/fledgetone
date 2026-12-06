@@ -8,8 +8,8 @@ export const PLUGIN_FAMILIES: PluginFamily[] = [
   "licence": "MIT (Fledgetone's own)",
   "gpl": false,
   "file": "fledge.wasm",
-  "bytes": 273397,
-  "hash": "87b0557c790e",
+  "bytes": 279682,
+  "hash": "9d5606daf790",
   "plugins": [
    {
     "name": "Fledge Synth",
