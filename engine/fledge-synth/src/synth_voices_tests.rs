@@ -1,6 +1,7 @@
 //! Tests for "Polyphony" (8, 12 or 16 notes at once in Poly): a harp's arpeggio or pads played
 //! over each other's tails keep their oldest notes at 16 where 8 cut them, notes only ever start
-//! on the first "Polyphony" voices, a lower setting lets the notes past it finish, and a render
+//! on the first "Polyphony" voices, a lower setting lets the notes past it finish (and a note
+//! struck again there moves to the first ones), 16 notes are about as loud as 8, and a render
 //! repeats exactly. (That a sound saved before the setting plays exactly as it did is
 //! tests/legacy_sound.rs.)
 
@@ -132,11 +133,62 @@ fn sixteen_notes_render_the_same_every_time() {
 }
 
 #[test]
-fn a_crowd_of_sixteen_stays_under_the_ceiling() {
-    // Every ringing preset with 16 notes going: the safety clipper holds it under -1 dB
+fn sixteen_notes_are_hardly_louder_than_eight() {
+    // Every ringing preset's arpeggio at 16 notes against the same at 8: about as loud, and no
+    // more of it pressed into the safety clipper's knee (0.6; it holds every peak under -1 dB
+    // whatever comes in, so a peak says nothing)
+    let total = (2 * (32 * (0.125 * SR) as usize + (0.5 * SR) as usize)) as f32;
     for name in crate::presets::MORE_VOICES {
-        let (l, r, most, _) = arpeggio(preset(name), 2.0, &[HARP, HARP].concat(), 0.5);
-        let peak = l.iter().chain(r.iter()).fold(0.0f32, |m, x| m.max(x.abs()));
-        assert!(peak <= 0.9, "{name}: peak {peak} with {most} notes");
+        let level = |poly: f32| {
+            let (l, r, _, _) = arpeggio(preset(name), poly, &[HARP, HARP].concat(), 0.5);
+            let over = l.iter().chain(r.iter()).filter(|x| x.abs() > 0.6).count() as f32;
+            let rms = (l.iter().chain(r.iter()).map(|x| x * x).sum::<f32>() / total).sqrt();
+            (over, rms)
+        };
+        let (over8, rms8) = level(0.0);
+        let (over16, rms16) = level(2.0);
+        eprintln!("{name}: {over8} samples over the knee at 8, {over16} at 16; rms {rms8:.3}, {rms16:.3}");
+        assert!(rms16 <= rms8 * 1.12, "{name}: {rms16} at 16 against {rms8} at 8 (over 1 dB louder)");
+        assert!(over16 <= over8 * 1.6, "{name}: {over16} samples over the knee at 16 against {over8} at 8");
+        assert!(over16 / total < 0.12, "{name}: {over16} of {total} samples over the knee at 16");
+    }
+}
+
+#[test]
+fn a_note_struck_again_on_a_voice_past_the_setting_moves_to_the_first_ones() {
+    // Twelve notes held by the pedal on Pad/Choir (16), then down to 8, then, five times, the
+    // four on voices 8 to 11 struck again and eight new notes played, as a riff under the pedal
+    // would: the four past 8 let go (a 3 ms fade), and no more than 8 ever sound after that
+    let mut s = Synth::new(SR);
+    s.params = preset("Pad/Choir");
+    s.midi(0xB0, 64, 127);
+    for k in 0..12u8 {
+        s.midi(0x90, 48 + k, 100);
+        s.midi(0x80, 48 + k, 0);
+    }
+    for _ in 0..40 {
+        s.process(BLOCK);
+    }
+    assert_eq!(sounding(&s), (12, Some(11)));
+    let past: Vec<u8> = s.voices[8..12].iter().map(|v| v.note).collect();
+    set(&mut s, "Polyphony", 0.0);
+    for round in 0..5u8 {
+        for &note in &past {
+            s.midi(0x90, note, 100);
+            s.midi(0x80, note, 0);
+        }
+        for k in 0..8u8 {
+            s.midi(0x90, 72 + round * 8 + k, 100);
+            s.midi(0x80, 72 + round * 8 + k, 0);
+        }
+        // (3 ms is 144 samples: two blocks)
+        for _ in 0..2 {
+            s.process(BLOCK);
+        }
+        let (count, top) = sounding(&s);
+        assert!(count <= 8 && top.is_none_or(|t| t < 8), "round {round}: {count} sounding, voice {top:?} the highest");
+        for _ in 0..20 {
+            s.process(BLOCK);
+        }
     }
 }

@@ -1678,12 +1678,27 @@ impl Synth {
         // taken voice does (a 3 ms fade, then a fresh start), so a new velocity or random value
         // never jumps in on a ringing note
         // (Struck again while it waits for its voice: it still waits there, the key down again)
-        if let Some(i) = (0..VOICES).find(|&i| self.voices[i].pending.map(|(n, _)| n) == Some(note)) {
+        // Only on the first "Polyphony" voices: one past them (from when it was set higher) that
+        // rings or waits with this note lets it go over 3 ms instead, and the note starts afresh
+        // on one of the first ones, so a note repeated under the pedal still keeps to the setting
+        let n = cfg.poly;
+        for v in &mut self.voices[n..] {
+            let ringing = v.active && v.note == note && v.pending.is_none() && (v.sustained || v.amp.stage == Stage::Release || v.short_left > 0);
+            if ringing || v.pending.map(|(m, _)| m) == Some(note) {
+                v.release();
+                v.sustained = false;
+                v.short_left = 0;
+                v.pending = None;
+                v.pending_up = false;
+                v.dying = true;
+            }
+        }
+        if let Some(i) = (0..n).find(|&i| self.voices[i].pending.map(|(n, _)| n) == Some(note)) {
             self.voices[i].pending = Some((note, vel));
             self.voices[i].pending_up = false;
             return;
         }
-        if let Some(i) = (0..VOICES).find(|&i| {
+        if let Some(i) = (0..n).find(|&i| {
             let v = &self.voices[i];
             v.active && v.note == note && v.pending.is_none() && (v.sustained || v.amp.stage == Stage::Release || v.short_left > 0)
         }) {
@@ -1693,7 +1708,6 @@ impl Synth {
         // Else a free voice, else the quietest released one, else the oldest (faded out first),
         // among the first "Polyphony" voices (a voice past them, from when it was set higher,
         // finishes its note and takes no new one)
-        let n = cfg.poly;
         let free = self.voices[..n].iter().position(|v| !v.active && v.pending.is_none());
         // (A voice already taken for a note waiting to start isn't taken again: each note of a
         // chord played over full voices gets its own)
