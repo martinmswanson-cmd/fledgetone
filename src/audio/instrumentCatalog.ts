@@ -726,7 +726,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   // recordings are already dark (about 20 dB less above 2.5 kHz than its loud ones), so the Felt
   // Piano has no presence cut on top, which left it muffled; the Studio Grand's are bright and get one.
   realFeltPiano: {
-    key: 'realFeltPiano', name: 'Felt Piano (Real)', blurb: 'The recorded upright with felt on the hammers: hushed, soft and woolly, for quiet film and ambient keys', color: '#d6c7b0', category: 'Keys & Synths', kind: 'sampled', range: realRange('upright-piano'),
+    key: 'realFeltPiano', name: 'Felt Piano (Real)', blurb: 'The recorded upright, played soft and voiced dark like a felt piano: hushed and woolly, for quiet film and ambient keys', color: '#d6c7b0', category: 'Keys & Synths', kind: 'sampled', range: realRange('upright-piano'),
     samples: { ...hosted('upright-piano', HOSTED_SETS['upright-piano'].notes, FELT_LAYERS, 1, 0.5), releases: releasesOf('piano-release', -22, 6) },
     shaping: 'felt', tone: { mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -8.6,
   },
