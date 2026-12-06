@@ -92,9 +92,11 @@ export function writeGlissando(clipId: string, noteIds: readonly string[], setti
   // Between two notes and down, the sweep lands on a selected note; else on the last note it wrote
   const landingNote = settings.ends === 'between' ? sweepEnd(selected) : settings.direction === 'down' ? start.note : r.notes[r.notes.length - 1]?.note;
   const where = formatBarPosition(clip.startBar + r.landing, meter);
+  // (the notes it wrote: the sweep's ends are often notes that were there already)
+  const n = r.notes.length;
   return {
     done: true,
-    message: `A sweep of ${r.count} notes${r.fitted ? (settings.ends === 'between' ? ', spread over the time between them' : ", squeezed in after the clip's start") : ''}, ${Math.round(r.perSecond)} a second, landing on ${landingNote ?? nameOf(midiOf(start.note))} at ${where}`,
+    message: `${n} note${n === 1 ? '' : 's'} swept into ${landingNote ?? nameOf(midiOf(start.note))} at bar ${where}${r.fitted ? (settings.ends === 'between' ? ', spread over the time between them' : ", squeezed in after the clip's start") : ''}, ${Math.round(r.perSecond)} a second`,
   };
 }
 

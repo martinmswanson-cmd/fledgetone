@@ -1287,6 +1287,11 @@ impl Synth {
     /// Pad/Warm strings) came back out of silence. The host's fade covers the restart.
     pub fn settle(&mut self) {
         self.gain = db_gain(self.v(p::LEVEL));
+        // The multiband drive's split starts again (or goes, if the new sound has none): left
+        // running mixed out after a sound that had it (held notes never fall silent), its filters
+        // and all-pass held the old sound and smeared the notes' restart below into a swing of
+        // tens of ms, past the host's fade in. The output is silent here, so nothing jumps.
+        self.band = [Band::default(); 2];
         let cfg = self.cfg();
         let held = |v: &Voice| v.active && !v.dying && v.pending.is_none() && v.amp.stage != Stage::Release && v.amp.stage != Stage::Idle;
         if cfg.mode > 0 {

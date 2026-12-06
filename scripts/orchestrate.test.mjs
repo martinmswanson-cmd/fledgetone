@@ -68,8 +68,43 @@ test('A tune over a held chord stays one line, in the soprano', () => {
   const notes = [note(36, 0, '1m'), note(43, 0, '1m'), note(52, 0, '1m'), ...[67, 65, 64, 62].map((m, i) => note(m, i / 4, '4n'))];
   const v = findVoices(notes);
   assert.deepEqual(midis(v.soprano), [67, 65, 64, 62]);
-  assert.equal(midis(v.bass)[0], 36);
-  assert.ok(![...v.alto, ...v.soprano].some((x) => midiOf(x.note) < 60));
+  // (the chord fills the three voices under it, none doubled up)
+  assert.deepEqual([midis(v.bass), midis(v.tenor), midis(v.alto)], [[36], [43], [52]]);
+});
+
+/** How many of `notes` sound at once, at most. */
+const most = (notes) => Math.max(0, ...notes.map((a) => notes.filter((b) => b.startOffset <= a.startOffset + 1e-9 && end(b) > a.startOffset + 1e-9).length));
+
+test('Left-hand triads under a tune fill all four voices; a one-player part plays one note at a time', () => {
+  const triads = [[48, 52, 55], [45, 52, 57], [41, 48, 57], [43, 47, 50]];
+  const tune = [64, 67, 72, 71, 69, 72, 76, 74, 72, 71, 69, 67];
+  const notes = [...triads.flatMap((c, i) => c.map((m) => note(m, i, '1m', 0.5))), ...tune.map((m, i) => note(m, i / 4, '4n', 0.72))];
+  const v = findVoices(notes);
+  assert.deepEqual(midis(v.bass), [48, 45, 41, 43]);
+  assert.deepEqual(midis(v.tenor), [52, 52, 48, 47]);
+  assert.deepEqual(midis(v.alto), [55, 57, 57, 50]);
+  assert.deepEqual(midis(v.soprano), tune);
+  for (const ensemble of ['strings', 'stringsBrass', 'stringsWinds']) {
+    const parts = orchestrate(notes, { ensemble, newId });
+    assert.ok(parts.some((p) => p.name === 'Violas'), `${ensemble}: violas`);
+    for (const p of parts) assert.ok(most(p.notes) <= p.voices.length, `${ensemble} ${p.name}: ${most(p.notes)} notes at once`);
+  }
+  assert.ok(orchestrate(notes, { ensemble: 'stringsWinds', newId }).some((p) => p.name === 'Clarinet'));
+  // Six-note chords (two notes to a voice somewhere): the tuba and bassoon take the lowest, the flute
+  // and clarinet the top, the horns one note to each of their two voices
+  const thick = [[36, 43, 48, 52, 55, 60], [41, 48, 53, 57, 60, 65]].flatMap((c, i) => c.map((m) => note(m, i, '1m')));
+  for (const ensemble of ['stringsBrass', 'stringsWinds'])
+    for (const keepRhythm of [false, true])
+      for (const p of orchestrate(thick, { ensemble, keepRhythm, newId })) {
+        if (!p.solo) continue;
+        assert.ok(most(p.notes) <= p.voices.length, `${ensemble} ${p.name}: ${most(p.notes)} notes at once`);
+        const voice = findVoices(thick)[p.voices[0]];
+        if (p.voices.length === 1 && voice.length > 2) {
+          const at0 = midis(voice.filter((x) => x.startOffset === 0));
+          const want = p.solo === 'low' ? Math.min(...at0) : Math.max(...at0);
+          assert.equal((midiOf(p.notes[0].note) - want) % 12, 0, `${p.name} plays the ${p.solo}est`);
+        }
+      }
 });
 
 test('Strings: double basses, cellos, violas and violins, top of the score first', () => {
@@ -141,7 +176,8 @@ test('Strings and brass: a French horn holds the middle voices (even keeping the
   const horn = parts[0];
   // Tenor G3 and alto E4, each held through the four strikes
   assert.deepEqual(midis(horn.notes), [55, 64]);
-  assert.ok(horn.volume < 0 && parts[1].volume < 0);
+  // (turned up by how much quieter their recordings are, to sit a little under the strings)
+  assert.ok(horn.volume > 0 && horn.volume <= 6 && parts[1].volume > 0 && parts[1].volume <= 6);
   assert.ok(horn.notes.every((x) => x.velocity < 0.8));
   assert.equal(parts[1].notes.length, 4);
   assert.equal(lowBrassFor([note(36, 0), note(40, 1)]).instrument, 'realTuba');

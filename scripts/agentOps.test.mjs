@@ -733,6 +733,11 @@ test("the Reverb's room and pre-delay in time: set as words of their choices, li
   const back = mustApply(hall.song, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 'chamber', preSync: 'off' } }]);
   assert.ok(!('roomStyle' in fxOf(back)) && !('preSync' in fxOf(back)));
   assert.deepEqual(back.warnings, []);
+  // What changes says them as the Reverb shows them: an unset room is Chamber, an unset sync Off
+  const said = (out) => out.diff.changes.map((c) => c.text).join(' ');
+  assert.match(said(hall), /room Hall, pre-delay in time 1\/16/);
+  assert.match(said(back), /room Hall to Chamber, pre-delay in time 1\/16 to off/);
+  assert.doesNotMatch(said(hall) + said(back), /none/);
   // Not one of its choices: left as it was, with a warning
   const odd = mustApply(hall.song, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 'lush', preSync: '1/4' } }]);
   assert.deepEqual([fxOf(odd).roomStyle, fxOf(odd).preSync], ['hall', '1/16']);
@@ -741,7 +746,11 @@ test("the Reverb's room and pre-delay in time: set as words of their choices, li
   // A room chosen sets a recording aside, as a click on Room does
   const song = base();
   const recorded = { ...song, tracks: song.tracks.map((t) => (t.id === KEYS ? { ...t, fx: { ...t.fx, reverb: { ...t.fx.reverb, on: true, room: 'snd-1' } } } : t)) };
-  assert.ok(!('room' in fxOf(mustApply(recorded, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 'plate' } }]))));
+  const plate = mustApply(recorded, [{ op: 'set_insert', trackId: KEYS, insert: 'reverb', settings: { roomStyle: 'plate' } }]);
+  assert.ok(!('room' in fxOf(plate)));
+  // (the recording by what it is, never its sound's id, and not called "room" as the designed one is)
+  assert.match(said(plate), /recorded room set aside, room Plate/);
+  assert.doesNotMatch(said(plate), /none|snd-/);
   // list_inserts names them; the settings a track shows can be given back as they are
   const listed = listInserts('reverb')[0].settings;
   assert.deepEqual([listed.roomStyle.default, listed.roomStyle.choices.includes('church'), listed.preSync.default, listed.preSync.choices.includes('1/8')], ['chamber', true, 'off', true]);

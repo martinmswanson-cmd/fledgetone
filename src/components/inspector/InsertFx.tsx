@@ -349,7 +349,7 @@ const EchoPanel: React.FC<{ track: Track }> = ({ track }) => {
   const set = (patch: Partial<TrackFx['echo']>, record = false) => useTimelineStore.getState().setTrackFx(track.id, 'echo', patch, record);
   const accent = '#f59e0b';
   return (
-    <InsertPanel title="Delay" icon={<Repeat className="w-3.5 h-3.5" style={{ color: accent }} />} on={e.on} onToggle={() => set(e.on ? { on: false } : switchOn(track, e.mix, d.echo.mix), true)} accent={accent}>
+    <InsertPanel title="Delay" icon={<Repeat className="w-3.5 h-3.5" style={{ color: accent }} />} on={e.on} onToggle={() => set(e.on ? { on: false } : switchOn(track, e.mix, d.echo.mix))} accent={accent}>
       <div className={`flex items-center gap-2 text-[10px] font-mono ${e.on ? '' : 'opacity-45'}`}>
         <span className="w-16 text-forge-muted uppercase">Time</span>
         <select value={e.time} onChange={(ev) => set({ time: ev.target.value as EchoTime }, true)} className="flex-1 h-6 bg-forge-bg border border-forge-border rounded px-1 text-forge-text" aria-label="Delay time">
@@ -395,11 +395,13 @@ const ReverbPanel: React.FC<{ track: Track }> = ({ track }) => {
   // room's own first gap where that's longer, and can't be moved)
   const syncedMs = r.preSync ? Math.round(reverbOnsetSeconds(r, bpm) * 1000) : null;
   return (
-    <InsertPanel title="Reverb" icon={<Sparkle className="w-3.5 h-3.5" style={{ color: accent }} />} on={r.on} onToggle={() => set(r.on ? { on: false } : switchOn(track, r.mix, d.reverb.mix), true)} accent={accent}>
+    <InsertPanel title="Reverb" icon={<Sparkle className="w-3.5 h-3.5" style={{ color: accent }} />} on={r.on} onToggle={() => set(r.on ? { on: false } : switchOn(track, r.mix, d.reverb.mix))} accent={accent}>
       <FxChoice
         label="Room"
         value={r.room ? '' : (r.roomStyle ?? 'chamber')}
         options={REVERB_ROOM_OPTIONS}
+        // (two rows: five names don't fit side by side in the inspector)
+        columns={3}
         onChange={(style) => set({ roomStyle: style || undefined, room: undefined }, true)}
         accent={accent}
         disabled={!r.on || !!r.room}
