@@ -48,9 +48,9 @@ test('presets dress each kind of track', () => {
 test('applying a costume swaps instruments, mutes, and fits notes to the new range', () => {
   const box = C.costumeFromPreset('musicBox', tracks);
   const out = C.applyCostume(tracks, clips, box);
-  assert.equal(out.tracks.find((t) => t.id === 'lead').instrumentKey, 'musicBox');
+  assert.equal(out.tracks.find((t) => t.id === 'lead').instrumentKey, 'musicBoxTine');
   assert.equal(out.tracks.find((t) => t.id === 'drums').isMuted, true);
-  const [lo, hi] = INSTRUMENTS.musicBox.range;
+  const [lo, hi] = INSTRUMENTS.musicBoxTine.range;
   const { midiOf } = noteTools;
   const m = midiOf(out.clips.find((c) => c.id === 'c1').notes[0].note);
   assert.ok(m >= lo && m <= hi, `C7 folded into the music box's range (${m})`);

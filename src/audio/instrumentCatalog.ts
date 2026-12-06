@@ -34,6 +34,8 @@ export const INSTRUMENT_KEYS = [
   'realTimpani', 'realTubularBells', 'realVibraphone', 'realHarpsichord', 'realKalimba', 'realTenorSax', 'realStrings', 'realBrass',
   'realSteelDrums', 'realElectricPiano', 'realBanjo', 'realHarmonica', 'realOcarina', 'realZither', 'realChoir', 'realChoirOoh', 'realSoloVoice', 'realChopsAiry', 'realChopsSoul', 'realChopsShout', 'realBassDrum', 'studioKit', 'sessionKit', 'brushKit', 'latinPercussion', 'percussionExtras',
   'realCelesta', 'realRecorder', 'realMutedTrumpet',
+  // a music box, synthesized
+  'musicBoxTine',
   'realViolin', 'realViola', 'realSoloCello', 'realContrabass',
   'realNylonGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
@@ -885,6 +887,9 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realCelesta: {
     key: 'realCelesta', name: 'Celesta (Real)', blurb: 'A recorded celesta, every key: little hammers on steel bars, sweet and twinkling', color: '#fef08a', category: 'Mallets & Bells', kind: 'sampled', range: realRange('celesta'),
     samples: real('celesta', 1.5), gain: 5.3,
+  },
+  musicBoxTine: {
+    key: 'musicBoxTine', name: 'Music Box', blurb: 'A wind-up music box: steel tines plucked by pins, a tiny wooden box. Lullabies, dreams, toy shops', color: '#fbcfe8', category: 'Mallets & Bells', kind: 'synth', range: [53, 96], gain: 2.4,
   },
   realRecorder: {
     key: 'realRecorder', name: 'Recorder (Real)', blurb: 'Recorded wooden recorders (tenor, alto and soprano) played straight: pure, medieval, folk', color: '#d9f99d', category: 'Orchestra', kind: 'sampled', range: [60, 96],

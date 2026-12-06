@@ -37,6 +37,7 @@ import { createPluginChain, createPluginInstrument } from './presets/wamPlugin';
 import type { SynthPatch } from '../store/synthPatch';
 import { createDesignedSynth } from './presets/designer';
 import { createDesignedKit } from './presets/designedKit';
+import { createMusicBox } from './presets/musicBox';
 import type { DrumDesign } from '../store/drumDesign';
 import { SYNTH_KIT_DESIGNS } from '../store/synthKits';
 import { trackSeed } from './seededNoise';
@@ -917,6 +918,10 @@ function buildInstrument(key: InstrumentKey, output: Tone.InputNode, options: In
     }
     case 'chipDrums':
       return synthKit(createChipDrums(output, options.seed), output, false, options.seed);
+    case 'musicBoxTine': {
+      const box = createMusicBox(output, options.seed);
+      return { play: box.play, noteOn: box.hold, releaseAll: box.releaseAll, prepare: box.prepare, dispose: box.dispose, ready: Promise.resolve() };
+    }
     case 'chipLead':
     case 'chipBass': {
       const synth = key === 'chipLead' ? createChipLead(output) : createChipBass(output);
