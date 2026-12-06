@@ -103,10 +103,16 @@ about 720 MB of zips; each is deleted once split).
 - **`sets.py`** says what each set is made of: the library, which files (a pattern that reads
   the note, loudness and take from each file's name), how its names count octaves, and what kind
   of note it is (held, short, plucked, ringing or struck), which sets how it's measured and how
-  long a note is kept.
-- **`fetch.py`** lists each library's files (a clone without their contents) and downloads the
-  ones a set uses, at most two takes per note and loudness. A library on GitLab is written
-  `gitlab:<owner>/<name>` in `REPOS`. A set whose recordings come in a SoundFont (`sf2`, the
+  long a note is kept. A source can name its own loudnesses' layers (`{'v2': 1, 'v4': 3}`: a
+  library that recorded a drum at other loudnesses than its neighbours), so one set can mix
+  pieces recorded different ways; the other options are in `S()`'s notes.
+- **`fetch.py`** lists each library's files (a clone without their contents) and checks out the
+  ones a set uses from that clone with git (a few hundred paths at a time), at most two takes per
+  note and loudness. `FETCH=raw` downloads them one by one from GitHub's raw file server instead,
+  as it once did (for a network that lets that through and not git). A library on GitLab is
+  written `gitlab:<owner>/<name>` in `REPOS`, and one that is a folder on a website (Iowa's 2014
+  percussion) `url:<address>`: a set from it lists its files (`files`), downloaded from there
+  (with a plain browser's name, nothing about who asks). `kit.py` fetches the same way. A set whose recordings come in a SoundFont (`sf2`, the
   celesta) downloads that file and unpacks the recordings it uses into WAVs (a left and right pair
   as one stereo file; `soundfont.py`), then deletes it.
 - **`iowa.py`** fetches a set of the University of Iowa's recordings (`iowa` in `sets.py`): a zip of
@@ -137,7 +143,12 @@ about 720 MB of zips; each is deleted once split).
   microphone is set against them and the pieces keep their levels against each other.
 - **`measure.py`** finds each recording's real pitch (drums, `pitched=False`, keep their given note). A library's names can sit an octave or two
   from standard names, or a semitone off now and then, so the note comes from the sound: YIN for
-  the octave, and a harmonic sieve over the spectrum for the exact tuning in cents.
+  the octave, and a harmonic sieve over the spectrum for the exact tuning in cents. A set whose
+  pitch the sound itself doesn't settle (the timpani rolls: a roll's strokes threw YIN and the
+  sieve an octave or tens of cents either way) is lined up with another set of the same
+  instrument instead (`like='timpani'`): each recording's spectrum (its peaks, 0.3 to 2.5 s in)
+  slid in 5-cent steps, up to 100 cents either way, to where it best matches that set's recording
+  of the same note.
 - **`convert.py`** folds each recording to mono, corrects its tuning (except the pianos, whose
   stretched upper octaves are part of their sound), starts it at the note, and loops a held
   note's steady part (or the loop the file marks) so it can be held up to the set's length.
@@ -153,7 +164,14 @@ about 720 MB of zips; each is deleted once split).
   lined up with its loudest (moved later by up to one period of the note, at most 12 ms, and
   turned over if need be): the app blends two loudnesses near a boundary, and two recordings out
   of step partly cancel (a vibraphone's soft and hard strokes blended came out 6 dB quieter than
-  either). Missing recordings are filled from the same note's nearest loudness or other take; a
+  either). A roll (`match`, the percussion and timpani rolls) is matched by its energy over its
+  body (1 to 5.5 s) alone, as it's heard held: one loudness starts with an accent where another
+  fades in, and matched by their starts a soft roll came out up to 10 dB louder held than a loud
+  one. A set whose every key is a different sound (`even='peak'`: the cymbal swells and the
+  tam-tams, recorded tens of dB apart) has each recording set to the same loudness at its loudest
+  half second instead, `keep_start` keeps a swell's quiet start rather than starting it where it
+  gets loud, and `fade` is how long a recording cut at the cap fades out over (3 s for a tam-tam
+  still ringing at 20 s). Missing recordings are filled from the same note's nearest loudness or other take; a
   `sparse` set (the electric piano, recorded at one to four loudnesses a note) instead leaves out
   a loudness a note within 3 semitones has (the app stretches that one, as the library's own
   mapping does) and shares the same note's nearest loudness's file for the others (`shared` in

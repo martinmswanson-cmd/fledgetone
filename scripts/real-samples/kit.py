@@ -21,11 +21,14 @@
 # {take} in it, so any library's layout reads the same; a kit's `stereo` microphones (its
 # overheads, and a room pair) are added as recorded rather than panned, and overheads recorded as
 # two mono files (ohl, ohr) are read as one pair.
-import os, re, sys, json, math, subprocess, urllib.request, urllib.parse, concurrent.futures as cf
+#
+# The microphones' files are fetched as fetch.py fetches a set's: checked out of the library's
+# clone (or, with FETCH=raw, downloaded one by one).
+import os, re, sys, json, math, subprocess, concurrent.futures as cf
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sets import SETS, REPOS, KITS
-from fetch import listing, RAW, get
+from fetch import listing, raw_url, get, by_git, checkout
 
 SR = 44100
 SPREAD = (0.3, 0.5, 0.8, 1.0)  # where the kept layers sit among a piece's layers, softest to loudest
@@ -172,11 +175,14 @@ def main(names):
                     print('  missing', [q for q in flat if q not in files][:2])
                     continue
                 for q in flat:
-                    jobs.append((RAW + REPOS[kit['repo']] + '/' + head + '/' + urllib.parse.quote(q), os.path.join(raw, q.replace('/', '__'))))
+                    jobs.append((q, os.path.join(raw, q.replace('/', '__'))))
                 name = f"{midi}_{vl}_{rr or 0}"
                 hits.append((layer, vl, rr, name, paths))
-            with cf.ThreadPoolExecutor(12) as ex:
-                errs = [e for e in ex.map(get, jobs) if e]
+            if by_git(kit['repo']):
+                errs = checkout(kit['repo'], jobs)
+            else:
+                with cf.ThreadPoolExecutor(12) as ex:
+                    errs = [e for e in ex.map(get, [(raw_url(kit['repo'], head, q), dest) for q, dest in jobs]) if e]
             if errs:
                 print('  errors:', *errs[:10], sep='\n   ')
 

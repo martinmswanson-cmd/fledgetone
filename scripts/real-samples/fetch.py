@@ -3,12 +3,22 @@
 #   python3 fetch.py                 every set
 #   python3 fetch.py harp flute      just these
 #   python3 fetch.py --list harp     only show what would be fetched
-import os, sys, json, subprocess, urllib.request, urllib.parse, concurrent.futures as cf
+#
+# A library on GitHub is read through git: a clone without the files' contents lists them, and
+# checking out just the files a set uses fetches only those (`FETCH=raw` downloads each from
+# raw.githubusercontent.com instead, as this once did, where that address is reachable and git is
+# slow). A library on GitLab is downloaded file by file, and one on a website ('url:' in REPOS)
+# too, its files named by the set.
+import os, sys, json, shutil, subprocess, urllib.request, urllib.parse, concurrent.futures as cf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sets import SETS, REPOS, layer_index, match
 from soundfont import unpack
 
 RAW = 'https://raw.githubusercontent.com/'
+#: How many paths one checkout is given at once
+CHUNK = 200
+#: The User-Agent a website is asked with: a plain, generic one
+AGENT = 'Mozilla/5.0'
 
 
 def repo_url(key):
@@ -17,9 +27,42 @@ def repo_url(key):
     return f'https://gitlab.com/{repo[7:]}' if repo.startswith('gitlab:') else f'https://github.com/{repo}'
 
 
+def by_git(key):
+    """Whether a library's files are fetched by checking them out (GitHub, unless FETCH=raw)."""
+    return not REPOS[key].startswith(('gitlab:', 'url:')) and os.environ.get('FETCH') != 'raw'
+
+
+def checkout(key, jobs):
+    """
+    Each (path in the repository, file) of `jobs` copied out of the library's clone (listing's,
+    without the files' contents): the paths checked out of HEAD, CHUNK at a time, which fetches
+    only those files' contents. The paths are passed NUL-separated and literally, so names with
+    '#', spaces or commas come through. Returns the errors, as get() gives them.
+    """
+    repo = os.path.join('repos', key)
+    todo = [(p, dest) for p, dest in jobs if not (os.path.exists(dest) and os.path.getsize(dest) > 1000)]
+    errs = []
+    for i in range(0, len(todo), CHUNK):
+        chunk = todo[i: i + CHUNK]
+        for _ in range(3):  # (the connection drops now and then)
+            r = subprocess.run(['git', '-C', repo, '--literal-pathspecs', 'checkout', 'HEAD', '--pathspec-from-file=-', '--pathspec-file-nul'],
+                               input=b'\0'.join(p.encode() for p, _ in chunk), capture_output=True)
+            if r.returncode == 0:
+                break
+        for p, dest in chunk:
+            src = os.path.join(repo, p)
+            if os.path.exists(src):
+                shutil.copyfile(src, dest)
+            else:
+                errs.append(f"{p}: {r.stderr.decode(errors='replace').strip()[-200:]}")
+    return errs
+
+
 def raw_url(key, head, path):
-    """One file of a library's repository at commit `head`."""
+    """One file of a library's repository at commit `head` (or of a website's library)."""
     repo = REPOS[key]
+    if repo.startswith('url:'):
+        return repo[4:] + urllib.parse.quote(path)
     if repo.startswith('gitlab:'):
         return f'https://gitlab.com/{repo[7:]}/-/raw/{head}/' + urllib.parse.quote(path)
     return RAW + repo + '/' + head + '/' + urllib.parse.quote(path)
@@ -56,7 +99,10 @@ def sf2_files(st, head):
 
 def plan(st):
     """The files a set uses: [{path, nominal, layer, take}], at most two takes per note and loudness."""
-    head, files = listing(st['repo'])
+    if REPOS[st['repo']].startswith('url:'):
+        head, files = None, st['files']
+    else:
+        head, files = listing(st['repo'])
     if st['sf2']:
         files = list(sf2_files(st, head))
     found = {}
@@ -65,7 +111,7 @@ def plan(st):
         if not m:
             continue
         nominal, ltok, ttok, src = m
-        layer = layer_index(st, ltok)
+        layer = layer_index(st, ltok, st['sources'][src])
         if layer is None:
             continue
         keep = st['takes'][st['layers'][layer]] if isinstance(st['takes'], dict) else st['takes']
@@ -93,7 +139,10 @@ def get(job):
         return None
     for _ in range(4):
         try:
-            urllib.request.urlretrieve(url, dest)
+            # (written whole or not at all: a dropped connection leaves no half file to keep)
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': AGENT}), timeout=120) as r, open(dest + '.part', 'wb') as out:
+                shutil.copyfileobj(r, out)
+            os.replace(dest + '.part', dest)
             return None
         except Exception as e:  # retry: the connection drops now and then
             err = e
@@ -129,9 +178,13 @@ def main(args):
                 f['file'] = unpacked[f['path']]
                 continue
             f['file'] = f['path'].replace('/', '__')
-            jobs.append((raw_url(st['repo'], head, f['path']), os.path.join(d, f['file'])))
-        with cf.ThreadPoolExecutor(12) as ex:
-            errs = [e for e in ex.map(get, jobs) if e]
+            jobs.append((f['path'], os.path.join(d, f['file'])))
+        if by_git(st['repo']):
+            errs = checkout(st['repo'], jobs)
+        else:
+            # (a website a few files at a time, so as not to burden it)
+            with cf.ThreadPoolExecutor(4 if REPOS[st['repo']].startswith('url:') else 12) as ex:
+                errs = [e for e in ex.map(get, [(raw_url(st['repo'], head, p), dest) for p, dest in jobs]) if e]
         json.dump({'repo': REPOS[st['repo']], 'commit': head, **({'sf2': st['sf2']} if st['sf2'] else {}), 'files': files}, open(os.path.join(d, 'plan.json'), 'w'), indent=1)
         if errs:
             print('  errors:', *errs[:10], sep='\n   ')

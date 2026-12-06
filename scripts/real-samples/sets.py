@@ -24,6 +24,9 @@ REPOS = {
     'voice': 'sfzinstruments/legato_vocal_tutorial',
     # A repository on GitLab rather than GitHub is written 'gitlab:<owner>/<name>'
     'celesta': 'gitlab:echoparallax/a-sampled-celesta',  # audio CC0 (its LICENSE), by Neil Bickford
+    # A library of separate files on a website rather than a repository is written 'url:<address>',
+    # its files listed by each set (`files`): the University of Iowa's 2014 percussion recordings
+    'iowa-mis': 'url:https://theremin.music.uiowa.edu/sound%20files/',
 }
 
 # How each kind of note is measured and cut:
@@ -54,9 +57,10 @@ def note_midi(name):
 
 
 def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=None, hi=None, retune=True, bend=True,
-      pitched=True, even=True, kit=None, tail=False, sparse=False, sf2=None, iowa=None, xloop=False, steady=False, made=None):
+      pitched=True, even=True, kit=None, tail=False, sparse=False, sf2=None, iowa=None, xloop=False, steady=False, made=None,
+      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None):
     """
-    One set. `sources` is a list of (regex, octave[, midi function[, (lo, hi)]]): the regex matches a file's path in
+    One set. `sources` is a list of (regex, octave[, midi function[, (lo, hi)[, layer map]]]): the regex matches a file's path in
     the repo, with the named groups `note` (or `index` plus a `midi` function), `layer` and,
     optionally, `take`; `octave` is how many octaves the library's note names sit below standard
     names (its "C3" is our C4: 1). Measuring confirms it (measure.py). A source can be limited to
@@ -88,11 +92,26 @@ def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=Non
     `steady` True holds a note recorded without vibrato on its pitch all through (a bow's slow
     drift taken out), as the app gives it its vibrato. `made` names the script that makes the set's
     recordings itself instead of fetch.py (vocalset.py, the choir).
+    A source's fifth item, a layer map ({token: loudness index}), says which of the set's loudnesses
+    each of its files' layer tokens is, for a set whose sources name their loudnesses differently
+    (pp/mf/ff, v3/v5/v9, vl1-vl4: a kit of several instruments); its fourth is then None when the
+    source has no note range. `stereo` False folds the recordings to mono (a library's stereo
+    files that are one microphone twice). `keep_start` True keeps a note's quiet start instead of
+    starting it where it first comes within 40 dB of its peak (a swell, which would lose its first
+    half second). `files` lists the paths a 'url:' library's set uses (it has no listing). `even`
+    'peak' brings every note of a set of one loudness to the same level at its loudest moment
+    (a swell's start is silence, and recordings made apart sit tens of dB apart). `fade` is how
+    long a note cut at the cap fades out over (seconds): longer for a tam-tam still ringing there.
+    `like` names a hosted set the recordings are tuned against instead of measured alone (see
+    measure.py like): each file is the note its source gives (timpani rolls, like the hits).
+    `match` (seconds, from and to) is where a note's loudnesses are matched instead of their start:
+    a roll is heard for its body, and one loudness starts with an accent where another fades in.
     """
     return {'folder': folder, 'repo': repo, 'sources': sources, 'layers': layers, 'kind': kind,
             'takes': takes, 'every': every, 'cap': cap or KINDS[kind]['cap'], 'lo': lo, 'hi': hi, 'retune': retune, 'bend': bend,
             'pitched': pitched, 'even': even, 'kit': kit, 'tail': tail, 'sparse': sparse, 'sf2': sf2,
-            'iowa': iowa, 'xloop': xloop, 'steady': steady, 'made': made}
+            'iowa': iowa, 'xloop': xloop, 'steady': steady, 'made': made, 'stereo': stereo, 'keep_start': keep_start,
+            'files': files, 'fade': fade, 'like': like, 'match': match}
 
 
 NOTE = r'(?P<note>[A-Ga-g][#sb]?-?\d)'
@@ -389,8 +408,13 @@ SETS = [
 ]
 
 
-def layer_index(st, token):
-    """Which of the set's loudnesses a file's layer token is (alternatives are written 'a|b')."""
+def layer_index(st, token, src=None):
+    """
+    Which of the set's loudnesses a file's layer token is (alternatives are written 'a|b'): its
+    source's layer map's, when the source (`src`, the set's source the file matched) has one.
+    """
+    if src is not None and len(src) > 4 and src[4] and token in src[4]:
+        return src[4][token]
     for i, name in enumerate(st['layers'] or []):
         if token in name.split('|'):
             return i
@@ -411,7 +435,7 @@ def match(st, path):
             midi = src[2]  # one fixed note (a drum)
         else:
             midi = note_midi(g['note']) + 12 * octave
-        if len(src) > 3 and midi is not None and not src[3][0] <= midi <= src[3][1]:
+        if len(src) > 3 and src[3] is not None and midi is not None and not src[3][0] <= midi <= src[3][1]:
             return None
         return midi, g.get('layer') or '', g.get('take') or '', i
     return None
