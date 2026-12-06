@@ -21,6 +21,8 @@ export interface TempoPoint {
   bpm: number;
   /** Glide to this tempo from the previous point (or the song's tempo), instead of jumping. */
   ramp: boolean;
+  /** Written by Breathe (breathe.ts), so breathing it again replaces it and leaves the person's own changes alone */
+  source?: 'breathe';
 }
 
 export interface TempoMap {

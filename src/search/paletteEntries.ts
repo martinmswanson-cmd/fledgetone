@@ -2,6 +2,7 @@ import guideMarkdown from '../../GUIDE.md?raw';
 import { openArrange } from '../components/timeline/arrangeDialogStore';
 import { openSplitHands } from '../components/timeline/splitHandsDialogStore';
 import { splitHandsBlocked } from '../store/splitHandsActions';
+import { openBreathe } from '../components/timeline/breatheDialogStore';
 import { suggestBlock } from '../store/speedUpActions';
 import { INSTRUMENTS, INSTRUMENT_KEYS, isAudioKind, isDropKind, isMixKind } from '../audio/instrumentCatalog';
 import type { InstrumentKey } from '../audio/instrumentCatalog';
@@ -226,6 +227,7 @@ const SETTINGS: Item[] = [
     if (await press('button[title^="Fit to time"]')) await press('[aria-label="What to fit"] button:last-child');
   } },
   { title: 'Fit tempo to a time', keywords: 'fit duration seconds length video tempo', detail: 'Set the tempo so the loop, the song or some bars last a given time.', run: async () => void (await press('button[title^="Fit to time"]')) },
+  { title: 'Breathe', keywords: 'breathe rubato tempo phrase ritardando rit slow down push pull expressive piano cinematic felt v dip ease', detail: 'The tempo eases into each phrase end and picks up after, as a pianist playing rubato does. One undo step.', run: openBreathe },
   { title: 'Swing', keywords: 'swing shuffle groove triplet feel', run: show('[aria-label="Swing"]') },
   { title: 'Listening volume', keywords: 'master volume listening output level loud quiet speakers headphones', detail: 'How loud you hear the song. It never changes an export.', run: show('[aria-label="Listening volume"]') },
   { title: 'Loudness meter', keywords: 'loudness lufs true peak meter level streaming', run: masterPanel('loudness') },

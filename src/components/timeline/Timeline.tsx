@@ -38,6 +38,7 @@ import { TuneDialog } from './TuneDialog';
 import { SmartDialog } from './SmartDialog';
 import { SplitHandsDialog } from './SplitHandsDialog';
 import { ArrangeDialog } from './ArrangeDialog';
+import { BreatheDialog } from './BreatheDialog';
 import { NewAudioTrackDrop } from './NewAudioTrackDrop';
 import { RulerContextMenu } from './RulerContextMenu';
 import type { RulerMenuState } from './RulerContextMenu';
@@ -597,6 +598,7 @@ export const Timeline: React.FC = () => {
         ) : (
           <TuneDialog clipId={tuneClipId} onClose={() => useUiStore.getState().setTuneClip(null)} />
         ))}
+      <BreatheDialog />
       <SmartDialog />
       <SplitHandsDialog />
       <ArrangeDialog />
