@@ -1658,17 +1658,27 @@ export function barsToDuration(bars: number): string {
   return NAMED_TICKS[ticks] ?? `${ticks}i`;
 }
 
+/**
+ * A note's duration as the instruments can play it. Tone reads only whole bars ("1m", "2m"): it
+ * takes "0.25m" or "1.5m" as that many seconds, so a part of a bar (as songs from the assistant
+ * before 2026-12 wrote) becomes the same length in ticks or notation ("0.25m" is "4n"), the length
+ * durationToBars reads and the piano roll shows. Every other duration is returned as it is.
+ */
+export function playableDuration(duration: string): string {
+  return /^\d+\.\d+m$/.test(duration) ? barsToDuration(writtenBars(duration)) : duration;
+}
+
 /** The lengths a note's duration can be written in: notation, "b:q:s", ticks, whole bars. */
 const NOTE_DURATION = /^(\d+(\.\d+)?m|\d+:\d+(\.\d+)?(:\d+(\.\d+)?)?|\d+[nt]\.?|\d+i)$/;
 
 /**
- * A note's duration from a file, a link or a stinger: as written when the app can read it and
- * it's no longer than the whole timeline; one longer is the whole timeline (TOTAL_BARS bars), and
+ * A note's duration from a file, a link or a stinger: as written when the app can read it (a part
+ * of a bar, "0.5m", as playableDuration writes it) and it's no longer than the whole timeline; one longer is the whole timeline (TOTAL_BARS bars), and
  * one the app can't read plays as a 16th rather than breaking playback.
  */
 export function readNoteDuration(raw: unknown): string {
   if (typeof raw !== 'string' || !NOTE_DURATION.test(raw)) return '16n';
-  return writtenBars(raw) > TOTAL_BARS ? barsToDuration(TOTAL_BARS) : raw;
+  return writtenBars(raw) > TOTAL_BARS ? barsToDuration(TOTAL_BARS) : playableDuration(raw);
 }
 
 let uidCounter = 0;

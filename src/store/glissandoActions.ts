@@ -8,8 +8,8 @@ import { durationToBars, formatBarPosition, uid } from './timelineTypes';
 import { detectKey } from './songKey';
 import { isPitched } from './keyChange';
 import { midiOf, nameOf, type Scale } from './noteTools';
-import { chordTones, glissando, sweepStart, type GlissPlace, type GlissSettings } from './glissando';
-import { INSTRUMENTS } from '../audio/instrumentCatalog';
+import { chordTones, glissando, sweepBlocked, sweepStart, type GlissPlace, type GlissSettings } from './glissando';
+import { INSTRUMENTS, type InstrumentKey } from '../audio/instrumentCatalog';
 import { hashSeed } from '../audio/human';
 
 const tl = () => useTimelineStore.getState();
@@ -31,6 +31,12 @@ export function glissNotes(clipId: string, noteIds: readonly string[]) {
     return clip.notes.filter((n) => ids.has(n.id));
   }
   return clip.notes.filter((n) => n.startOffset >= -1e-6 && n.startOffset < clip.lengthBars - 1e-6);
+}
+
+/** Why a sweep can't go on this instrument, or null when it can (see sweepBlocked). */
+export function glissBlocked(key: InstrumentKey): string | null {
+  const def = INSTRUMENTS[key];
+  return def ? sweepBlocked(def) : null;
 }
 
 /** A pitched instrument's lowest and highest notes, for the clip's track. */
@@ -67,6 +73,8 @@ export function writeGlissando(clipId: string, noteIds: readonly string[], setti
   const track = clip && s.tracks.find((t) => t.id === clip.trackId);
   if (!clip || !track || clip.audio) return { done: false, message: 'Pick a clip of notes first.' };
   if (!isPitched(track.instrumentKey)) return { done: false, message: 'A glissando needs a pitched instrument (a harp, piano, bells...).' };
+  const blocked = glissBlocked(track.instrumentKey);
+  if (blocked) return { done: false, message: blocked };
   const selected = glissNotes(clipId, noteIds);
   const start = sweepStart(selected, settings.ends);
   if (!start) return { done: false, message: 'Select a note to sweep from first.' };

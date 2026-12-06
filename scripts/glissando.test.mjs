@@ -202,3 +202,13 @@ test('says why when there is nothing to write', () => {
   assert.equal(defaultTop(60, [21, 108]), 72);
   assert.equal(defaultTop(100, [21, 108]), 108);
 });
+
+test('writes no sweep on an instrument whose notes swell in, and says why', async () => {
+  const { sweepBlocked } = await import('../src/store/glissando.ts');
+  const { INSTRUMENTS } = await import('../src/audio/instrumentCatalog.ts');
+  const glissBlocked = (key) => sweepBlocked(INSTRUMENTS[key]);
+  // (the Bowed Vibraphone's first tenth of a second is 35 dB or more under its swell: a sweep of short notes can't be heard)
+  assert.match(glissBlocked('realBowedVibraphone'), /swell in.*harp, piano, bells/);
+  assert.match(glissBlocked('realSwells'), /swell in/);
+  for (const key of ['realHarp', 'realVibraphone', 'realCrotales', 'piano', 'realStrings']) assert.equal(glissBlocked(key), null, key);
+});

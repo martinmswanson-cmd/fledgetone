@@ -44,6 +44,17 @@ test('a length past the whole timeline reads as the whole timeline; shorter ones
   assert.equal(barsToDuration(2), '2:0:0');
 });
 
+test('a part of a bar written "0.25m" opens and plays as that part of a bar, not that many seconds', async () => {
+  const { playableDuration } = await import('../src/store/timelineTypes.ts');
+  // (Tone reads "0.25m" as 0.25 seconds: only whole bars are bars to it)
+  for (const [d, as] of [['0.25m', '4n'], ['0.5m', '2n'], ['0.75m', '2n.'], ['1.5m', '1:2:0'], ['4.25m', '4:1:0'], ['0.1m', '77i']]) {
+    assert.equal(playableDuration(d), as, d);
+    assert.equal(readNoteDuration(d), as, d);
+    assert.ok(Math.abs(durationToBars(as) - durationToBars(d)) < 1 / 768, d);
+  }
+  for (const d of ['1m', '2m', '4n', '1:2:3', '80i', '8t']) assert.equal(playableDuration(d), d, d);
+});
+
 test('a song opens with every note no longer than the timeline: clips, takes, launcher slots, stingers', () => {
   const note = (id, duration) => ({ id, note: 'C4', startOffset: 0, duration, velocity: 0.8 });
   const file = {

@@ -8,6 +8,12 @@
 import type { SampleSource } from './instrumentCatalog';
 import { HOSTED_SETS } from './hostedSets';
 
+/**
+ * The bytes of every older (retro) instrument's recordings, which come from other sites and list no
+ * sizes: the 1,899 files measured (2026-12) by their Content-Length. For Download all's size.
+ */
+export const RETRO_RECORDING_BYTES = 63_604_660;
+
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const FLATS: Record<string, string> = { 'C#': 'Db', 'D#': 'Eb', 'F#': 'Gb', 'G#': 'Ab', 'A#': 'Bb' };
 export const noteName = (midi: number) => `${NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;

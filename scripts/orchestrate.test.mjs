@@ -14,7 +14,7 @@ register(
   }
 }`)
 );
-const { findVoices, orchestrate, partsFor, lowBrassFor, octaveInto, ENSEMBLES, VOICES } = await import('../src/store/orchestrate.ts');
+const { findVoices, orchestrate, partsFor, lowBrassFor, octaveInto, playedVelocity, ENSEMBLES, VOICES } = await import('../src/store/orchestrate.ts');
 const { midiOf, nameOf } = await import('../src/store/noteTools.ts');
 const { durationToBars } = await import('../src/store/timelineTypes.ts');
 const { INSTRUMENTS } = await import('../src/audio/instrumentCatalog.ts');
@@ -274,4 +274,19 @@ test('Chords on different passes (1st of 2, 2nd of 2) are voiced apart and keep 
   // Held notes keep how often they play
   const chance = orchestrate([0, 0.25].flatMap((at) => [48, 64, 72].map((m) => ({ ...note(m, at, '4n'), chance: 0.5 }))), { ensemble: 'strings', newId });
   for (const p of chance) assert.ok(p.notes.length === 1 && p.notes.every((x) => x.chance === 0.5), p.name);
+});
+
+test('the low brass plays louder than the piano without flattening its loud notes: each velocity keeps its own', () => {
+  // (a sketch's usual velocities, 0.5 to 0.72, a quarter louder as measured; past 0.9 the rest shared out)
+  assert.equal(playedVelocity(0.6, 1.25), 0.75);
+  assert.equal(playedVelocity(0.72, 1.25), 0.9);
+  assert.equal(playedVelocity(1, 1.25), 1);
+  const outs = [0.72, 0.76, 0.8, 0.85, 0.9, 0.95, 1].map((v) => playedVelocity(v, 1.25));
+  for (let i = 1; i < outs.length; i++) assert.ok(outs[i] > outs[i - 1], outs.join(' '));
+  assert.equal(playedVelocity(0.7, 0.8), 0.56);
+  assert.equal(playedVelocity(0.01, 0.8), 0.05);
+  // A tuba part under loud piano notes: no two of 0.8, 0.9 and 1 the same
+  const notes = [36, 38, 40].flatMap((m, i) => [note(m, i, '4n', [0.8, 0.9, 1][i]), note(m + 24, i, '4n', 0.7)]);
+  const tuba = orchestrate(notes, { ensemble: 'stringsBrass', newId }).find((p) => p.instrument === 'realTuba');
+  assert.equal(new Set(tuba.notes.map((x) => x.velocity)).size, 3);
 });

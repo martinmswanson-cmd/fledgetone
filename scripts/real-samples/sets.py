@@ -302,7 +302,10 @@ SETS = [
     S('flute', 'vsco', [(rf'Woodwinds/Flute/susvib/LDFlute_susvib_{NOTE}_(?P<layer>v1)_(?P<take>1)\.wav', 1)], ['v1'], 'sustain'),
     S('flute-staccato', 'vsco', [(rf'Woodwinds/Flute/stac/LDFlute_stac_{NOTE}_(?P<layer>v[123])_(?P<take>rr[12])\.wav', 1)], ['v1', 'v2', 'v3'], 'short'),
     S('oboe', 'vsco', [(rf'Woodwinds/Oboe/Vib/Oboe_Vib_{NOTE}_(?P<layer>v[13])_Main\.wav', 1)], ['v1', 'v3'], 'sustain'),
-    S('clarinet', 'vsco', [(rf'Woodwinds/Clarinet/susLong/DCClar_susLong_{NOTE}_(?P<layer>v[123])_rr1_sum\.wav', 1)], ['v1', 'v2', 'v3'], 'sustain'),
+    # Matched over the note's first 0.8 s, not its first tenth: the loud recordings of D4, A#4 and D5
+    # speak a tenth of a second later than the medium ones, and matched there those came out 8 to 19 dB quiet
+    S('clarinet', 'vsco', [(rf'Woodwinds/Clarinet/susLong/DCClar_susLong_{NOTE}_(?P<layer>v[123])_rr1_sum\.wav', 1)], ['v1', 'v2', 'v3'], 'sustain',
+      match=(0.05, 0.8)),
     S('bassoon', 'vsco', [(rf'Woodwinds/Bassoon/vib/PSBassoon_{NOTE}_(?P<layer>v[12])_(?P<take>1)\.wav', 1)], ['v1', 'v2'], 'sustain'),
     # ---- brass (VSCO 2 CE) ----
     S('horn-staccato', 'vsco', [(rf'Brass/F Horn/stac/MOHorn_stac_{NOTE}_(?P<layer>v[123])_(?P<take>rr[12])\.wav', 1)], ['v1', 'v2', 'v3'], 'short'),

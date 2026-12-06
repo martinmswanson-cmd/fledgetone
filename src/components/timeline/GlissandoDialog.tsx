@@ -12,7 +12,7 @@ import { useTimelineStore } from '../../store/timelineStore';
 import { midiOf, nameOf, ROOT_NAMES, SCALES } from '../../store/noteTools';
 import { keyHomeName } from '../../store/songKey';
 import { defaultTop, GLISS_DEFAULTS, GLISS_RATES, sweepStart, type GlissDirection, type GlissEnds, type GlissFit, type GlissNoteSet, type GlissSettings } from '../../store/glissando';
-import { glissNotes, glissRange, glissScale, writeGlissando } from '../../store/glissandoActions';
+import { glissBlocked, glissNotes, glissRange, glissScale, writeGlissando } from '../../store/glissandoActions';
 import { showToast } from './toastStore';
 import { useGlissandoDialog, type GlissandoTarget } from './glissandoDialogStore';
 
@@ -44,6 +44,8 @@ export const GlissandoDialog: React.FC = () => {
 
 const GlissandoForm: React.FC<{ target: GlissandoTarget }> = ({ target }) => {
   const clip = useTimelineStore((s) => s.clips.find((c) => c.id === target.clipId));
+  const instrumentKey = useTimelineStore((s) => s.tracks.find((t) => t.id === clip?.trackId)?.instrumentKey);
+  const blocked = instrumentKey ? glissBlocked(instrumentKey) : null;
   const notes = useMemo(() => (clip ? glissNotes(target.clipId, target.noteIds) : []), [clip, target]);
   const range = useMemo(() => glissRange(target.clipId), [target.clipId]);
   const scale = useMemo(() => glissScale(target.scale), [target.scale]);
@@ -95,7 +97,9 @@ const GlissandoForm: React.FC<{ target: GlissandoTarget }> = ({ target }) => {
           A quick sweep of notes into a note, as a hand runs over a harp's strings, a piano's keys or a row of bells.{' '}
           {between ? 'It runs into the last note where it is, getting louder.' : direction === 'down' ? `It falls from the top note into ${low?.note ?? 'the lowest note'} where it is, getting louder.` : 'It lands on the beat, a little louder.'}
         </p>
-        {!clip || !pitched.length ? (
+        {blocked ? (
+          <p className="text-amber-300">{blocked}</p>
+        ) : !clip || !pitched.length ? (
           <p className="text-amber-300">Select a note to sweep from first.</p>
         ) : (
           <>
@@ -175,7 +179,7 @@ const GlissandoForm: React.FC<{ target: GlissandoTarget }> = ({ target }) => {
           <button
             type="button"
             onClick={go}
-            disabled={!clip || !pitched.length || (!between && !topChoices.length)}
+            disabled={!!blocked || !clip || !pitched.length || (!between && !topChoices.length)}
             className="h-8 px-3 flex items-center gap-1.5 rounded-md border border-cyan-400/60 bg-cyan-500/15 text-cyan-100 font-semibold hover:bg-cyan-500/25 disabled:opacity-40"
           >
             <Waves className="w-3.5 h-3.5" />

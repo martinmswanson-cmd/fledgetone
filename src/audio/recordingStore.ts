@@ -1,5 +1,7 @@
 import { INSTRUMENTS, type SampleSource } from './instrumentCatalog';
 import { pluginFamilies, pluginSource } from './plugins/pluginSources';
+import { HOSTED_SETS } from './hostedSets';
+import { RETRO_RECORDING_BYTES } from './soundfontSets';
 import { fetchBytes, versionedUrl, withTimeout } from './waitFor';
 
 /**
@@ -155,6 +157,17 @@ function everyRecording(): Array<{ key: string; version: string; addresses: stri
     seen.set(addresses[0], { key: addresses[0], version: source.version, addresses });
   }
   return [...seen.values()];
+}
+
+/**
+ * What Download all fetches, in MB rounded to the nearest ten: the hosted recordings (every set in
+ * HOSTED_SETS is played by some instrument), this build's plugins and the retro instruments'
+ * recordings (RETRO_RECORDING_BYTES), so the figure shown can't drift from what's fetched.
+ */
+export function downloadAllMb(): number {
+  const hosted = Object.values(HOSTED_SETS).reduce((sum, set) => sum + set.bytes, 0);
+  const plugins = pluginFamilies().reduce((sum, family) => sum + family.bytes, 0);
+  return Math.round((hosted + plugins + RETRO_RECORDING_BYTES) / 1e7) * 10;
 }
 
 /** How many recordings the instruments have in all. */

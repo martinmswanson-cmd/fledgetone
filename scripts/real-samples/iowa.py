@@ -119,20 +119,34 @@ def regions(x, shortest, count):
     return out
 
 
-def bowed_bounds(x, a, b):
+def bowed_bounds(x, a, b, clean=None):
     """
     Where a bowed note found between `a` and `b` really starts and ends. It starts 20 ms before it
     first comes within 20 dB of its middle's level (not with the breath or the bow's touch before
     it). It ends, once at full level, where it first stays 20 dB under that level for 50 ms (0.1 s
     on, for its release) or 10 dB over it (another, louder sound with too little silence between
     them: a soft note's stretch can hold the next one's start).
+
+    Its middle's level is measured from the stretch's first fifth on, or from where the note comes
+    within 10 dB of its loudest if that is later: some soft wind notes have a second or more of the
+    room's rumble before them, and measured over that the middle was so low that the note itself
+    counted as a louder sound after it and was cut short. `clean` is the scale without the rumble
+    (mostly under 30 Hz: high-passed under the scale's lowest note): a note whose start there comes
+    a tenth of a second or more after its start in `x` starts there, so the rumble isn't kept as
+    the note's first second, turned up with it when its loudnesses are matched (convert.py).
     """
     h = int(0.01 * SR)
     seg = x[a:b]
     n = len(seg) // h
     env = 10 * np.log10(np.mean(seg[: n * h].reshape(n, h) ** 2, axis=1) + 1e-20)
-    mid = np.median(env[n // 5: max(n // 5 + 1, n // 2)])
+    lo = max(n // 5, int(np.argmax(env > env.max() - 10)))
+    mid = np.median(env[lo: max(lo + 1, lo + n // 2 - n // 5)])
     start = max(0, int(np.argmax(env > mid - 20)) - 2)
+    if clean is not None:
+        quiet = clean[a: a + n * h]
+        later = max(0, int(np.argmax(10 * np.log10(np.mean(quiet.reshape(n, h) ** 2, axis=1) + 1e-20) > mid - 20)) - 2)
+        if later - start >= 10:
+            start = later
     first = int(np.argmax(env > mid - 6))
     low, high = env < mid - 20, env > mid + 10
     end = b
@@ -277,6 +291,8 @@ def fetch(st):
             # (a plucked scale's notes are found by their onsets and named by their pitch)
             pairs = plucks(x, notes) if plucked else []
             regs = [r for _, r in pairs] if plucked else regions(x, 0.3, len(notes))
+            # (a held scale without the room's rumble, to find where each note starts: see bowed_bounds)
+            clean = None if plucked else highpass(x, 0.7 * 440 * 2 ** ((notes[0] - 69) / 12))
             # The scale's notes in order; a scale with more or fewer stretches than notes is
             # matched by pitch instead
             if plucked and len(pairs) < len(notes):
@@ -296,7 +312,7 @@ def fetch(st):
                 # up to its own end
                 after = min([r[0] for r in regs if r[0] > a] + [len(x)])
                 if not plucked:
-                    a, b = bowed_bounds(x, a, b)
+                    a, b = bowed_bounds(x, a, b, clean)
                     after = min(after, b + int(0.1 * SR))
                 # (a plucked note ends where the next starts)
                 seg = x[a if plucked else max(0, a - int(0.01 * SR)): b if plucked else min(after, b + int(0.4 * SR))]

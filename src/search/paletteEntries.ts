@@ -6,6 +6,7 @@ import { openOrchestrate } from '../components/timeline/orchestrateDialogStore';
 import { orchestrateBlocked } from '../store/orchestrateActions';
 import { openBreathe } from '../components/timeline/breatheDialogStore';
 import { openGlissando } from '../components/timeline/glissandoDialogStore';
+import { glissBlocked } from '../store/glissandoActions';
 import { isPitched } from '../store/keyChange';
 import { suggestBlock } from '../store/speedUpActions';
 import { INSTRUMENTS, INSTRUMENT_KEYS, isAudioKind, isDropKind, isMixKind } from '../audio/instrumentCatalog';
@@ -305,6 +306,8 @@ const SETTINGS: Item[] = [
     if (!clip || clip.audio) return 'Open a clip of notes in the piano roll (or select one) first, then search again.';
     const key = s.tracks.find((t) => t.id === clip.trackId)?.instrumentKey;
     if (!key || isMixKind(key) || !isPitched(key)) return 'A glissando needs a pitched instrument (a harp, piano, bells...): pick a clip on one.';
+    const blocked = glissBlocked(key);
+    if (blocked) return blocked;
     openGlissando(clip.id);
   } },
 ];

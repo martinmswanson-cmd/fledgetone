@@ -160,7 +160,11 @@ about 720 MB of zips; each is deleted once split).
   loudness, where the note lies lowest on it (a semitone to a fifth over the open string, so
   neighbouring notes share a tone). A bowed note shorter than 1.6 s, or whose first half second
   stands over 6 dB above the rest (an accent that dies away, which some notes were played as),
-  is left out for the note's other loudnesses to stand in. The two viola zips hold sound recorded
+  is left out for the note's other loudnesses to stand in. Some soft wind notes (the bass
+  clarinet's, the saxophones', the alto flute's) have up to 1.5 s of the room's rumble, mostly
+  under 30 Hz, before them: a held note starts where it does with the rumble taken out (under 0.7
+  of the scale's lowest note), and its level is measured from where it comes in, so the rumble
+  isn't kept as the note's start and turned up with it. The two viola zips hold sound recorded
   at 96 kHz in files marked 44.1 kHz; it reads them at their real rate. A plucked scale (the
   guitar's) rings on into the next note, often with no silence between, so its notes are found
   by their onsets instead (6 dB rises over 300 Hz, where the chamber's rumble doesn't reach) and

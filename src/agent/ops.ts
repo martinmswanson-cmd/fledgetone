@@ -6,7 +6,7 @@
  * changes, warnings and the bars to listen to. The song passed in is never changed.
  *
  * Units are the store's: song positions in bars from 1, note start and length in bars inside the
- * clip (lengths are written "<n>m"), levels in dB, sends and automation values 0 to 1. An op that
+ * clip (a note's length is stored as the store writes it, barsToDuration), levels in dB, sends and automation values 0 to 1. An op that
  * makes something (a track, a clip, a marker, a tempo change) can name it with `ref`; later ops
  * point at it as "$name" wherever an id goes.
  *
@@ -30,6 +30,7 @@ import { presetPatch, SYNTH_PRESETS } from '../store/synthPatch';
 import { designedKitStart } from '../store/synthKits';
 import { followTracks } from '../store/drumFollow';
 import {
+  barsToDuration,
   defaultLoud,
   defaultTrackFx,
   DEFAULT_MONO_LOW,
@@ -296,8 +297,11 @@ export const givenWords = (what: string, v: number, unit = ''): string => {
  * that rounds (to 4 decimals) to the value set reads the same too: -0.00001 set to 0 is "0".
  */
 const readsSame = (given: number, set: number) => round(given, 4) === round(set, 4) || givenWords('', given) === givenWords('', set);
-/** A length in bars as a note duration ("0.25m"). */
-const lengthText = (bars: number) => `${round(bars)}m`;
+/**
+ * A length in bars as a note duration ("4n" for 0.25, "0:1:2" or ticks for others): never a part
+ * of a bar as "0.25m", which the instruments would play as that many seconds (see playableDuration).
+ */
+const lengthText = (bars: number) => barsToDuration(round(bars));
 
 /** Insert settings that are a choice of numbers, not a range (normalizeTrackFx puts any other number back to the usual choice). */
 const NUMBER_CHOICES: Partial<Record<InsertName, Record<string, readonly number[]>>> = { filter: { slope: FILTER_SLOPES } };

@@ -294,3 +294,12 @@ export function glissando(selected: readonly NoteEvent[], settings: GlissSetting
   }
   return { notes: out, count: path.length, landing: land, perSecond: 1 / spacing, fitted };
 }
+
+/**
+ * Why a sweep can't go on an instrument, or null when it can: one whose notes swell in over a second
+ * or more (`swellsIn`: the Bowed Vibraphone, the Swells) would play a sweep of short notes 30 dB or
+ * more under the note it lands on, so nothing is written rather than a sweep no one hears.
+ */
+export function sweepBlocked(def: { name: string; swellsIn?: boolean }): string | null {
+  return def.swellsIn ? `Notes on the ${def.name} swell in over a second or more, so a quick sweep on it can't be heard: put the glissando on a struck or plucked instrument (a harp, piano, bells...).` : null;
+}

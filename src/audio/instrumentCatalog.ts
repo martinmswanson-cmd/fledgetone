@@ -276,6 +276,11 @@ export interface InstrumentDef {
    * they play as recorded, not shortened (the closed hat) or a little lower (the open hat).
    */
   hatsAsRecorded?: boolean;
+  /**
+   * Its notes swell in over a second or more (a bow on a vibraphone's bar, a cymbal swell), so a
+   * quick run of short notes can't be heard: the Glissando tool won't write one on it.
+   */
+  swellsIn?: true;
   /** Its notes wobble at their clip's wobble rate (Clip.wobble), chosen in the piano roll */
   wobble?: boolean;
   /**
@@ -812,7 +817,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realBassClarinet: {
     key: 'realBassClarinet', name: 'Bass Clarinet (Real)', blurb: 'A recorded bass clarinet, every note at three loudnesses: dark, woody, suspense', color: '#16a34a', category: 'Orchestra', kind: 'sampled', range: realRange('bass-clarinet'),
-    samples: real('bass-clarinet', 0.3), gain: 6.8, room: -10, dynamics: true,
+    samples: real('bass-clarinet', 0.3), gain: 0.4, room: -10, dynamics: true,
   },
   realBassTrombone: {
     key: 'realBassTrombone', name: 'Bass Trombone (Real)', blurb: 'A recorded bass trombone, every note at three loudnesses: deep, heavy brass', color: '#b45309', category: 'Orchestra', kind: 'sampled', range: realRange('bass-trombone'),
@@ -860,11 +865,14 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     // (The tam-tams as loud as the Gong at the same velocity, by their loudest 100 ms; the cymbals'
     // swells and bowed cymbals peak about 2 dB under them, the bass drum's crescendos as loud as the
     // Concert Bass Drum's hits)
-    samples: ensemble([{ folder: 'cymbal-swells', from: 48, gain: 16 }, { folder: 'cymbal-swells', from: 55, gain: -5 }, { folder: 'cymbal-swells', from: 57, gain: 16 }, { folder: 'tam-tams', from: 60, gain: 0 }], 4), gain: 1.5,
+    samples: ensemble([{ folder: 'cymbal-swells', from: 48, gain: 16 }, { folder: 'cymbal-swells', from: 55, gain: -5 }, { folder: 'cymbal-swells', from: 57, gain: 16 }, { folder: 'tam-tams', from: 60, gain: 0 }], 4), gain: 1.5, swellsIn: true,
   },
   realCrotales: {
     key: 'realCrotales', name: 'Crotales (Real)', blurb: 'Recorded antique cymbals, two octaves of small, piercing bells: sparkle, magic, ice', color: '#f1f5f9', category: 'Mallets & Bells', kind: 'sampled', range: realRange('crotales', 0),
-    samples: real('crotales', 2), gain: 8.5,
+    // (As loud as the Glockenspiel from C6 to C7 at the same velocity, by their loudest 100 ms
+    // measured without the export's peak ceiling; tapered over the top octave, which pierces, to sit
+    // within about 3 dB of the Glockenspiel's quieter top)
+    samples: real('crotales', 2), gain: 4.5, taper: [96, 9],
   },
   realDidgeridoo: {
     key: 'realDidgeridoo', name: 'Didgeridoo (Real)', blurb: 'A recorded didgeridoo drone, held as long as the note: earthy, hypnotic', color: '#92400e', category: 'World', kind: 'sampled', range: [34, 40],
@@ -892,7 +900,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realAltoSax: {
     key: 'realAltoSax', name: 'Alto Sax (Real)', blurb: 'A recorded alto saxophone with vibrato, every note at three loudnesses: jazz, pop, soul', color: '#f59e0b', category: 'Winds & Brass', kind: 'sampled', range: realRange('alto-sax-vib'),
-    samples: real('alto-sax-vib', 0.25), gain: 3, room: -10, dynamics: true,
+    samples: real('alto-sax-vib', 0.25), gain: 0, room: -10, dynamics: true,
   },
   realBariSax: {
     key: 'realBariSax', name: 'Baritone Sax (Real)', blurb: 'A recorded 1920s baritone saxophone: big, buzzing low end', color: '#b45309', category: 'Winds & Brass', kind: 'sampled', range: realRange('baritone-sax'),
@@ -940,7 +948,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   // strike is at its loudest, so its held notes sit with the Glass Harp's
   realBowedVibraphone: {
     key: 'realBowedVibraphone', name: 'Bowed Vibraphone (Real)', blurb: 'A recorded vibraphone played with a bow: pure, glassy tones that swell in and hold, for ambient pads and film', color: '#a5b4fc', category: 'Mallets & Bells', kind: 'sampled', range: realRange('bowed-vibraphone'),
-    samples: real('bowed-vibraphone', 1.5), gain: -10,
+    samples: real('bowed-vibraphone', 1.5), gain: -10, swellsIn: true,
   },
   realHarpsichord: {
     key: 'realHarpsichord', name: 'Harpsichord (Real)', blurb: 'A recorded Flemish harpsichord: baroque, spooky, bright', color: '#d4a373', category: 'Keys & Synths', kind: 'sampled', range: realRange('harpsichord'),

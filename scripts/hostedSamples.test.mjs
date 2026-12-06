@@ -95,3 +95,15 @@ test('each note has every loudness layer and take (a sparse set: one near it), l
   }
 });
 
+
+test("the guide's size for Download all is what it fetches: the hosted recordings, the plugins and the retro recordings", async () => {
+  const { readFileSync } = await import('node:fs');
+  const { PLUGIN_FAMILIES } = await import('../src/audio/plugins/pluginCatalog.ts');
+  const { GPL_PLUGIN_FAMILIES } = await import('../src/audio/plugins/pluginCatalogGpl.ts');
+  const { RETRO_RECORDING_BYTES } = await import('../src/audio/soundfontSets.ts');
+  // (as downloadAllMb in recordingStore.ts works it out, for the published build, which has the GPL plugins)
+  const bytes = Object.values(HOSTED_SETS).reduce((a, s) => a + s.bytes, 0) + [...PLUGIN_FAMILIES, ...GPL_PLUGIN_FAMILIES].reduce((a, f) => a + f.bytes, 0) + RETRO_RECORDING_BYTES;
+  const guide = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'GUIDE.md'), 'utf8');
+  const said = Number(guide.match(/\*\*Download all\*\* fetches[^(]*\(about (\d+) MB/)?.[1]);
+  assert.equal(said, Math.round(bytes / 1e7) * 10);
+});

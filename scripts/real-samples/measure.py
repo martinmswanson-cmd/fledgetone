@@ -167,8 +167,8 @@ def main(only):
         plan = json.load(open(os.path.join(d, 'plan.json')))['files']
         if st['like']:
             out[st['folder']] = res = like(st, plan, d)
-            cents = ' '.join(f"{r['midi']}:{r['cents']:+.0f}" for r in sorted(res.values(), key=lambda r: r['midi']))
-            print(f"{st['folder']:20s} like {st['like']}: cents {cents}")
+            shown = ' '.join(f"{r['midi']}:{r['cents']:+.0f}" for r in sorted(res.values(), key=lambda r: r['midi']))
+            print(f"{st['folder']:20s} like {st['like']}: cents {shown}")
             json.dump(out, open('measure.json', 'w'), indent=1)
             continue
         if not st['pitched']:

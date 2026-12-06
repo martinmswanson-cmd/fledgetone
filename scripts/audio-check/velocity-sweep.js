@@ -11,9 +11,11 @@
 // over the notes the instruments share (arg.common: [lo, hi]), the fine sweep's levels, and the
 // held notes' worst click (the largest jump in the signal's slope against its neighbourhood),
 // from arg.clickFrom seconds into each held note (default 1: later, for notes that swell in).
+// Levels are as played: the stem's peak ceiling is set out of reach (peakCeilingDbtp) and it's written
+// as 32-bit float, else one loud note would turn the whole stem down and every level would read low.
 localStorage.setItem('bosBeatbox.welcomeSeen', 'true');
 const ex = await import('/src/audio/exportWav.ts');
-const { defaultTrackFx, DEFAULT_MASTER_FX } = await import('/src/store/timelineTypes.ts');
+const { barsToDuration, defaultTrackFx, DEFAULT_MASTER_FX } = await import('/src/store/timelineTypes.ts');
 const { INSTRUMENTS } = await import('/src/audio/instrumentCatalog.ts');
 const keys = arg.keys;
 const vels = arg.vels || [0.3, 0.6, 0.9];
@@ -55,7 +57,7 @@ for (const key of keys) {
   let at = 0;
   const clipNotes = events.map((e) => {
     const dur = e.kind === 'hold' ? hold / beat : len;
-    const n = { note: nn(e.m), startOffset: at / 4, duration: `${dur / 4}m`, velocity: e.v };
+    const n = { note: nn(e.m), startOffset: at / 4, duration: barsToDuration(dur / 4), velocity: e.v };
     e.start = at * beat;
     e.end = (at + dur) * beat;
     at += e.kind === 'hold' ? dur + 6 : gap;
@@ -68,7 +70,7 @@ for (const key of keys) {
   clips.push(mkClip('c' + key, key, 1, bars, clipNotes));
 }
 const bars = Math.max(...Object.values(plan).map((p) => p.bars));
-const stems = await ex.renderStems({ tracks, clips, bpm, swing: 0, masterFx: DEFAULT_MASTER_FX, startBar: 1, endBar: 1 + bars, ending: 'exact', sampleRate: sr, bypassMaster: true }, 16);
+const stems = await ex.renderStems({ tracks, clips, bpm, swing: 0, masterFx: DEFAULT_MASTER_FX, startBar: 1, endBar: 1 + bars, ending: 'exact', sampleRate: sr, bypassMaster: true, peakCeilingDbtp: 30 }, 32);
 const ctx = new OfflineAudioContext(1, 1, sr);
 const out = { missing };
 for (const { track, wav } of stems) {

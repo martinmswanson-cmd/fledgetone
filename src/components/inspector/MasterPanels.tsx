@@ -25,7 +25,7 @@ import { choosePlaybackMode, chosenPlaybackMode, PLAYBACK_MODE } from '../../aud
 import { outputLatencySeconds } from '../../audio/latency';
 import type { PlaybackMode } from '../../audio/playbackMode';
 import { AUTO_FREEZE_MIN_TRACKS, setAutoFreeze, useAutoFreeze } from '../../store/autoFreeze';
-import { clearRecordings, downloadAll, keptRecordings, recordingCount, type DownloadProgress } from '../../audio/recordingStore';
+import { clearRecordings, downloadAll, downloadAllMb, keptRecordings, recordingCount, type DownloadProgress } from '../../audio/recordingStore';
 import { FxSlider, InsertPanel } from './InsertFx';
 import { StorageStatus } from './StorageStatus';
 
@@ -544,7 +544,7 @@ export const OfflinePanel: React.FC = () => {
           <button
             type="button"
             onClick={() => void start()}
-            title="Download every instrument's recordings and the built-in plugins now (about 720 MB), so they all work offline"
+            title={`Download every instrument's recordings and the built-in plugins now (about ${downloadAllMb()} MB), so they all work offline`}
             className="flex-1 py-1 rounded border border-sky-400/60 bg-sky-500/15 text-sky-100 text-[11px] font-mono font-bold hover:bg-sky-500/25"
           >
             Download all

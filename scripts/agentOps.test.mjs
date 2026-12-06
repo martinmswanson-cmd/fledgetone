@@ -55,11 +55,11 @@ const CASES = {
     const c = s.clips.find((x) => x.id === BASS_CLIP);
     assert.equal(c.notes.length, b.clips.find((x) => x.id === BASS_CLIP).notes.length + 2);
     const added = c.notes.slice(-2);
-    assert.deepEqual(added.map((n) => [n.note, n.startOffset, n.duration, n.velocity]), [['D2', 0.5, '0.25m', 0.7], ['A#1', 1, '0.5m', 0.8]]);
+    assert.deepEqual(added.map((n) => [n.note, n.startOffset, n.duration, n.velocity]), [['D2', 0.5, '4n', 0.7], ['A#1', 1, '2n', 0.8]]);
   }],
   change_notes: [[{ op: 'change_notes', clipId: BASS_CLIP, notes: [{ id: song0.clips.find((c) => c.id === BASS_CLIP).notes[0].id, pitch: 'E2', length: 1, velocity: 0.5 }] }], (s) => {
     const n = s.clips.find((x) => x.id === BASS_CLIP).notes[0];
-    assert.deepEqual([n.note, n.duration, n.velocity], ['E2', '1m', 0.5]);
+    assert.deepEqual([n.note, n.duration, n.velocity], ['E2', '1n', 0.5]);
   }],
   remove_notes: [[{ op: 'remove_notes', clipId: BASS_CLIP, fromBar: 5, toBar: 6 }], (s, b) => {
     const before = b.clips.find((x) => x.id === BASS_CLIP);

@@ -58,7 +58,11 @@ export interface OrchestraPart {
   octave?: number;
   /** Always held, even when the rhythm is kept (a horn sustaining the middle voices) */
   held?: boolean;
-  /** Its notes this much as loud as the piano's (absent: 1) */
+  /**
+   * Its notes this much as loud as the piano's (absent: 1). Over 1, only up to a velocity of 0.9:
+   * past that the rest of the way to 1 is shared out (see playedVelocity), so the piano's loud notes
+   * still differ instead of all reaching full velocity.
+   */
   velocity?: number;
   /** Its track's level in dB (absent: 0) */
   volume?: number;
@@ -87,6 +91,21 @@ const UNDER_DB = 6;
 const UNDER_VELOCITY = 0.8;
 /** ...the low brass this much harder: its recordings are the quietest, its fader can't make up the rest. */
 const LOW_BRASS_VELOCITY = 1.25;
+
+/**
+ * A note's velocity in a part played `scale` times as loud as the piano. A plain multiple up to 0.9;
+ * past there (for a part played harder: from 0.72 at 1.25) the rest of the piano's range is spread
+ * over 0.9 to 1, so every velocity still gives its own. A multiple alone put every note from 0.8 up
+ * at full velocity, and a part's accents and swells by velocity were lost. A sketch's usual
+ * velocities (0.5 to 0.72) play as before, so the measured balance (QUIETER) holds.
+ */
+export function playedVelocity(velocity: number, scale: number): number {
+  const v = Math.min(1, Math.max(0, velocity));
+  const knee = 0.9 / scale;
+  const out = scale <= 1 || v <= knee ? v * scale : 0.9 + ((v - knee) * 0.1) / (1 - knee);
+  return Math.min(1, Math.max(0.05, Math.round(out * 1000) / 1000));
+}
+
 /**
  * How much quieter each added section's recording plays its part than the string part it doubles
  * does (dB, both tracks at 0 dB, at the velocities above): the mean over five sketches (triads under
@@ -493,7 +512,7 @@ export function orchestrate(notes: readonly NoteEvent[], { ensemble, keepRhythm 
           note: nameOf(foldInto(l.pitch + shift, range)),
           startOffset: l.start,
           duration: barsToDuration(end - l.start),
-          velocity: Math.min(1, Math.max(0.05, Math.round(l.velocity * scale * 1000) / 1000)),
+          velocity: playedVelocity(l.velocity, scale),
           ...keep,
         };
       })
