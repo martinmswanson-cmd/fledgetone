@@ -36,7 +36,7 @@ import { carriesState, swingReadsClip, type NoteMemory } from '../audio/noteMemo
 import { clipHasConditions } from '../store/noteChance';
 import { feelPartOf } from '../audio/mixCheck';
 import { stableJson } from './fingerprint';
-import { insertLabel, settingWord, valueWord } from './settingWords';
+import { insertLabel, settingWord, unsetWord, valueWord } from './settingWords';
 import { nm, plainNames } from './names';
 import { maxOf, minOf } from '../support/minMax';
 import { fitNoteCurves, fitNotesCurves } from '../store/noteExpression';
@@ -822,10 +822,15 @@ function settingChanges(x: unknown, y: unknown, trackName?: (id: string) => stri
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (k === 'on' || same(a[k], b[k])) continue;
     // (only the app's own words and numbers: a text an agent could have written is "changed", never shown)
-    const show = (v: unknown) => (v === undefined ? 'none' : k === 'source' && typeof v === 'string' && trackName ? trackName(v) : valueWord(k, v));
+    const show = (v: unknown) => (v === undefined ? unsetWord(k) : k === 'source' && typeof v === 'string' && trackName ? trackName(v) : valueWord(k, v));
     // (by its plain name: "low crossover", never the song file's "lowFreq")
     const name = settingWord(k);
     if (!name) continue;
+    // (a recorded room by what it is, never its sound's id)
+    if (k === 'room') {
+      out.push(`${name} ${b[k] === undefined ? 'set aside' : a[k] === undefined ? 'chosen' : 'changed'}`);
+      continue;
+    }
     const from = show(a[k]);
     const to = show(b[k]);
     // (a setting there wasn't before, an insert new to the track: its value alone, never "none to 300")

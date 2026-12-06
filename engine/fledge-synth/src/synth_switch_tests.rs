@@ -369,3 +369,57 @@ fn a_note_struck_a_moment_before_a_switch_keeps_sounding() {
         }
     }
 }
+
+/// A chord held on a preset with the multiband drive, then on your own sound (the drive off, its
+/// split left running mixed out: the chord never falls silent), then on Pad/Choir, chosen `late`
+/// samples further on, as the host does it: 5 ms faded out on the old sound, settle, 10 ms faded
+/// in. Both channels' largest sample step in the switch (its fade out and the 30 ms from it) over
+/// the largest in the new sound settled (350 to 740 ms on).
+fn click_after_band(late: usize) -> f32 {
+    let named = |n: &str| PRESETS.iter().find(|p| p.name == n).unwrap().values();
+    let mut s = Synth::new(SR);
+    s.set_tempo(120.0);
+    s.params = named("Bass/Crunch Formant");
+    for k in [45u8, 52, 57] {
+        s.midi(0x90, k, 100);
+    }
+    let (mut l, mut r) = (vec![], vec![]);
+    let run = |s: &mut Synth, n: usize, l: &mut Vec<f32>, r: &mut Vec<f32>| {
+        let mut left = n;
+        while left > 0 {
+            let f = left.min(BLOCK);
+            s.process(f);
+            l.extend_from_slice(&s.out[0][..f]);
+            r.extend_from_slice(&s.out[1][..f]);
+            left -= f;
+        }
+    };
+    run(&mut s, 24000, &mut l, &mut r);
+    s.params = p::defaults();
+    s.settle();
+    run(&mut s, 24000 + late, &mut l, &mut r);
+    let at = l.len();
+    s.params = named("Pad/Choir");
+    s.settle();
+    run(&mut s, 36000, &mut l, &mut r);
+    let (fo, fi) = (240, 480);
+    for k in at - fo..at + fi {
+        let g = if k < at { (0.5 * std::f32::consts::PI * (k + fo - at) as f32 / fo as f32).cos().powi(2) } else { (0.5 * std::f32::consts::PI * (k - at) as f32 / fi as f32).sin().powi(2) };
+        l[k] *= g;
+        r[k] *= g;
+    }
+    let step = |a: usize, b: usize| (a..b).map(|k| (l[k] - l[k - 1]).abs().max((r[k] - r[k - 1]).abs())).fold(0.0f32, f32::max);
+    step(at - fo, at + 1440) / step(at + 16800, at + 35520)
+}
+
+#[test]
+fn a_switch_after_a_sound_with_the_band_drive_does_not_click() {
+    // The band drive's split, left running mixed out while the chord played on, held the old
+    // sound: the notes' restart came out of its filters and all-pass as a swing of tens of ms
+    // (into the -1 dBFS ceiling), past the host's fade in, and Pad/Choir's chorus (just switched
+    // on, its lines empty) took it up at once and played it again 8 to 20 ms later: a click up to
+    // twice the new sound's own largest step, as often as not (switch-sweep's "undo to step 15"
+    // and "own sound -> Pad/Choir")
+    let worst = (0..24).map(|k| click_after_band(k * 48)).fold(0.0f32, f32::max);
+    assert!(worst < 1.25, "a click {worst:.2} times the new sound's own largest step");
+}

@@ -54,4 +54,8 @@ export function useKeepOnScreen(ref: RefObject<HTMLElement | null>, x: number, y
   });
 }
 
-export const menuClass = 'fixed z-50 w-60 py-1 rounded-md border border-forge-borderLight bg-forge-panelLight shadow-2xl text-xs font-mono';
+/**
+ * The menus' box. It scrolls inside the window when it's taller than it (a note clip's menu is
+ * taller than a laptop screen), since `useKeepOnScreen` can only move it, not shrink it.
+ */
+export const menuClass = 'fixed z-50 w-60 max-h-[calc(100vh-16px)] overflow-y-auto py-1 rounded-md border border-forge-borderLight bg-forge-panelLight shadow-2xl text-xs font-mono';

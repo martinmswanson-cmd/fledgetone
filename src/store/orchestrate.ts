@@ -2,7 +2,9 @@
  * Orchestrate: a piano sketch spread across the sections of an orchestra. The notes are shared out
  * into four voices (bass line, tenor, alto, soprano) by voice-leading, and each section plays a
  * voice (or two), moved by octaves into its range: strings alone, strings with French horn and a
- * low brass line under the bass, or strings with flute, clarinet and bassoon.
+ * low brass line under the bass, or strings with flute, clarinet and bassoon. The brass and
+ * woodwinds' tracks are set to sit a little under the string part each doubles (their recordings
+ * are far quieter: see QUIETER), and a part one player plays (a tuba, a flute) plays one note at a time.
  *
  * The voices: notes played at once (splitHands.ts playedTogether) are cut low to high into the four
  * voices where it costs least: each voice moving as little as it can from where it last played, a
@@ -13,8 +15,9 @@
  * all the bass's; a bass note is heard for a bar however short it's played, so an unpedalled left
  * hand rolling up from it goes to the tenor. A single line in one hand (a tune alone) stays in one
  * voice: the soprano, or the bass for a line all in the left hand. Every note goes to exactly one
- * voice. Notes that play on different passes (a step condition: 1st of 2, 2nd of 2) are voiced
- * apart, each with the notes that play every pass.
+ * voice. A chord inside one voice (divisi) costs more than a free voice reaching for the note, so
+ * every voice plays before one doubles up. Notes that play on different passes (a step condition:
+ * 1st of 2, 2nd of 2) are voiced apart, each with the notes that play every pass.
  *
  * Strings sustain: unless the rhythm is kept, a note struck again in a chord (a repeated chord) is
  * held on instead of struck again, and a note let go up to a bar before the voice's next one is
@@ -41,8 +44,8 @@ export type Ensemble = 'strings' | 'stringsBrass' | 'stringsWinds';
 /** The ensembles offered, with what each one adds (for the dialog). */
 export const ENSEMBLES: ReadonlyArray<{ id: Ensemble; label: string; hint: string }> = [
   { id: 'strings', label: 'Strings', hint: 'Double basses on the bass line, cellos and violas inside, violins on top.' },
-  { id: 'stringsBrass', label: 'Strings and brass', hint: 'The strings, with a French horn holding the middle voices and a tuba or trombone under the bass, quieter.' },
-  { id: 'stringsWinds', label: 'Strings and woodwinds', hint: 'The strings, with a flute an octave over the top line, and clarinet and bassoon inside.' },
+  { id: 'stringsBrass', label: 'Strings and brass', hint: 'The strings, with French horns holding the middle voices and a tuba or trombone under the bass, a little under the strings.' },
+  { id: 'stringsWinds', label: 'Strings and woodwinds', hint: 'The strings, with a flute an octave over the top line, and clarinet and bassoon inside, a little under the strings.' },
 ];
 
 /** One section's part: the instrument, the voices it plays and how. */
@@ -59,6 +62,11 @@ export interface OrchestraPart {
   velocity?: number;
   /** Its track's level in dB (absent: 0) */
   volume?: number;
+  /**
+   * One player to a voice, one note at a time: of notes struck together the lowest (a low brass
+   * line, a bassoon) or the top (a part on the upper voices), each let go where the next starts
+   */
+  solo?: 'low' | 'high';
 }
 
 /** A part with its notes. */
@@ -73,9 +81,30 @@ const STRINGS: readonly OrchestraPart[] = [
   { instrument: 'realDoubleBass', name: 'Double Basses', voices: ['bass'] },
 ];
 
-/** The brass and woodwinds sit this far under the strings (dB), and play this much softer. */
-const UNDER_DB = -5;
+/** The brass and woodwinds sit this far under the string part they double (dB). */
+const UNDER_DB = 6;
+/** The horn and woodwinds play this much softer than the piano (a darker recording)... */
 const UNDER_VELOCITY = 0.8;
+/** ...the low brass this much harder: its recordings are the quietest, its fader can't make up the rest. */
+const LOW_BRASS_VELOCITY = 1.25;
+/**
+ * How much quieter each added section's recording plays its part than the string part it doubles
+ * does (dB, both tracks at 0 dB, at the velocities above): the mean over five sketches (triads under
+ * a tune, a chorale, chords over octaves, an Alberti bass, a low tune), measured with
+ * scripts/audio-check/orchestra-levels.js. The horn, tuba and bassoon recordings are far quieter
+ * than the strings' (the double basses' the loudest of all), so a fixed few dB under left them
+ * unheard. Each part's track is turned up by the difference, less UNDER_DB, as far as a fader goes.
+ */
+const QUIETER: Partial<Record<InstrumentKey, number>> = {
+  realHorn: 10.6,
+  realTuba: 12.7,
+  realTrombone: 2.9,
+  realFlute: 4.8,
+  realClarinet: 4.4,
+  realBassoon: 9.4,
+};
+/** The track level (dB) that puts `key` UNDER_DB under the string part it doubles (a fader's +6 dB at most). */
+const levelFor = (key: InstrumentKey): number => Math.min(6, Math.round((QUIETER[key] ?? UNDER_DB) - UNDER_DB));
 
 /**
  * The low brass under the bass line: a tuba when the line sits low (its middle note under C3),
@@ -85,7 +114,8 @@ export function lowBrassFor(bass: readonly Pick<NoteEvent, 'note'>[]): Orchestra
   const ps = bass.map(notePitch).sort((a, b) => a - b);
   const middle = ps.length ? ps[Math.floor(ps.length / 2)] : 36;
   const tuba = middle < 48;
-  return { instrument: tuba ? 'realTuba' : 'realTrombone', name: tuba ? 'Tuba' : 'Trombone', voices: ['bass'], velocity: UNDER_VELOCITY, volume: UNDER_DB - 1 };
+  const instrument = tuba ? 'realTuba' : 'realTrombone';
+  return { instrument, name: tuba ? 'Tuba' : 'Trombone', voices: ['bass'], velocity: LOW_BRASS_VELOCITY, volume: levelFor(instrument), solo: 'low' };
 }
 
 /** The parts of an ensemble, top of the score first (woodwinds, brass, strings), for a sketch whose bass line is `bass`. */
@@ -94,12 +124,13 @@ export function partsFor(ensemble: Ensemble, bass: readonly Pick<NoteEvent, 'not
     case 'strings':
       return [...STRINGS];
     case 'stringsBrass':
-      return [{ instrument: 'realHorn', name: 'French Horn', voices: ['tenor', 'alto'], held: true, velocity: UNDER_VELOCITY, volume: UNDER_DB }, lowBrassFor(bass), ...STRINGS];
+      // (the horns: one player to each of the two voices)
+      return [{ instrument: 'realHorn', name: 'French Horn', voices: ['tenor', 'alto'], held: true, velocity: UNDER_VELOCITY, volume: levelFor('realHorn'), solo: 'high' }, lowBrassFor(bass), ...STRINGS];
     case 'stringsWinds':
       return [
-        { instrument: 'realFlute', name: 'Flute', voices: ['soprano'], octave: 12, velocity: UNDER_VELOCITY, volume: UNDER_DB + 1 },
-        { instrument: 'realClarinet', name: 'Clarinet', voices: ['alto'], velocity: UNDER_VELOCITY, volume: UNDER_DB },
-        { instrument: 'realBassoon', name: 'Bassoon', voices: ['tenor'], velocity: UNDER_VELOCITY, volume: UNDER_DB },
+        { instrument: 'realFlute', name: 'Flute', voices: ['soprano'], octave: 12, velocity: UNDER_VELOCITY, volume: levelFor('realFlute'), solo: 'high' },
+        { instrument: 'realClarinet', name: 'Clarinet', voices: ['alto'], velocity: UNDER_VELOCITY, volume: levelFor('realClarinet'), solo: 'high' },
+        { instrument: 'realBassoon', name: 'Bassoon', voices: ['tenor'], velocity: UNDER_VELOCITY, volume: levelFor('realBassoon'), solo: 'low' },
         ...STRINGS,
       ];
   }
@@ -107,9 +138,16 @@ export function partsFor(ensemble: Ensemble, bass: readonly Pick<NoteEvent, 'not
 
 /** What a voice pays for a new note while it still holds one (semitones moved): the free voice is the likelier one. */
 const BUSY = 4;
-/** What each note past the first costs a voice at one moment (a chord inside a section: divisi). */
-const DIVISI = 6;
-/** What a note costs in a voice on the other hand's side (the left hand leans to bass and tenor). */
+/**
+ * What each note past the first costs a voice at one moment (a chord inside a section: divisi).
+ * More than a free voice reaching for a note pays, so a left-hand triad under a tune fills bass,
+ * tenor and alto, not bass and two notes in the tenor with the alto left out.
+ */
+const DIVISI = 20;
+/**
+ * What a note costs in a voice on the other hand's side while that voice still holds a note (the
+ * left hand leans to bass and tenor); a free voice takes either hand's note.
+ */
 const OTHER_HAND = 6;
 /** What a note costs a voice it would cross: under a note a lower voice still holds, or over a higher one's. */
 const CROSS = 8;
@@ -180,7 +218,7 @@ function voicesOf(notes: readonly NoteEvent[], hands: Hands): number[] {
       for (let i = from; i < to; i++) {
         const p = ps[i];
         cost += Math.abs(p - at[v]) + (busy[v] ? BUSY : 0);
-        if (leftHand && leftHand.has(notes[group[i]]) !== v < 2) cost += OTHER_HAND;
+        if (leftHand && busy[v] && leftHand.has(notes[group[i]]) !== v < 2) cost += OTHER_HAND;
         if (heard.some((h) => (h.voice < v && h.pitch > p) || (h.voice > v && h.pitch < p))) cost += CROSS;
         if (i === k - 1 && top && v !== 3) cost += OUTER;
         if (i === 0 && low && v !== 0) cost += OUTER;
@@ -366,6 +404,21 @@ function onePerPitch(lines: readonly Line[], join: boolean): Line[] {
 }
 
 /**
+ * A voice's notes for one player (a tuba, a bassoon): of notes struck together only the lowest
+ * (`low`) or the top (`high`), and each note let go where the next one starts.
+ */
+function oneAtATime(lines: readonly Line[], keep: 'low' | 'high'): Line[] {
+  const out: Line[] = [];
+  for (const l of [...lines].sort((a, b) => a.start - b.start || (keep === 'low' ? a.pitch - b.pitch : b.pitch - a.pitch))) {
+    const prev = out[out.length - 1];
+    if (prev && l.start <= prev.start + EPS) continue;
+    if (prev && prev.end > l.start) prev.end = l.start;
+    out.push(l);
+  }
+  return out;
+}
+
+/**
  * Semitones (whole octaves) that move the most of `pitches` into `[lo, hi]`; of moves as good, the
  * smallest (up before down).
  */
@@ -416,7 +469,12 @@ export function orchestrate(notes: readonly NoteEvent[], { ensemble, keepRhythm 
   for (const part of partsFor(ensemble, layers.flatMap((l) => l.voices.bass))) {
     const hold = !keepRhythm || !!part.held;
     // (the horn holds every note struck again, the strings a chord struck again)
-    const voiced = layers.flatMap((l) => part.voices.flatMap((v) => (hold ? sustained(l.voices[v], part.held ? undefined : l.chords) : asPlayed(l.voices[v]))));
+    const voiced = layers.flatMap((l) =>
+      part.voices.flatMap((v) => {
+        const lines = hold ? sustained(l.voices[v], part.held ? undefined : l.chords) : asPlayed(l.voices[v]);
+        return part.solo ? oneAtATime(lines, part.solo) : lines;
+      })
+    );
     const lines = part.voices.length > 1 ? onePerPitch(voiced, hold) : voiced;
     if (!lines.length) continue;
     const range = INSTRUMENTS[part.instrument].range;
