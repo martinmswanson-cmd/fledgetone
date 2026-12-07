@@ -30,6 +30,7 @@ REPOS = {
     'shiny': 'sfzinstruments/karoryfer.shinyguitar',  # CC0
     'darkblue': 'sfzinstruments/karoryfer.black-and-blue-basses',  # CC0
     'salamander': 'sfzinstruments/SalamanderGrandPiano',  # CC BY 3.0: credit Alexander Holm
+    'bigcat': 'sfzinstruments/karoryfer-bigcat.cello',  # CC0, played by Kamila Borowiak
 }
 
 # How each kind of note is measured and cut:
@@ -61,7 +62,7 @@ def note_midi(name):
 
 def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=None, hi=None, retune=True, bend=True,
       pitched=True, even=True, kit=None, tail=False, sparse=False, sf2=None, iowa=None, xloop=False, steady=False, made=None,
-      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None, held=15, trim_start=None):
+      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None, held=15, trim_start=None, leave=None):
     """
     One set. `sources` is a list of (regex, octave[, midi function[, (lo, hi)[, layer map]]]): the regex matches a file's path in
     the repo, with the named groups `note` (or `index` plus a `midi` function), `layer` and,
@@ -116,12 +117,16 @@ def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=Non
     first comes within 4 dB of its body (`match`), faded in over 30 ms. For a soft roll that
     creeps in over most of a second where the same drum's loud roll starts at once (matched only
     over their bodies, a short soft note would sound far quieter than its velocity says).
+    `leave` (an `iowa` set) lists recordings iowa.py leaves out, as '<loudness> <MIDI>' ('mf 88'):
+    a held note that swells in over its first second where the note's other loudnesses don't, so
+    played short it sounds far quieter than they do, and held it grows louder than the loud one.
+    The note's nearest other loudness stands in for it (convert.py), as for a note held_flaw finds.
     """
     return {'folder': folder, 'repo': repo, 'sources': sources, 'layers': layers, 'kind': kind,
             'takes': takes, 'every': every, 'cap': cap or KINDS[kind]['cap'], 'lo': lo, 'hi': hi, 'retune': retune, 'bend': bend,
             'pitched': pitched, 'even': even, 'kit': kit, 'tail': tail, 'sparse': sparse, 'sf2': sf2,
             'iowa': iowa, 'xloop': xloop, 'steady': steady, 'made': made, 'stereo': stereo, 'keep_start': keep_start,
-            'files': files, 'fade': fade, 'like': like, 'match': match, 'held': held, 'trim_start': trim_start}
+            'files': files, 'fade': fade, 'like': like, 'match': match, 'held': held, 'trim_start': trim_start, 'leave': leave}
 
 
 NOTE = r'(?P<note>[A-Ga-g][#sb]?-?\d)'
@@ -147,6 +152,11 @@ OCT_VOICE = -1
 # sound mostly from their close microphones, the overheads 3 dB under (the snare has one on each
 # head), the cymbals mostly from the overheads, as their close microphones sit right on them.
 RUSTY = 'Samples/{folder}/{{mic}}/{prefix}_vl{{layer}}_rr{{take}}.flac'
+#: The Big Drums' kick: the 24" kick without its damping. Both it and the damped one (the studio
+#: kit's) boom at about 30 Hz with no clicks as they die away; undamped it rings on longer (40 dB
+#: down in 0.35 to 0.58 s against 0.24 to 0.31 s) and its boom sits lower (30 to 60 Hz 2 to 4 dB over
+#: 60 to 100 Hz, where the damped one's are level), a big drum's rather than a band's
+BIG_KICK = ('kick_24_nodamp/kick', 'k_nodamp')
 VIRT = 'Samples/{{mic}}/{piece}/{{mic}}_{piece}_{art}_vl{{layer}}'
 UNRULY = 'Samples/{piece}/{{mic}}/rr{{take}}/{name}_vl{{layer}}_rr{{take}}.flac'
 KITS = {
@@ -235,6 +245,21 @@ KITS = {
         (51, 'Samples/perc/mid/whistle/Main_BallWhistle_Short-00{take}.wav', {'mid': 0}, -3),
         (56, 'Samples/perc/{mic}/agogo/Agogo_Low_v{layer}_rr{take}_{Mic}.wav', {'mid': 0}, 7),
     ]},
+    # Big drums for film and game music, from Big Rusty Drums as the studio kit: the 24" kick, the
+    # 22" floor tom's rim struck with a stick (a click on the wood), the 22" and 18" toms and the
+    # 14" tom struck with soft mallets (a big drum's boom, a smaller drum's light high strokes).
+    # On the drum rows a drummer's battle and tribal patterns play: kick, rim, low, middle and high;
+    # and on the hat rows, to keep time where another kit's hats would, clicks on the kick's hoop
+    # and on its shell
+    'big-drums': {'repo': 'rustydrums', 'layers': 4, 'takes': 2, 'pieces': [
+        (36, RUSTY.format(folder=BIG_KICK[0], prefix=BIG_KICK[1]), {'kick': 3, 'oh': 0}),
+        (37, RUSTY.format(folder='tom_22/rc', prefix='t22_rc'), {'cl': 3, 'oh': 0}),
+        (42, RUSTY.format(folder='kick_24/rc', prefix='k_rc'), {'cl': 3, 'oh': 0}),
+        (46, RUSTY.format(folder='kick_24/sc', prefix='k_sc'), {'cl': 3, 'oh': 0}),
+        (41, RUSTY.format(folder='tom_22/mallet', prefix='t22_m'), {'cl': 3, 'oh': 0}),
+        (45, RUSTY.format(folder='tom_18/mallet', prefix='t18_m'), {'cl': 3, 'oh': 0}),
+        (48, RUSTY.format(folder='tom_14/mallet', prefix='t14_m'), {'cl': 3, 'oh': 0}),
+    ]},
 }
 
 # The orchestral percussion kit's and the rolls' loudness maps: how each instrument's files name
@@ -271,6 +296,8 @@ SWELLS = [
     # 25 to 30 dB under them)
     (rf'{SI}/Suspended Cymbal 1/susCymb1_bow_20', 59),
 ]
+#: The bell tree's strokes (VCSL numbers them 1 to 10, five kept) by key, from E4
+BELL_TREE_KEYS = {1: 64, 3: 65, 4: 66, 6: 67, 10: 68}
 TAMTAM_KEYS = [('40tamtam.ff', 60), ('28tamtam.ff', 61), ('40tamtam.bow', 62), ('20windgong.ff', 63)]
 # The same recordings' vibraphone played with a bow, every note from C3 to F6 (named by the note
 # they sound), one loudness
@@ -404,6 +431,10 @@ SETS = [
     S('violin', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Strings/violin2012/Violin.arco.mono.1644.1.zip', xloop=True, steady=True),
     S('viola', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Strings/viola2012/Viola.arco.mono.1644.1.zip', xloop=True, steady=True),
     S('cello', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Strings/cello2012/Cello.arco.mono.1644.1.zip', xloop=True, steady=True),
+    # One cello's short strokes (Karoryfer x bigcat cello, CC0): every minor third, mf and f, two
+    # takes each. The library names its notes an octave under the pitch they sound (its "A2" is
+    # 221 Hz), and cuts each about 0.7 s in, 25 dB under its peak: given the rest of its decay
+    S('solo-cello-staccato', 'bigcat', [(rf'Samples/staccato/{NOTE}_(?P<layer>mf|f)_(?P<take>[12])\.wav', 1)], ['mf', 'f'], 'short', cap=1.5, tail=True),
     S('contrabass', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Strings/doublebass2012/Bass.arco.mono.1644.1.zip', xloop=True, steady=True),
     # A nylon-string classical guitar by the University of Iowa (iowa.py): every semitone from the
     # low E to the high B, pp, mf and ff, plucked in an anechoic room (the app adds the room)
@@ -422,7 +453,13 @@ SETS = [
     # in an anechoic room (the app adds the room): the soprano sax with vibrato, alto and bass
     # flutes, bass clarinet
     S('soprano-sax', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/sopranosaxophone/SopSax.Vib.zip', xloop=True),
-    S('alto-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/altoflute/AltoFlute.zip', xloop=True),
+    # (the alto flute's loudnesses matched over the note's body, as the clarinet's, and five takes
+    # that swell in left out: its E6 at mf rises 17 dB over its first second, so held it came out
+    # 10 dB louder than the loud one; its A4 at pp and G5 at mf rise 9 to 11 dB; and its B5 and C6
+    # at mf, which the soft notes play too, peak 4 dB over the loud ones, so played medium-loud
+    # they came out no louder than played medium-soft)
+    S('alto-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/altoflute/AltoFlute.zip', xloop=True,
+      match=(0.05, 0.8), leave=['mf 88', 'pp 69', 'mf 79', 'mf 83', 'mf 84']),
     S('bass-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/bassflute/BassFlute.zip', xloop=True),
     S('bass-clarinet', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/bassclarinet/BassClarinet.zip', xloop=True),
     S('bass-trombone', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Brass/basstrombone/BassTrombone.zip', xloop=True),
@@ -504,6 +541,11 @@ SETS = [
       [''], 'ringing', cap=20.0, retune=False, pitched=False, even='peak', fade=3.0,
       files=[f'{TAMTAMS}{name}.stereo.aif' for name, _ in TAMTAM_KEYS]),
     # (the crotales' two channels are one microphone's, identical)
+    # A bell tree's strokes (VCSL): the bells struck in a run from the top down, five strokes of one
+    # loudness, one a key from E4 (MIDI 64, above the tam-tams), each as loud at its loudest as the
+    # others (recorded about 43 dB under full scale)
+    S('bell-tree', 'vcsl', [(rf'{SI}/Bell Tree/Stroke/BellTree_Stroke_(?P<index>\d+)_Mid(?P<layer>)\.wav', 0, lambda i: BELL_TREE_KEYS[i])],
+      [''], 'ringing', cap=6.0, retune=False, pitched=False, even='peak'),
     S('crotales', 'iowa-mis', [(CROTALES + r'Crotale\.ff\.(?P<note>[A-G]b?[678])(?P<layer>)\.stereo\.aif', 0)],
       [''], 'ringing', cap=6.0, stereo=False, files=[f'{CROTALES}Crotale.ff.{n}.stereo.aif' for n in CROTALE_NOTES]),
     # ---- more guitars, bass, mallets and keys for film and game music ----
@@ -537,6 +579,7 @@ SETS = [
     S('latin-percussion', 'virtuosity', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='latin-percussion'),
     S('percussion-extras', 'virtuosity', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='percussion-extras'),
     S('brush-kit', 'unruly', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='brush-kit'),
+    S('big-drums', 'rustydrums', [], ['1', '2', '3', '4'], 'ringing', cap=3.0, retune=False, pitched=False, even=False, kit='big-drums'),
 ]
 
 

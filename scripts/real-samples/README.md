@@ -27,7 +27,9 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   and a mark tree struck (`orchestral-percussion`), the bass drum, toms, snare (snares on and
   off), suspended cymbal and triangle rolled (`percussion-rolls`, with the bass drum's and the
   cymbal's roll endings, `percussion-rolls-release`), the timpani rolled (`timpani-rolls`), and
-  cymbal swells, bass drum crescendos and bowed cymbals (`cymbal-swells`).
+  cymbal swells, bass drum crescendos and bowed cymbals (`cymbal-swells`), and a bell tree's
+  strokes (`bell-tree`: five of them, the bells struck in a run from the top down, recorded about
+  43 dB under full scale and each brought to the same loudness at its loudest, `even='peak'`).
 - Karoryfer Lecolds: electric guitars ([Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars),
   [Emily Guitar](https://github.com/sfzinstruments/karoryfer.emilyguitar)), the baritone saxophone
   ([Bear Sax](https://github.com/sfzinstruments/karoryfer.bear-sax)),
@@ -39,8 +41,13 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   the fingers (the darker of [Black And Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses),
   "darkblack": every third note from its low B at four loudnesses, two takes each,
   `bass-darkblack`), both with the library's own release sounds (`guitar-archtop-release`,
-  `bass-darkblack-release`), the studio drum kit
-  ([Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums)), the brush kit
+  `bass-darkblack-release`), the studio drum kit and the big drums
+  ([Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums); `big-drums`: the
+  24" kick without its damping and clicks on its hoop and shell, the 22" tom's rim struck with a
+  stick, and the 22", 18" and 14" toms struck with soft mallets), a cello's short strokes ([Karoryfer x bigcat cello](https://github.com/sfzinstruments/karoryfer-bigcat.cello),
+  with bigcat instruments, played by Kamila Borowiak: its staccato, every minor third at mf and f,
+  two takes each, named an octave under the pitch they sound and cut off about 0.7 s in while still
+  ringing, so given the rest of their decay, `tail`; `solo-cello-staccato`), the brush kit
   ([Unruly Drums](https://github.com/sfzinstruments/karoryfer.unruly-drums)) and the solo
   voice (the "a" vowel of the [legato vocal tutorial](https://github.com/sfzinstruments/legato_vocal_tutorial)),
   all CC0.
@@ -133,7 +140,7 @@ python3 /path/to/bos-beat-box/scripts/real-samples/levels.py          # after co
 
 Each script takes set names to work on just those (`fetch.py --list harp` shows what a set would
 fetch). `SHOW_TRIM=1 convert.py ...` prints how much each note was evened out. The drum kits are
-mixed instead of fetched: run `kit.py studio-kit` (or `session-kit`, `brush-kit`, `latin-percussion`, `percussion-extras`) before measuring and converting them. The Iowa
+mixed instead of fetched: run `kit.py studio-kit` (or `session-kit`, `brush-kit`, `latin-percussion`, `percussion-extras`, `big-drums`) before measuring and converting them. The Iowa
 strings and guitar are fetched by `iowa.py` instead (`iowa.py violin cello nylon-guitar ...`,
 about 720 MB of zips; each is deleted once split).
 
@@ -160,7 +167,10 @@ about 720 MB of zips; each is deleted once split).
   loudness, where the note lies lowest on it (a semitone to a fifth over the open string, so
   neighbouring notes share a tone). A bowed note shorter than 1.6 s, or whose first half second
   stands over 6 dB above the rest (an accent that dies away, which some notes were played as),
-  is left out for the note's other loudnesses to stand in. Some soft wind notes (the bass
+  is left out for the note's other loudnesses to stand in, as is a held note `sets.py` lists in
+  its set's `leave` (one that swells in over its first second where the note's other loudnesses
+  don't: the alto flute's E6 at mf rises 17 dB, so held it grew 10 dB louder than the loud one).
+  Some soft wind notes (the bass
   clarinet's, the saxophones', the alto flute's) have up to 1.5 s of the room's rumble, mostly
   under 30 Hz, before them: a held note starts where it does with the rumble taken out (under 0.7
   of the scale's lowest note), and its level is measured from where it comes in, so the rumble
