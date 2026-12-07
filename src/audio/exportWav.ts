@@ -34,7 +34,6 @@ import type { TrackStrip } from './effects/trackStrip';
 import { createInstrument, trackInstrumentOptions } from './instruments';
 import { exactSumsIn, settleSums } from './exactSums';
 import { deliverEnded, endedOnTimeIn } from './endedOnTime';
-import { nativeInputOf } from './nativeNodes';
 import { renderParts, trackCost } from './renderParts';
 import type { TrackInstrument } from './instruments';
 import { createClipSchedule } from './scheduler';
@@ -1050,7 +1049,8 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
   source.connect(split);
   split.connect(dry, 0, 0);
   split.connect(dry, 1, 1);
-  dry.connect(nativeInputOf(mix.compressor));
+  // (Into compIn: the master EQ, when it's on, plays the sum as it plays the bus live)
+  dry.connect(mix.compIn);
   source.start(0);
   const rendered = await abortable(native.startRendering(), opts.signal).finally(() => {
     source.disconnect();

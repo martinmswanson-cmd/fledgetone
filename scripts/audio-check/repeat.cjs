@@ -22,10 +22,11 @@
 //   KEYS ones.
 // - FX: inserts, each switched on alone on a reference instrument (FX_KEY, default reeseBass;
 //   the Pump on a kick-led pair; "reverb:hall" and the like: the Reverb in that room, its
-//   pre-delay a 1/16 note). Default: every insert, and the Reverb in each of its rooms; "none"
+//   pre-delay a 1/16 note; "peq:steep" and "peq:tilt": the Pro EQ with steep cuts, with a tilt).
+//   Default: every insert, and the Reverb in each of its rooms; "none"
 //   for none. LONG_FX: inserts (or "all") the same way under LONG's notes. Default: none.
 // - STARTERS: starter songs, their first STARTER_BARS bars (default 8). Default:
-//   lofi,latin,celtic,plaza,eastern; "none" for none.
+//   lofi,latin,celtic,plaza,eastern,lofi+eq ("+eq": with a master EQ on); "none" for none.
 // THREADS sets how many parts a mix may render in at once (1: in one piece; default: the
 // browser's choice). Each line also carries a hash of the render, so two runs of this script (say
 // with THREADS=1 and without) can be compared too. PAGES (default 2) also renders every case once
@@ -40,7 +41,7 @@ try { playwright = require('playwright'); } catch { playwright = require('/opt/n
 const APP = process.env.APP_URL || 'http://localhost:5200/';
 const RUNS = Math.max(2, Number(process.env.RUNS || 2));
 const list = (v, fallback) => (v === undefined || v === '' ? fallback : v === 'none' ? [] : v.split(','));
-const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'reverb:hall', 'reverb:plate', 'reverb:church', 'reverb:studio', 'human', 'peq', 'mbc', 'bassDrive', 'saturate', 'monoLow'];
+const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'reverb:hall', 'reverb:plate', 'reverb:church', 'reverb:studio', 'human', 'peq', 'peq:steep', 'peq:tilt', 'mbc', 'bassDrive', 'saturate', 'monoLow'];
 
 // In the page: build case `c`, render it `runs` times, and compare
 const RENDER = async ({ c, runs, threads }) => {
@@ -95,17 +96,24 @@ const RENDER = async ({ c, runs, threads }) => {
     echo: { on: true, time: '1/8d', feedback: 0.4, tone: 6000, pingPong: true, mix: 0.35 }, reverb: { on: true, decay: 2.2, preDelay: 20, tone: 9000, mix: 0.3 },
     human: { on: true, timing: 0.5, dynamics: 0.5, pitch: 0.5 }, mbc: { ...T.defaultTrackFx().mbc, on: true },
     peq: { on: true, bands: T.defaultPeqBands().map((b, i) => ({ ...b, on: true, gain: i % 2 ? 6 : -4 })) },
+    // Steep cuts (several filters a band) and a tilt (two shelves), eight bands in all
+    'peq:steep': { on: true, bands: [{ on: true, type: 'lowcut', freq: 90, gain: 0, q: 0.7071, slope: 48 }, { on: true, type: 'bell', freq: 400, gain: 4, q: 1.5 }, { on: true, type: 'notch', freq: 1200, gain: 0, q: 6 }, { on: true, type: 'highcut', freq: 4000, gain: 0, q: 2, slope: 36 }, { on: true, type: 'lowcut', freq: 40, gain: 0, q: 0.7071, slope: 24 }, { on: true, type: 'bell', freq: 2500, gain: -3, q: 1 }, { on: true, type: 'highshelf', freq: 8000, gain: 2, q: 0.7 }, { on: true, type: 'lowshelf', freq: 150, gain: 2, q: 0.7 }] },
+    'peq:tilt': { on: true, bands: [{ on: true, type: 'tilt', freq: 900, gain: 8, q: 1 }, { on: true, type: 'highcut', freq: 9000, gain: 0, q: 0.7071, slope: 24 }] },
     bassDrive: { ...defaultBassDrive(), on: true }, saturate: { on: true, amount: 0.6, mix: 0.7 }, monoLow: { on: true, freq: 150 },
   };
 
   let song;
   if (c.kind === 'starter') {
     const { createStarter } = await import('/src/store/starters.ts');
-    const p = createStarter(c.id);
-    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx: p.masterFx ?? T.DEFAULT_MASTER_FX, master: p.master };
+    // ("lofi+eq": the starter with a master EQ, steep cuts and a tilt among its bands)
+    const [id, withEq] = c.id.split('+');
+    const p = createStarter(id);
+    const eq = { on: true, bands: [{ on: true, type: 'lowcut', freq: 35, gain: 0, q: 0.7071, slope: 24 }, { on: true, type: 'tilt', freq: 1000, gain: -2.5, q: 1 }, { on: true, type: 'bell', freq: 3000, gain: -2, q: 2 }, { on: true, type: 'highcut', freq: 17000, gain: 0, q: 0.7071, slope: 48 }] };
+    const master = withEq === 'eq' ? { ...T.normalizeMasterSettings(p.master), eq } : p.master;
+    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx: p.masterFx ?? T.DEFAULT_MASTER_FX, master };
   } else if (c.kind === 'insert') {
     const [fxKey, room] = c.fx.split(':');
-    const t = track('t', c.key, { fx: { ...T.defaultTrackFx(), [fxKey]: room ? { ...ON[fxKey], roomStyle: room, preSync: '1/16' } : ON[fxKey] } });
+    const t = track('t', c.key, { fx: { ...T.defaultTrackFx(), [fxKey]: ON[c.fx] ?? (room ? { ...ON[fxKey], roomStyle: room, preSync: '1/16' } : ON[fxKey]) } });
     const tracks = [t];
     const clips = [clip('c', 't', c.bars ? gaps(c.key, c.bars) : isDrumKind(c.key) ? beat() : phrase(c.key), c.bars || 4)];
     // The Pump follows a kit's kick
@@ -188,7 +196,7 @@ const LONG = { bars: Number(process.env.LONG_BARS || 40), every: Math.max(1, Num
     ...(process.env.LONG === undefined ? keys : expand(list(process.env.LONG, []))).map((key) => ({ kind: 'long', key, ...LONG, label: `long:${key}` })),
     ...list(process.env.FX, INSERTS).map((fx) => ({ kind: 'insert', key: fxKey, fx, label: `${fxKey}+${fx}` })),
     ...list(process.env.LONG_FX, []).flatMap((fx) => (fx === 'all' ? INSERTS : [fx])).map((fx) => ({ kind: 'insert', key: fxKey, fx, ...LONG, label: `long:${fxKey}+${fx}` })),
-    ...list(process.env.STARTERS, ['lofi', 'latin', 'celtic', 'plaza', 'eastern']).map((id) => ({ kind: 'starter', id, bars: Number(process.env.STARTER_BARS || 8), label: `starter:${id}` })),
+    ...list(process.env.STARTERS, ['lofi', 'latin', 'celtic', 'plaza', 'eastern', 'lofi+eq']).map((id) => ({ kind: 'starter', id, bars: Number(process.env.STARTER_BARS || 8), label: `starter:${id}` })),
   ];
   const threads = process.env.THREADS ? Number(process.env.THREADS) : undefined;
   const results = new Map();

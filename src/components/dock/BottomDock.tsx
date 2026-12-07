@@ -4,22 +4,22 @@ import { LauncherPanel } from '../timeline/LauncherPanel';
 import { useUiStore, type DockTab } from '../../store/uiStore';
 import { MixerPanel } from '../timeline/MixerPanel';
 import { useTimelineStore } from '../../store/timelineStore';
-import { PeqEditor } from '../inspector/PeqEditor';
+import { MasterPeqEditor, TrackPeqEditor } from '../inspector/PeqEditor';
 import { MbcControls } from '../inspector/MbcPanel';
 import { GamePanel } from '../timeline/GamePreview';
 import { SfxMakerPanel } from '../sfx/SfxMakerPanel';
 import { VideoPanel } from '../video/VideoPanel';
 
 /**
- * The dock under the timeline: the Mixer, the Game tools, the
- * Video tools and the sound effects maker as tabs, like the bottom panel of a desktop DAW. Drag
+ * The dock under the timeline: the Mixer, the Launcher, the EQ (a track's or the master's), the
+ * Game tools, the Video tools and the sound effects maker as tabs, like the bottom panel of a desktop DAW. Drag
  * its top edge to make it taller or shorter; the tab and height are remembered in this browser.
  */
 
 const TABS: ReadonlyArray<{ id: DockTab; label: string; icon: React.ReactNode; title: string; buttonId: string }> = [
   { id: 'mixer', label: 'Mixer', icon: <SlidersVertical className="w-3.5 h-3.5" />, title: "Mixer: every track's fader, meter, pan and sends side by side", buttonId: 'btn-mixer' },
   { id: 'launcher', label: 'Launcher', icon: <Grid3x3 className="w-3.5 h-3.5" />, title: 'Clip launcher: loops in a grid of tracks and scenes, launched live on the bar to jam out an arrangement', buttonId: 'btn-launcher' },
-  { id: 'eq', label: 'EQ & Dynamics', icon: <AudioLines className="w-3.5 h-3.5" />, title: "The selected track's Pro EQ and multiband compressor, big", buttonId: 'btn-eq' },
+  { id: 'eq', label: 'EQ & Dynamics', icon: <AudioLines className="w-3.5 h-3.5" />, title: "The selected track's Pro EQ and multiband compressor, or the master EQ, big", buttonId: 'btn-eq' },
   { id: 'game', label: 'Game', icon: <Gamepad2 className="w-3.5 h-3.5" />, title: 'Game preview: switch between sections and layers live, the way adaptive game music does', buttonId: 'btn-game' },
   { id: 'video', label: 'Video', icon: <Clapperboard className="w-3.5 h-3.5" />, title: 'Video tools: the reference video, its cuts and dialogue, hit points, and markers for editors', buttonId: 'btn-video-tools' },
   { id: 'sfx', label: 'Sound FX', icon: <AudioWaveform className="w-3.5 h-3.5" />, title: 'Sound effects maker: UI, combat, pickup, magic and retro sounds, jingles and ambience loops for games, alone or as a matching set', buttonId: 'btn-sfx' },
@@ -42,10 +42,67 @@ const Content: React.FC<{ tab: DockTab }> = ({ tab }) => {
   }
 };
 
-/** The selected track's Pro EQ and multiband compressor, with room to work. */
+/** Whether the EQ tab edits the selected track or the master. */
+const EqTargetSwitch: React.FC = () => {
+  const target = useUiStore((s) => s.eqTarget);
+  const choice = (id: 'track' | 'master', label: string, title: string) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={target === id}
+      onClick={() => useUiStore.getState().setEqTarget(id)}
+      title={title}
+      className={`px-2 py-0.5 text-[10px] font-mono font-bold ${target === id ? 'bg-cyan-400 text-black' : 'text-forge-muted hover:text-forge-text'}`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div role="radiogroup" aria-label="EQ of" className="flex rounded border border-forge-border overflow-hidden shrink-0">
+      {choice('track', 'TRACK', "The selected track's Pro EQ and multiband compressor")}
+      {choice('master', 'MASTER', 'The master EQ: the whole mix, before the glue compressor')}
+    </div>
+  );
+};
+
+/** The master EQ, with room to work. */
+const MasterEqDock: React.FC = () => {
+  const on = useTimelineStore((s) => !!s.master.eq?.on);
+  return (
+    <div className="grid gap-4 p-3">
+      <section className="flex flex-col gap-2 min-w-0" aria-label="Master EQ">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase text-forge-muted">
+          <EqTargetSwitch />
+          <span className="text-forge-text font-bold normal-case">Master</span> EQ
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label={`Master EQ ${on ? 'on' : 'off'}`}
+            onClick={() => useTimelineStore.getState().setMasterEq({ on: !on }, true)}
+            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${on ? 'bg-cyan-400 border-cyan-400 text-black' : 'border-forge-border text-forge-muted hover:text-forge-text'}`}
+          >
+            {on ? 'ON' : 'OFF'}
+          </button>
+          <span className="normal-case">· the whole mix, before the glue; the spectrum is the final output</span>
+        </div>
+        <MasterPeqEditor height={230} big />
+      </section>
+    </div>
+  );
+};
+
+/** The selected track's Pro EQ and multiband compressor (or the master EQ), with room to work. */
 const TrackEqDock: React.FC = () => {
+  const target = useUiStore((s) => s.eqTarget);
   const track = useTimelineStore((s) => s.tracks.find((t) => t.id === s.selectedTrackId) ?? s.tracks[0]);
-  if (!track) return <p className="p-3 text-xs text-forge-muted">Add a track first.</p>;
+  if (target === 'master') return <MasterEqDock />;
+  if (!track)
+    return (
+      <div className="flex items-center gap-2 p-3 text-xs text-forge-muted">
+        <EqTargetSwitch /> Add a track first.
+      </div>
+    );
   const set = useTimelineStore.getState().setTrackFx;
   const toggle = (effect: 'peq' | 'mbc', on: boolean) => {
     useTimelineStore.getState().checkpoint();
@@ -59,12 +116,13 @@ const TrackEqDock: React.FC = () => {
   return (
     <div className="grid gap-4 p-3 2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <section className="flex flex-col gap-2 min-w-0" aria-label="Pro EQ">
-        <div className="flex items-center gap-2 text-[11px] font-mono uppercase text-forge-muted">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase text-forge-muted">
+          <EqTargetSwitch />
           <span className="w-2 h-2 rounded-full" style={{ background: track.color }} />
           <span className="text-forge-text font-bold normal-case">{track.name}</span> Pro EQ {sw(!!track.fx.peq?.on, 'peq', 'Pro EQ')}
           <span className="normal-case">· select another track to edit its EQ</span>
         </div>
-        <PeqEditor track={track} height={230} big />
+        <TrackPeqEditor track={track} height={230} big />
       </section>
       <section className="flex flex-col gap-2 min-w-0" aria-label="Multiband compressor">
         <div className="flex items-center gap-2 text-[11px] font-mono uppercase text-forge-muted">Multiband compressor {sw(!!track.fx.mbc?.on, 'mbc', 'Multiband')}</div>
@@ -111,7 +169,8 @@ export const BottomDock: React.FC = () => {
           className="h-1.5 cursor-ns-resize bg-forge-border/40 hover:bg-cyan-500/50 transition-colors"
         />
       )}
-      <div className="flex items-center gap-1 px-2 border-b border-forge-border" role="tablist" aria-label="Bottom panel tabs">
+      {/* (Scrolls sideways when the window is narrower than the tabs, a phone's, rather than widening the page) */}
+      <div className="flex items-center gap-1 px-2 border-b border-forge-border overflow-x-auto min-w-0" role="tablist" aria-label="Bottom panel tabs">
         {TABS.map((t) => {
           const active = open && tab === t.id;
           return (

@@ -7,7 +7,8 @@
 import { controlRun, planControlEvents, type ControlRun } from '../controlEvents';
 import * as Tone from 'tone';
 import { nativeOutputOf } from '../nativeNodes';
-import { pumpHears, type AutomationParam, type GateRate, type PumpTrigger, type Track } from '../../store/timelineTypes';
+import { pumpHears, type AutomationParam, type GateRate, type PeqBand, type PumpTrigger, type Track } from '../../store/timelineTypes';
+import { listenFilterOf } from '../peq';
 import { shapePoints } from './duckShape';
 import { GATE_TICKS } from '../../store/timelineTypes';
 import { activeLanes, parseParam, specOf } from '../automation';
@@ -30,7 +31,7 @@ import {
   createLightEq3,
   createLightMbc,
   createLightPeq,
-  peqActiveBands,
+  peqActiveStages,
   type LightMbc,
   type LightPeq,
   createLightFilter,
@@ -122,8 +123,15 @@ export interface TrackStrip {
   spectrum: (out: Float32Array) => number;
   /** The track's sound now, its last samples into `out` (as many as fit, up to 4096); returns how many (0 while asleep). */
   waveform: (out: Float32Array) => number;
+  /** The track's sound as it comes in, before its effects (the Pro EQ's Pre spectrum), like `spectrum`. Built on first use. */
+  inputSpectrum: (out: Float32Array) => number;
   /** The multiband compressor's gain reduction per band now (dB), or null when it's off. */
   mbcReduction: () => [number, number, number] | null;
+  /**
+   * Hear only the part of the sound one Pro EQ band works on (listenFilterOf in peq.ts), after the
+   * EQ; null to hear it all again. Live only: monitoring, like solo, never saved or exported.
+   */
+  listenPeq: (band: PeqBand | null) => void;
   /** The song's tempo, which the Delay insert's echoes follow. */
   setTempo: (bpm: number) => void;
   /** Play into `target` (a bus track's strip input) instead of where it plays now (the master bus at first). */
@@ -421,7 +429,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
    */
   /** Let go of the screen's analysers (asleep, nothing reaches them) */
   const taps = new Set<() => void>();
-  const screenTap = (fftSize: number, smoothing?: number) => {
+  const screenTap = (fftSize: number, smoothing?: number, from: Tone.ToneAudioNode | AudioNode = duck) => {
     let node: AnalyserNode | null = null;
     let lastRead = 0;
     let timer = 0;
@@ -432,7 +440,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         return;
       }
       try {
-        Tone.disconnect(duck, node);
+        Tone.disconnect(from, node);
       } catch {
         // The strip was let go
       }
@@ -442,7 +450,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     taps.add(() => {
       if (!node) return;
       try {
-        Tone.disconnect(duck, node);
+        Tone.disconnect(from, node);
       } catch {
         // The strip was let go
       }
@@ -454,7 +462,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         node = raw.createAnalyser();
         node.fftSize = fftSize;
         if (smoothing !== undefined) node.smoothingTimeConstant = smoothing;
-        duck.connect(node as unknown as Tone.InputNode);
+        Tone.connect(from, node);
       }
       if (!timer) timer = window.setTimeout(check, 500);
       return node;
@@ -462,11 +470,19 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   };
   const meterTap = screenTap(512);
   const spectrumTap = screenTap(4096, 0.75);
+  /** The sound coming in, before the inserts (the Pro EQ's Pre spectrum): only while it's shown */
+  const inputSpectrumTap = screenTap(4096, 0.75, head);
 
   let distortion: LightDistortion | null = null;
   let bassDrive: BassDriveUnit | null = null;
   let eq: LightEq3 | null = null;
   let peq: LightPeq | null = null;
+  /**
+   * The Pro EQ's band listen (listenPeq): one filter after the EQ that lets through only the part
+   * of the sound the band works on. Live only, made while someone listens: an export builds its
+   * strips from the song, which never has it.
+   */
+  let peqListen: (Unit & { filter: BiquadFilterNode }) | null = null;
   let mbc: LightMbc | null = null;
   /** The bus inserts (busInserts.ts): Saturation after the dynamics, Mono bass at the end of the inserts. */
   let saturate: SaturationInsert | null = null;
@@ -633,6 +649,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     if (bassDrive) next.push(bassDrive);
     if (eq) next.push(eq);
     if (peq) next.push(peq);
+    if (peqListen) next.push(peqListen);
     if (compressorUnit) next.push(compressorUnit);
     if (mbc) next.push(mbc);
     if (saturate) next.push(saturate);
@@ -1002,6 +1019,32 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       if (awake) dryLink.retarget(target);
       output = target;
     },
+    listenPeq: (band) => {
+      // Live only (an export's strip is never asked)
+      if (!barrier) return;
+      if (!band) {
+        if (!peqListen) return;
+        const old = peqListen;
+        peqListen = null;
+        rewire([old]);
+        return;
+      }
+      const want = listenFilterOf(band);
+      const nyquist = raw.sampleRate / 2;
+      if (peqListen && peqListen.filter.type === want.type) {
+        const at = now();
+        smoothSet(peqListen.filter.frequency, Math.min(want.freq, nyquist - 1), at, 0.01);
+        smoothSet(peqListen.filter.Q, want.q, at, 0.01);
+        return;
+      }
+      const filter = raw.createBiquadFilter();
+      filter.type = want.type;
+      filter.frequency.value = Math.min(want.freq, nyquist - 1);
+      filter.Q.value = want.q;
+      const old = peqListen;
+      peqListen = { input: filter, output: filter, filter, dispose: () => filter.disconnect() };
+      rewire(old ? [old] : []);
+    },
     // (The browser's own node: a plugin's node, which it plays into, is one too)
     keyTap: () => nativeOutputOf(merge as unknown as Tone.ToneAudioNode),
     sleep: (asleep) => {
@@ -1069,12 +1112,12 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         version++;
       }
 
-      const peqBands = fx.peq?.on ? peqActiveBands(fx.peq.bands) : 0;
-      if (peqBands > 0) {
-        // A band switched on or off: a new EQ with a filter per band that's on (see createLightPeq)
-        const fresh = !peq || peq.count !== peqBands;
+      const peqFilters = fx.peq?.on ? peqActiveStages(fx.peq.bands) : 0;
+      if (peqFilters > 0) {
+        // A band switched on or off, a slope or a tilt: a new EQ with the filters the bands need (see createLightPeq)
+        const fresh = !peq || peq.count !== peqFilters;
         if (fresh && peq) retired.push(peq);
-        if (fresh) peq = createLightPeq(peqBands);
+        if (fresh) peq = createLightPeq(peqFilters);
         peq!.set(fx.peq!.bands, fresh ? 0 : ramp);
       } else if (peq) {
         retired.push(peq);
@@ -1273,6 +1316,15 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       if (out.length >= node.frequencyBinCount) node.getFloatFrequencyData(out.subarray(0, node.frequencyBinCount) as Float32Array<ArrayBuffer>);
       return node.frequencyBinCount;
     },
+    inputSpectrum: (out) => {
+      if (!awake) {
+        out.fill(-Infinity);
+        return Math.min(out.length, 2048);
+      }
+      const node = inputSpectrumTap();
+      if (out.length >= node.frequencyBinCount) node.getFloatFrequencyData(out.subarray(0, node.frequencyBinCount) as Float32Array<ArrayBuffer>);
+      return node.frequencyBinCount;
+    },
     waveform: (out) => {
       if (!awake) return 0;
       const node = spectrumTap();
@@ -1353,7 +1405,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       dryLink.dispose();
       sends.forEach((x) => x.out.dispose());
       tailDelay?.dispose();
-      [...leaving, distortion, bassDrive, eq, peq, mbc, saturate, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
+      [...leaving, distortion, bassDrive, eq, peq, peqListen, mbc, saturate, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
       [barrier, left, split, right, merge, far?.shelf, far?.trim].forEach((n) => n?.disconnect());
     },
   };

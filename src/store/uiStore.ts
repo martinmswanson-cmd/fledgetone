@@ -82,6 +82,9 @@ interface UiState {
   guide: string | null;
   paletteOpen: boolean;
   inspectorTab: 'track' | 'master';
+  /** What the dock's EQ tab edits: the selected track's Pro EQ or the master EQ */
+  eqTarget: 'track' | 'master';
+  setEqTarget: (target: 'track' | 'master') => void;
   dockTab: DockTab;
   dockOpen: boolean;
   dockHeight: number;
@@ -142,6 +145,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   guide: null,
   paletteOpen: false,
   inspectorTab: 'track',
+  eqTarget: 'track',
+  setEqTarget: (eqTarget) => set({ eqTarget }),
   dockTab: dock.tab,
   dockOpen: dock.open,
   dockHeight: dock.height,

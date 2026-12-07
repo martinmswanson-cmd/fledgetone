@@ -1,5 +1,5 @@
 /**
- * The Master tab of the Inspector: the loudness meter, the glue, the OTT and stereo width inserts,
+ * The Master tab of the Inspector: the loudness meter, the master EQ, the glue, the OTT and stereo width inserts,
  * the Level and the clipper before the limiter, the reference track and the mix check, the playback buffering choice and the browser's audio delay, and the instruments kept for offline use (with whether the browser keeps this storage).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import type { GlueStyle } from '../../store/timelineTypes';
 import { GLUE_STYLES, onClipperReading } from '../../audio/effects/masterChain';
 import { CLIPPER_CEILING_MIN, CLIPPER_DRIVE_MAX, defaultClipper } from '../../audio/effects/clipper';
 import { ReferencePanel } from './ReferencePanel';
+import { MasterEqPanel } from './PeqEditor';
 import { MixCheckPanel } from './MixCheckPanel';
 import { formatDbtp, formatLufs, NORMALIZE_TARGET_LUFS } from '../../audio/loudness';
 
@@ -576,6 +577,7 @@ export const OfflinePanel: React.FC = () => {
 export const MasterPanels: React.FC = () => (
   <div className="flex flex-col gap-3">
     <LoudnessPanel />
+    <MasterEqPanel />
     <GluePanel />
     <OttPanel />
     <WidthPanel />
