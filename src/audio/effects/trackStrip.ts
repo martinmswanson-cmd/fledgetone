@@ -128,8 +128,9 @@ export interface TrackStrip {
   /** The multiband compressor's gain reduction per band now (dB), or null when it's off. */
   mbcReduction: () => [number, number, number] | null;
   /**
-   * Hear only the part of the sound one Pro EQ band works on (listenFilterOf in peq.ts), after the
-   * EQ; null to hear it all again. Live only: monitoring, like solo, never saved or exported.
+   * Hear only the part of the sound one Pro EQ band works on (listenFilterOf in peq.ts), as it
+   * comes into the EQ (before any band cuts it); null to hear it all again. Live only:
+   * monitoring, like solo, never saved or exported.
    */
   listenPeq: (band: PeqBand | null) => void;
   /** The song's tempo, which the Delay insert's echoes follow. */
@@ -478,9 +479,11 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   let eq: LightEq3 | null = null;
   let peq: LightPeq | null = null;
   /**
-   * The Pro EQ's band listen (listenPeq): one filter after the EQ that lets through only the part
-   * of the sound the band works on. Live only, made while someone listens: an export builds its
-   * strips from the song, which never has it.
+   * The Pro EQ's band listen (listenPeq): one filter that lets through only the part of the sound
+   * the band works on. It takes the EQ's place in the chain while it's there, so it hears the sound
+   * the EQ would get: a band already cut, or a cut, is heard as it comes in, not as what's left of
+   * it. (The EQ itself stays built, out of the chain, and comes back with a crossfade.) Live only,
+   * made while someone listens: an export builds its strips from the song, which never has it.
    */
   let peqListen: (Unit & { filter: BiquadFilterNode }) | null = null;
   let mbc: LightMbc | null = null;
@@ -648,8 +651,8 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     if (distortion) next.push(distortion);
     if (bassDrive) next.push(bassDrive);
     if (eq) next.push(eq);
-    if (peq) next.push(peq);
     if (peqListen) next.push(peqListen);
+    else if (peq) next.push(peq);
     if (compressorUnit) next.push(compressorUnit);
     if (mbc) next.push(mbc);
     if (saturate) next.push(saturate);

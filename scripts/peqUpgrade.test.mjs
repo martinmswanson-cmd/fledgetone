@@ -20,6 +20,9 @@ register(
 const { bandDb, peqDb, stagesOf, peqStageCount, butterworthQs, coefficients, listenFilterOf, BIQUAD_TYPE } = await import('../src/audio/peq.ts');
 const T = await import('../src/store/timelineTypes.ts');
 const { serializeProject, parseProject } = await import('../src/store/project.ts');
+const { freezeFingerprint } = await import('../src/store/freeze.ts');
+const { readFileSync } = await import('node:fs');
+const src = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 const near = (a, b, tol = 0.05) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
 const cut = (type, freq, slope, q = Math.SQRT1_2) => ({ on: true, type, freq, gain: 0, q, ...(slope ? { slope } : {}) });
@@ -206,4 +209,27 @@ test('a master EQ edit is a change of the master settings, even while the EQ is 
   assert.equal(T.sameMasterSettings(b, { ...a, eq: { ...eq, on: true } }), false);
   assert.equal(T.sameMasterSettings(b, { ...a, eq: { on: false, bands: T.defaultPeqBands() } }), true);
   assert.equal(T.sameMasterSettings({ ...a, eq: { on: true, bands: [cut('lowcut', 30, 24)] } }, { ...a, eq: { on: true, bands: [cut('lowcut', 30)] } }), false);
+});
+
+test('what the editor writes is what a reopened song has: a frozen track stays current', () => {
+  // The editor spreads a patch onto a band, so it hands the store a slope of 12, or a bell that
+  // kept the slope it had as a cut. The store keeps neither: setTrackFx and setMaster put every
+  // edit through the file's own repair, so the song in memory, the file and the song reopened
+  // are the same, and so is the fingerprint a freeze was made with.
+  const store = src('src/store/timelineStore.ts');
+  assert.match(store, /setTrackFx: \(id, effect, patch, record = false\) => \{\s*updateTrack\(id, \(t\) => \(\{ fx: normalizeTrackFx\(/);
+  assert.match(store, /const setMaster = [^]*?const master = normalizeMasterSettings\(next\(s\.master\)\);/);
+  const song = parseProject(oldSong());
+  const edited = song.tracks[0].fx.peq.bands.map((b, i) => (i === 0 ? { ...b, type: 'lowcut', slope: 12 } : i === 1 ? { ...b, type: 'bell', slope: 24 } : i === 2 ? { ...b, type: 'highcut', slope: 48 } : b));
+  const track = { ...song.tracks[0], fx: T.normalizeTrackFx({ ...song.tracks[0].fx, peq: { ...song.tracks[0].fx.peq, bands: edited } }) };
+  const live = { ...song, tracks: [track] };
+  assert.equal('slope' in track.fx.peq.bands[0], false);
+  assert.equal('slope' in track.fx.peq.bands[1], false);
+  assert.equal(track.fx.peq.bands[2].slope, 48);
+  const reopened = parseProject(JSON.parse(JSON.stringify(serializeProject(live))));
+  assert.deepEqual(reopened.tracks[0].fx.peq, track.fx.peq);
+  assert.equal(freezeFingerprint(reopened.tracks[0], reopened), freezeFingerprint(track, live));
+  // And the master EQ, through normalizeMasterSettings
+  const master = T.normalizeMasterSettings({ ...song.master, eq: { on: true, bands: edited } });
+  assert.deepEqual(parseProject(JSON.parse(JSON.stringify(serializeProject({ ...song, master })))).master.eq, master.eq);
 });

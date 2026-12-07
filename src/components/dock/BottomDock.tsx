@@ -169,32 +169,36 @@ export const BottomDock: React.FC = () => {
           className="h-1.5 cursor-ns-resize bg-forge-border/40 hover:bg-cyan-500/50 transition-colors"
         />
       )}
-      {/* (Scrolls sideways when the window is narrower than the tabs, a phone's, rather than widening the page) */}
-      <div className="flex items-center gap-1 px-2 border-b border-forge-border overflow-x-auto min-w-0" role="tablist" aria-label="Bottom panel tabs">
-        {TABS.map((t) => {
-          const active = open && tab === t.id;
-          return (
-            <button
-              key={t.id}
-              id={t.buttonId}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              title={t.title}
-              onClick={() => (active ? setDockOpen(false) : openDock(t.id))}
-              className={`h-9 px-3 flex items-center gap-1.5 text-xs font-mono border-b-2 -mb-px transition-colors ${
-                active ? 'border-cyan-400 text-cyan-100' : 'border-transparent text-forge-muted hover:text-forge-text'
-              }`}
-            >
-              {t.icon}
-              {t.label}
-            </button>
-          );
-        })}
+      <div className="flex items-center gap-1 px-2 border-b border-forge-border">
+        {/* The tabs scroll sideways when the window is narrower than they are (a phone's) rather than
+            widening the page; only sideways, so no scrollbar shows beside them on a desktop. The row
+            sits 1 px over the border under it, so the open tab's line covers it. */}
+        <div className="flex-1 min-w-0 flex items-center gap-1 -mb-px overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Bottom panel tabs">
+          {TABS.map((t) => {
+            const active = open && tab === t.id;
+            return (
+              <button
+                key={t.id}
+                id={t.buttonId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                title={t.title}
+                onClick={() => (active ? setDockOpen(false) : openDock(t.id))}
+                className={`h-9 px-3 shrink-0 whitespace-nowrap flex items-center gap-1.5 text-xs font-mono border-b-2 transition-colors ${
+                  active ? 'border-cyan-400 text-cyan-100' : 'border-transparent text-forge-muted hover:text-forge-text'
+                }`}
+              >
+                {t.icon}
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
         <button
           type="button"
           onClick={() => setDockOpen(!open)}
-          className="ml-auto h-7 w-7 flex items-center justify-center rounded text-forge-muted hover:text-forge-text hover:bg-white/10"
+          className="shrink-0 h-7 w-7 flex items-center justify-center rounded text-forge-muted hover:text-forge-text hover:bg-white/10"
           title={open ? 'Hide the bottom panel' : 'Show the bottom panel'}
           aria-label={open ? 'Hide the bottom panel' : 'Show the bottom panel'}
         >
