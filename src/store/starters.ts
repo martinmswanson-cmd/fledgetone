@@ -9,7 +9,7 @@ import type { InstrumentKey } from '../audio/instrumentCatalog';
 import { swellLane } from './swell';
 import { midiOf, nameOf } from './noteTools';
 import { presetPatch } from './synthPatch';
-import { DEFAULT_MASTER_FX, durationToBars, withStableIds } from './timelineTypes';
+import { DEFAULT_MASTER_FX, defaultMasterSettings, durationToBars, withStableIds } from './timelineTypes';
 import type { Clip, ClipExpression, MasterFx, MasterSettings, PeqBand, Track } from './timelineTypes';
 import type { Step } from './demoSong';
 import { maxOf } from '../support/minMax';
@@ -325,14 +325,26 @@ const BUILDERS: Record<StarterId, () => ProjectSnapshot> = {
 };
 
 /**
- * A fresh copy of a starter. Its ids are the same every time (withStableIds), so every copy plays
- * and exports exactly alike: the Human insert's drift, and the recordings it picks, follow them.
+ * How a new song plays (File › New…, blank or from a starter, and Pocket's start screen): every
+ * track expressive, and the master keeping its lows in the middle (Mono below 120 Hz), as a club
+ * or a phone needs. Older projects opened later keep their own sound.
+ */
+export function asNewSong(p: ProjectSnapshot): ProjectSnapshot {
+  return { ...p, tracks: p.tracks.map((t) => ({ ...t, expressive: true })), master: { ...(p.master ?? defaultMasterSettings()), monoLow: true } };
+}
+
+/**
+ * A fresh copy of a starter, as New… opens it (asNewSong: expressive, mono lows), so what is
+ * measured and checked here is what's heard. Its ids are the same every time (withStableIds), so
+ * every copy plays and exports exactly alike: the Human insert's drift, and the recordings it
+ * picks, follow them.
  */
 export function createStarter(id: StarterId): ProjectSnapshot {
   return withStableIds(`starter_${id}`, () => {
     const p = withGlue(id, wholeSong(withSwells(inRange(withSeats(recorded(BUILDERS[id]()))))));
-    // Last, the level: each starter brought to its group's loudness (see startersLoudness.ts)
-    return trimMix(ownVibrato(p), starterTrimDb(id));
+    // Last, the level: each starter brought to its group's loudness (see startersLoudness.ts),
+    // measured as it plays once opened
+    return trimMix(asNewSong(ownVibrato(p)), starterTrimDb(id));
   });
 }
 

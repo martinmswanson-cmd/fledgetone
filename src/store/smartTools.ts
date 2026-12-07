@@ -558,7 +558,7 @@ export const ACCOMP_STYLES: ReadonlyArray<{ id: AccompStyle; name: string; detai
   { id: 'strum', name: 'Strummed guitar', detail: 'Down, down-up, up, down-up: campfires, villages, travel', instrument: 'guitar', track: 'Strums' },
   { id: 'fingerpick', name: 'Fingerpicked guitar', detail: 'The thumb alternating root and fifth on the beats, three fingers on the chord between, left to ring: folk, film, quiet rooms', instrument: 'realNylonGuitar', track: 'Fingerpicking' },
   { id: 'gliss', name: 'Harp glissando', detail: 'A sweep up the chord on each change: wonder, magic, reveals', instrument: 'realHarp', track: 'Harp sweeps' },
-  { id: 'harpArp', name: 'Harp arpeggios', detail: 'Rolling up two octaves of the chord and back, every string left to ring: dreams, wonder, ethereal title screens', instrument: 'realHarp', track: 'Harp arpeggios' },
+  { id: 'harpArp', name: 'Harp arpeggios', detail: 'Rolling up each chord from its root, to two octaves and back on a long chord, every string left to ring: dreams, wonder, ethereal title screens', instrument: 'realHarp', track: 'Harp arpeggios' },
   { id: 'ostinato', name: 'String ostinato (3+3+2)', detail: 'Driving 16ths on root and fifth, accented 3+3+2: battles, chases', instrument: 'realViolinsShort', track: 'Ostinato' },
   { id: 'sparkle', name: 'Sparkle', detail: 'A few high chord notes here and there: stars, ice, fairy lights', instrument: 'realCelesta', track: 'Sparkle' },
   { id: 'fanfare', name: 'Horn fanfare', detail: 'A triplet pickup, then up the chord to the octave: heroes, titles, victories', instrument: 'realHorn', track: 'Fanfare' },

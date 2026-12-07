@@ -235,8 +235,9 @@ type WithoutNotes<T> = Omit<T, 'notes'> & { notes?: undefined; x?: Array<[number
 
 /**
  * The song as a link carries it: settings at their defaults left out, notes as bytes. Each clip's
- * (then each stinger's) notes in time order (notes at the same time in the clip's own order: the
- * Human insert drifts them together by the first one, see scheduler.ts), four numbers each: how far after the one before (in
+ * (then each stinger's, then each editable arpeggio's chords) notes in time order (notes at the
+ * same time in the clip's own order: the Human insert drifts them together by the first one, see
+ * scheduler.ts), four numbers each: how far after the one before (in
  * ticks), which pitch and which length (from the song's lists of them), and the velocity in
  * hundredths. A note's own expression stays in the JSON, by the note's place in that order, and
  * so does its chance and condition (`y`: { chance?, cond? }; see noteChance.ts).
@@ -271,18 +272,20 @@ function pack(data: Data): Uint8Array<ArrayBuffer> {
     const { x, y } = writeNotes(owner.notes);
     return { ...owner, notes: undefined, ...(x.length ? { x } : {}), ...(y.length ? { y } : {}) };
   };
-  // A clip's editable arpeggio (clipArp.ts): its chords as bytes too, just after the clip's
-  // notes (their curves and chances in its own `x` and `y`), and the picked ones (`only`) by place
-  const lessArp = (clip: Data['clips'][number]) => {
-    const packed = lessNotes(clip);
-    if (!clip.arp) return packed;
-    const { order, x, y } = writeNotes(clip.arp.source);
-    const at = new Map(order.map((n, i) => [n.id, i]));
-    const only = clip.arp.only?.flatMap((id) => (at.has(id) ? [at.get(id)!] : []));
-    return { ...packed, arp: { ...clip.arp, source: undefined, ...(only ? { only } : {}), ...(x.length ? { x } : {}), ...(y.length ? { y } : {}) } };
-  };
-  const clips = data.clips.map(lessArp);
+  const plain = data.clips.map(lessNotes);
   const stingers = data.stingers?.map(lessNotes);
+  // A clip's editable arpeggio (clipArp.ts): its chords as bytes too, after every clip's and
+  // stinger's notes (one block per arpeggio, in clip order), their curves and chances in its own
+  // `x` and `y`, and the picked ones (`only`) by place. At the end, an app from before arpeggios
+  // stops reading before them and opens every clip with its own notes (it drops `arp` itself)
+  const clips = plain.map((packed, i) => {
+    const { arp } = data.clips[i];
+    if (!arp) return packed;
+    const { order, x, y } = writeNotes(arp.source);
+    const at = new Map(order.map((n, k) => [n.id, k]));
+    const only = arp.only?.flatMap((id) => (at.has(id) ? [at.get(id)!] : []));
+    return { ...packed, arp: { ...arp, source: undefined, ...(only ? { only } : {}), ...(x.length ? { x } : {}), ...(y.length ? { y } : {}) } };
+  });
   const fx = defaultTrackFx();
   const tracks = data.tracks.map((t) => ({ ...(lessDefaults({ ...t, fx: undefined }, TRACK_DEFAULTS) as object), ...(t.fx ? { fx: lessDefaults(t.fx, fx) ?? {} } : {}) }));
   const json = new TextEncoder().encode(JSON.stringify({ ...data, format: undefined, tracks, clips, stingers, p: pitches, l: lengths }));
@@ -336,18 +339,18 @@ function unpack(bytes: Uint8Array): { raw: unknown; leftOut: number } {
     if (kept) leftOut += past;
     return { ...owner, x: undefined, y: undefined, notes };
   };
-  // A clip's arpeggio's chords follow its notes (see pack); a clip past the most a song has reads past them
-  const withArp = (owner: WithoutNotes<{ notes: Note[] }>, kept: boolean) => {
-    const clip = withNotes(owner, kept);
-    const arp: unknown = (owner as { arp?: unknown }).arp;
-    if (!isPlain(arp)) return clip;
-    const { notes: source } = readNotes(kept ? MAX_CLIP_NOTES : 0, arp.x, arp.y);
-    const only = Array.isArray(arp.only) ? arp.only.flatMap((i) => (typeof i === 'number' && source[i] ? [source[i].id] : [])) : undefined;
-    return { ...clip, arp: { ...arp, x: undefined, y: undefined, source, ...(only ? { only } : {}) } };
-  };
   const list = (v: unknown) => (Array.isArray(v) ? (v as Array<WithoutNotes<{ notes: Note[] }>>) : []);
-  const clips = list(raw.clips).map((c, i) => withArp(c, i < SONG_CAPS.clips));
+  const plain = list(raw.clips).map((c, i) => withNotes(c, i < SONG_CAPS.clips));
   const stingers = list(raw.stingers).map((st, i) => withNotes(st, i < SONG_CAPS.stingers));
+  // Then the arpeggios' chords, one block per clip that has one, in clip order (see pack); a clip
+  // past the most a song has reads past them
+  const clips = plain.map((clip, i) => {
+    const arp: unknown = (clip as { arp?: unknown }).arp;
+    if (!isPlain(arp)) return clip;
+    const { notes: source } = readNotes(i < SONG_CAPS.clips ? MAX_CLIP_NOTES : 0, arp.x, arp.y);
+    const only = Array.isArray(arp.only) ? arp.only.flatMap((k) => (typeof k === 'number' && source[k] ? [source[k].id] : [])) : undefined;
+    return { ...clip, arp: { ...arp, x: undefined, y: undefined, source, ...(only ? { only } : {}) } };
+  });
   const fx = defaultTrackFx();
   const tracks = (Array.isArray(raw.tracks) ? raw.tracks : []).map((t) => {
     const track = withDefaults(t, TRACK_DEFAULTS);

@@ -665,7 +665,7 @@ first, and `omitted` says what):
 | `sections` | `[{name, fromBar, toBar}]`, from the markers (or every 4 or 8 bars without any) |
 | `tracks` | `[{id, name, instrument: {key, name, category}, role, volumeDb, pan, mute, solo, reverbSend, delaySend, distance?, eq?, output?, sends?, inserts: [{insert, settings}], automation: [{param, label, fromBar, toBar, pointCount, points}], synthPreset?, folder?, stemGroup?, mixTrack?}]`. `role` is drums, bass, pad, lead, fx or other; `inserts` lists those that are on, with the settings that differ from their defaults |
 | `clips` | `[{id, trackId, name, startBar, lengthBars, kind: "notes" \| "audio" \| "takes", notes, range?, linkedTo?}]`: `notes` is how many, `range` the lowest to highest pitch ("C2-G3") or the drum rows |
-| `master` | `{levelDb, glue, ott, width, loud?, clipper?, monoLow}` |
+| `master` | `{levelDb, glue, ott, width, loud?, clipper?, monoLow, eq?}`. `eq` is the master EQ, `{on: false}` or `{on: true, bands: [{on, type, freq, gain, q, slope?}]}` (absent: never used); it can be read but not set |
 | `omitted` | What was left out to stay small |
 
 It never holds sounds, video or plugin settings. `get_notes` gives notes as

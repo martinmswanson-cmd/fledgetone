@@ -2,7 +2,8 @@
  * How loud each starter song plays: a loudness target for each group of starters, and the
  * measured trim (in dB) that brings each starter to its group's target, so switching from one
  * starter to another doesn't jump in level. createStarter applies the trim (trimMix) as the last
- * step, after the recorded swaps, the swells and the glue.
+ * step, after the recorded swaps, the swells, the glue and the new song's expressive playing
+ * (asNewSong), so the trims are measured on the song as New… opens it.
  *
  * The trim turns the whole mix up or down without touching the balance inside it: it's the
  * master's Level (see trimMix), a plain gain after the master compressor and the OTT, so it shows
@@ -46,22 +47,21 @@ export function starterLoudness(id: string, group: string): number {
 
 /**
  * Each starter's trim (dB) and the integrated loudness it measured with that trim (LUFS), as
- * described above, all within 1 LU of the target. The comment on each line is how loud it measured
- * before the trims moved to the master Level (the faders or the OTT's Out gain carried them then)
- * and the held electric piano parts to the recording, with the same engine (the re-converted
- * recordings, the limiter run after the render).
+ * described above, all within 1 LU of the target, measured as the starter opens (asNewSong). The
+ * comment on each line is the trim and loudness it had when it was measured with its tracks not
+ * yet expressive: opened, those trims played 0.7 to 3 LU quieter than that.
  */
 export const STARTER_LEVELS: Readonly<Record<string, { trim: number; lufs: number }>> = {
-  lofi: { trim: 3.5, lufs: -14.7 }, // -14.7
-  ambient: { trim: 10.5, lufs: -19 }, // -18.6
-  celtic: { trim: -1.5, lufs: -14.8 }, // -14.6
-  tavern: { trim: 4, lufs: -15.3 }, // -14.9
-  latin: { trim: -3, lufs: -15.1 }, // -14.2
-  plaza: { trim: 6.5, lufs: -15 },
-  mbiraMorning: { trim: 8.5, lufs: -15.3 },
-  eastern: { trim: 4, lufs: -15.4 }, // -14.8
+  lofi: { trim: 4, lufs: -15.3 }, // 3.5: -14.7
+  ambient: { trim: 11.5, lufs: -19.3 }, // 10.5: -19
+  celtic: { trim: 0, lufs: -15.2 }, // -1.5: -14.8
+  tavern: { trim: 5.5, lufs: -15.8 }, // 4: -15.3
+  latin: { trim: -2, lufs: -15.4 }, // -3: -15.1
+  plaza: { trim: 7.5, lufs: -15.5 }, // 6.5: -15
+  mbiraMorning: { trim: 11, lufs: -15.7 }, // 8.5: -15.3
+  eastern: { trim: 5.5, lufs: -15.6 }, // 4: -15.4
   musicBoxWaltz: { trim: 4, lufs: -19 },
-  artcoreBreaks: { trim: 2.5, lufs: -14.2 },
+  artcoreBreaks: { trim: 2.5, lufs: -14.4 },
 };
 
 /** A starter's trim (dB); 0 for one not measured yet. */

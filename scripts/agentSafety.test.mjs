@@ -945,8 +945,10 @@ test('a caution states a rise as the change line on the same card does, and a le
   assert.deepEqual(fader.changes, ['Turns "Keys" up by 6 dB (-11.5 dB to -5.5 dB).']);
   assert.deepEqual(fader.cautions, [{ text: '"Keys" goes up by 6 dB. Turn your speakers down before you listen.', louder: -5.45 - keys.volume }]);
   // The master Level and an EQ band alike
-  const master = card({ ...a, master: { ...a.master, level: 6.55 } });
-  assert.deepEqual(master.changes, ['Turns the master Level up by 3 dB (+3.5 dB to +6.5 dB).']);
+  // (the Lo-Fi starter's Level is +4 dB)
+  assert.equal(a.master.level, 4);
+  const master = card({ ...a, master: { ...a.master, level: 7.05 } });
+  assert.deepEqual(master.changes, ['Turns the master Level up by 3 dB (+4 dB to +7 dB).']);
   assert.equal(master.cautions[0].text, 'The master Level goes up by 3 dB. Turn your speakers down before you listen.');
   assert.ok(Math.abs(master.cautions[0].louder - 3.05) < 1e-9);
   const eq = card(withTrack(a, 0, { eq: { ...keys.eq, low: 6.05 } }));
@@ -966,7 +968,7 @@ test('a caution states a rise as the change line on the same card does, and a le
     const b = { ...a, master: { ...a.master, level: v } };
     const said = diffSongs(a, b).changes[0].text.match(/up by ([\d.]+) dB/)[1];
     const warned = safetyCautions(a, b)[0]?.text.match(/goes up by ([\d.]+) dB/)?.[1];
-    if (v - 3.5 > 3 + 1e-9) assert.equal(warned, said, `master to ${v}`);
+    if (v - a.master.level > 3 + 1e-9) assert.equal(warned, said, `master to ${v}`);
   }
   // A level is rounded a half away from zero, as the mixer and the change line round it: -5.25 is -5.3, never -5.2
   const muted = withTrack(a, 0, { isMuted: true });

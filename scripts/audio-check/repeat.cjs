@@ -117,7 +117,7 @@ const RENDER = async ({ c, runs, threads }) => {
     const master = withEq === 'eq' ? { ...T.normalizeMasterSettings(p.master), eq } : p.master;
     const fx = p.masterFx ?? T.DEFAULT_MASTER_FX;
     const masterFx = room === 'lush' ? { ...fx, roomStyle: 'lush' } : room === 'shimmer' ? { ...fx, roomStyle: 'lush', shimmer: 0.6 } : fx;
-    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx, master };
+    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx, master, ...(p.meter ? { meter: p.meter } : {}) };
   } else if (c.kind === 'insert') {
     const [fxKey, room] = c.fx.split(':');
     const t = track('t', c.key, { fx: { ...T.defaultTrackFx(), [fxKey]: ON[c.fx] ?? (room ? { ...ON[fxKey], roomStyle: room, preSync: '1/16' } : ON[fxKey]) } });

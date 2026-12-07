@@ -4,7 +4,8 @@
 //   node scripts/audio-check/starters-loudness.cjs > levels.jsonl
 //   IDS=lofi,plaza node scripts/audio-check/starters-loudness.cjs
 //
-// Each starter (all of them, or IDS) is built with createStarter and rendered in full through the
+// Each starter (all of them, or IDS) is built with createStarter (as New… opens it: expressive,
+// mono lows) and rendered in full through the
 // app's own export path (renderArrangement), in a fresh page each, with the master limiter passed
 // through. The page then runs the limiter's own kernel over that sound, so one render gives both
 // sides of the limiter: the loudness and true peak the song plays at, and how much the limiter
@@ -37,7 +38,7 @@ const MEASURE = async (id) => {
   const { createLimiterKernel, LIMITER_CEILING_DBTP } = await import('/src/audio/effects/limiter.ts');
   const sr = 44100;
   const p = createStarter(id);
-  const a = await ex.renderArrangement({ tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: p.loopRegion.outBar, masterFx: p.masterFx ?? T.DEFAULT_MASTER_FX, master: p.master, ending: 'ringOut', sampleRate: sr, markers: p.markers });
+  const a = await ex.renderArrangement({ tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: p.loopRegion.outBar, masterFx: p.masterFx ?? T.DEFAULT_MASTER_FX, master: p.master, ending: 'ringOut', sampleRate: sr, markers: p.markers, ...(p.meter ? { meter: p.meter } : {}) });
   const pre = ex.channelsOf(a);
   const n = pre[0].length;
   const post = [new Float32Array(n), new Float32Array(n)];

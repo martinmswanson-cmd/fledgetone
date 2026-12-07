@@ -273,6 +273,67 @@ test('a share link keeps a live arpeggio live, its chords packed as notes are, a
   assert.equal(staleBack.clips[0].notes.length, clip.notes.length - 1);
 });
 
+/**
+ * A "#s=" link read the way the app read it before editable arpeggios (as at 8f5b26f, pinned here):
+ * the JSON, then each clip's and each stinger's notes from the bytes, nothing after them. Each
+ * clip's and stinger's notes as "pitch@start/length".
+ */
+async function readAsBefore(hash) {
+  const b64 = hash.slice('#s='.length).replace(/-/g, '+').replace(/_/g, '/');
+  const deflated = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  const bytes = new Uint8Array(await new Response(new Blob([deflated]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  let at = 0;
+  const uint = () => {
+    let v = 0;
+    for (let scale = 1; ; scale *= 0x80) {
+      if (at >= bytes.length) throw new Error('The link is cut short');
+      const b = bytes[at++];
+      v += (b & 0x7f) * scale;
+      if (b < 0x80) return v;
+    }
+  };
+  const int = () => {
+    const v = uint();
+    return v % 2 ? -(v + 1) / 2 : v / 2;
+  };
+  const size = uint();
+  const raw = JSON.parse(new TextDecoder().decode(bytes.subarray(at, at + size)));
+  at += size;
+  const notes = () => {
+    let ticks = 0;
+    return Array.from({ length: uint() }, () => {
+      ticks += int();
+      const pitch = raw.p[uint()];
+      const length = raw.l[uint()];
+      uint();
+      return `${pitch}@${ticks / 768}/${length}`;
+    });
+  };
+  return { clips: raw.clips.map(notes), stingers: (raw.stingers ?? []).map(notes) };
+}
+
+test('a link with arpeggios opens with every clip and stinger playing its own notes in an app from before them', async () => {
+  const played = (list) => [...list].sort((a, b) => a.startOffset - b.startOffset).map((n) => `${n.note}@${n.startOffset}/${n.duration}`);
+  const first = arpClip(chords(), settings(), undefined, 'c1');
+  const tune = { id: 'c2', trackId: 't1', name: 'Tune', startBar: 3, lengthBars: 1, notes: [N('A5', 0, '4n', 'm1'), N('B5', 0.25, '4n', 'm2'), N('C6', 0.5, '2n', 'm3')], isSelected: false };
+  const second = { ...arpClip([N('D4', 0), N('F4', 0), N('A4', 0)], settings({ style: 'down' }), undefined, 'c3'), startBar: 5 };
+  const stinger = { id: 'st1', name: 'Win', kind: 'victory', instrumentKey: 'pluck', variation: 0, lengthBars: 1, notes: [N('C5', 0, '16n', 's1'), N('G5', 0.0625, '4n', 's2')] };
+  const song = { ...arpSong([first, tune, second]), stingers: [stinger] };
+  const link = await songLink(song, 'https://example.com/app');
+  const hash = link.slice(link.indexOf('#'));
+  const before = await readAsBefore(hash);
+  assert.deepEqual(before.clips, [first, tune, second].map((c) => played(c.notes)));
+  assert.deepEqual(before.stingers, [played(stinger.notes)]);
+  // This app reads the same notes, and the arpeggios' chords after them
+  const back = await projectFromHash(hash);
+  assert.deepEqual(back.clips.map((c) => played(c.notes)), before.clips);
+  assert.deepEqual(back.stingers.map((st) => played(st.notes)), before.stingers);
+  assert.ok(A.liveArp(back.clips[0]) && A.liveArp(back.clips[2]));
+  assert.equal(back.clips[1].arp, undefined);
+  assert.deepEqual(back.clips[0].arp.source.map((n) => `${n.note}@${n.startOffset}`).sort(), chords().map((n) => `${n.note}@${n.startOffset}`).sort());
+  assert.deepEqual(back.clips[2].arp.source.map((n) => n.note).sort(), ['A4', 'D4', 'F4']);
+});
+
 test("the agent's edits let an arpeggio go without a warning; a live one it only moves keeps it", () => {
   const clip = arpClip(chords());
   const live = arpSong([clip]);
@@ -310,15 +371,18 @@ test('the store keeps an arpeggio in one undo step, and the agent hears it only 
 
 const pcOf = (n) => ((midiOf(n.note) % 12) + 12) % 12;
 
-test('Harp arpeggios: rolling up two octaves of each chord and back, every note ringing to its next pluck or the chord change', () => {
+test('Harp arpeggios: rolling up each chord from its root (to two octaves and back on a long chord), every note ringing to its next pluck or the chord change', () => {
   const out = S.accompany(chords(), 2, 'harpArp', counter(), { num: 4, den: 4 }, 5);
   assert.deepEqual(S.accompany(chords(), 2, 'harpArp', counter(), { num: 4, den: 4 }, 5).map((n) => [n.note, n.startOffset, n.duration, n.velocity]), out.map((n) => [n.note, n.startOffset, n.duration, n.velocity]), 'the same seed, the same part');
   const first = out.filter((n) => n.startOffset < 1);
   const second = out.filter((n) => n.startOffset >= 1);
   assert.equal(first.length, 8);
   assert.ok(first.every((n) => [0, 4, 7].includes(pcOf(n))) && second.every((n) => [7, 11, 2].includes(pcOf(n))));
-  // Up over two octaves: C3 E3 G3 C4 E4 G4 C5, then back down
+  // Up over two octaves: C3 E3 G3 C4 E4 G4 C5, then back down (a bar holds one note of the way down)
   assert.deepEqual(first.map((n) => n.note), ['C3', 'E3', 'G3', 'C4', 'E4', 'G4', 'C5', 'G4']);
+  // A chord a bar and a half long comes all the way back down (as GUIDE says)
+  const long = S.accompany([N('C4', 0, '1m.'), N('E4', 0, '1m.'), N('G4', 0, '1m.')], 1.5, 'harpArp', counter(), { num: 4, den: 4 }, 5);
+  assert.deepEqual(long.map((n) => n.note), ['C3', 'E3', 'G3', 'C4', 'E4', 'G4', 'C5', 'G4', 'E4', 'C4', 'G3', 'E3']);
   assert.equal(first[0].startOffset, 0);
   for (const n of first) assert.ok(n.startOffset - Math.round(n.startOffset * 8) / 8 < 3 / 768 + 1e-9, 'on its 8th or a hair late');
   // Ringing: G4 until it's plucked again, the rest to the chord change; never past it

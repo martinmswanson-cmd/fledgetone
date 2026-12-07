@@ -44,7 +44,7 @@ import { applyGlue, groupAndGlue, removeGlue } from './glueMix';
 import { duckToKick, hasKick, type DuckStyle } from './duckToKick';
 import { busPresetById, busPresetFx, busPresetMembers, type BusPresetId } from './busPresets';
 import { autoFrozenFor, useAutoFreeze } from './autoFreeze';
-import { createStarter, isStarterId } from './starters';
+import { asNewSong, createStarter, isStarterId } from './starters';
 import type { StarterId } from './starters';
 import { create, type StateCreator } from 'zustand';
 import { initAudio } from '../audio/engine';
@@ -3677,10 +3677,10 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
     newProject: (template) => {
       // A new arrangement keeps the frame rate you're working in
       const { fps, dropFrame } = get();
-      // A new song plays expressively (older projects opened later keep their sound)
-      // ...and keeps its lows in the middle (Mono below 120 Hz), as a club or a phone needs
+      // A new song plays expressively and keeps its lows in the middle (asNewSong: a starter
+      // comes that way already; older projects opened later keep their sound)
       // (and every name made from a file in it is marked as it's made: see ownFiles.ts)
-      const expressive = (p: ProjectSnapshot): ProjectSnapshot => ({ ...p, fileMarks: FILE_MARKS, tracks: p.tracks.map((t) => ({ ...t, expressive: true })), master: { ...(p.master ?? defaultMasterSettings()), monoLow: true } });
+      const expressive = (p: ProjectSnapshot): ProjectSnapshot => ({ ...asNewSong(p), fileMarks: FILE_MARKS });
       get().loadProject(expressive(
         isStarterId(template)
           ? { ...createStarter(template), fps, dropFrame }

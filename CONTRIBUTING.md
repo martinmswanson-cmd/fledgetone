@@ -126,7 +126,8 @@ Each recipe lists the files to touch. The checks below catch most mistakes; run 
 2. Add its entry to `STARTERS` in `starters.ts` (id, group, name, a one-line description with its
    tempo and key), its group to `STARTER_GROUPS` if it's a new one, and its builder to `BUILDERS`.
 3. Mark its sections (they become the game states), and mix it: no track should poke out of the
-   balance. Tracks can go in stem groups (`stemGroup: 'Percussion'`) for the Game tab's Intensity.
+   balance. Mix it as it opens: `createStarter` plays every track expressively (`asNewSong`, as
+   New… does), which plays the recorded parts' softer notes a few dB quieter. Tracks can go in stem groups (`stemGroup: 'Percussion'`) for the Game tab's Intensity.
 4. Listen to it all the way through. Then measure its loudness with
    `IDS=<id> node scripts/audio-check/starters-loudness.cjs` and add its line to `STARTER_LEVELS`
    in `startersLoudness.ts`: the trim it suggests, then the loudness it measures with that trim

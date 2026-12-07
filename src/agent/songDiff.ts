@@ -781,6 +781,7 @@ function diffMaster(a: MasterSettings | undefined, b: MasterSettings | undefined
   part('stereo width', a.width, b.width);
   part('Loud', a.loud, b.loud, (v) => ({ crunch: 0, split: false, ...defaultLoud(), ...(v as MasterSettings['loud']) }));
   part('clipper', a.clipper, b.clipper, (v) => v ?? defaultClipper());
+  part('EQ', a.eq, b.eq, (v) => v ?? { on: false, bands: [] });
   if (!!a.monoLow !== !!b.monoLow) add({ text: `${b.monoLow ? 'Keeps' : 'Stops keeping'} the master's low end in the middle.` });
 }
 

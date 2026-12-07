@@ -21,7 +21,9 @@ import type { ArpSettings, Clip, ClipExpression, NoteEvent, PeqBand, Track } fro
  * into the drop, where one big drum lands). Both write their tempo as Breathe would, before the
  * section markers are placed, so the markers sit on their bars at the tempo that plays.
  *
- * Steps are 16th notes, as in every starter: a 3/4 measure is 12 of them (0.75 of a bar).
+ * Steps are 16th notes, as in every starter: a 3/4 measure is 12 of them (0.75 of a bar). The
+ * faders are set for the parts as they play once opened, expressively (asNewSong in starters.ts),
+ * which plays the recorded parts' softer notes a few dB quieter.
  */
 
 // ---------- Helpers ----------
@@ -155,11 +157,11 @@ function harpSweep(from: number, to: number, land: number, sixteenths: number): 
 function musicBoxWaltz(): ProjectSnapshot {
   const bpm = 138;
   const box = track('Music box', 'musicBoxTine', { volume: -3, pan: 0.15, reverbSend: 0.4, delaySend: 0.08, fx: { human: human(0.15) } });
-  const right = track('Felt piano', 'realFeltPiano', { volume: 3, pan: 0.05, reverbSend: 0.3, pianoMic: 'close', fx: { human: human(0.25) } });
-  const left = track('Felt piano LH', 'realFeltPiano', { volume: -5, pan: -0.05, reverbSend: 0.3, fx: { human: human(0.25), peq: peq(lowCut(35)) } });
-  const strings = track('Strings', 'realStrings', { volume: -18, reverbSend: 0.35, fx: { peq: peq(lowCut(70), band('bell', 3000, -2, 0.8)) } });
-  const harp = track('Harp', 'realHarp', { volume: -17, pan: -0.3, reverbSend: 0.35, fx: { human: human(0.2) } });
-  const celesta = track('Celesta', 'realCelesta', { volume: -11, pan: 0.35, reverbSend: 0.5 });
+  const right = track('Felt piano', 'realFeltPiano', { volume: 5.5, pan: 0.05, reverbSend: 0.3, pianoMic: 'close', fx: { human: human(0.25) } });
+  const left = track('Felt piano LH', 'realFeltPiano', { volume: -2.5, pan: -0.05, reverbSend: 0.3, fx: { human: human(0.25), peq: peq(lowCut(35)) } });
+  const strings = track('Strings', 'realStrings', { volume: -14.5, reverbSend: 0.35, fx: { peq: peq(lowCut(70), band('bell', 3000, -2, 0.8)) } });
+  const harp = track('Harp', 'realHarp', { volume: -13.5, pan: -0.3, reverbSend: 0.35, fx: { human: human(0.2) } });
+  const celesta = track('Celesta', 'realCelesta', { volume: -7, pan: 0.35, reverbSend: 0.5 });
 
   // Intro (1-4), Theme (5-12), Middle (13-20), Reprise (21-28), Coda (29-32), in measures
   const measures = 32;
@@ -286,17 +288,17 @@ const pianoBars = (chords: string[], vel: number, hold = 16): Step[] =>
 
 function artcoreBreaks(): ProjectSnapshot {
   const bpm = 174;
-  const piano = track('Felt piano', 'realFeltPiano', { volume: -2, reverbSend: 0.3, fx: { human: human(0.2), peq: peq(lowCut(40)) } });
+  const piano = track('Felt piano', 'realFeltPiano', { volume: 1, reverbSend: 0.3, fx: { human: human(0.2), peq: peq(lowCut(40)) } });
   const drums = { ...track('Break', 'breakbeatKit', { volume: -12, fx: { compressor: { on: true, threshold: -18, ratio: 3, makeup: 2 }, peq: peq(lowCut(40)) } }), stemGroup: 'Percussion' as const };
-  const big = { ...track('Big drum', 'realBigDrums', { volume: 2, reverbSend: 0.3 }), stemGroup: 'Percussion' as const };
-  const harpsichord = track('Harpsichord', 'realHarpsichord', { volume: -12, pan: -0.3, reverbSend: 0.2, delaySend: 0.1, fx: { peq: peq(lowCut(180), band('highshelf', 7000, -3, 0.7)) } });
+  const big = { ...track('Big drum', 'realBigDrums', { volume: 3.5, reverbSend: 0.3 }), stemGroup: 'Percussion' as const };
+  const harpsichord = track('Harpsichord', 'realHarpsichord', { volume: -9, pan: -0.3, reverbSend: 0.2, delaySend: 0.1, fx: { peq: peq(lowCut(180), band('highshelf', 7000, -3, 0.7)) } });
   const box = { ...track('Music box', 'musicBoxTine', { volume: -3, pan: 0.25, reverbSend: 0.35, delaySend: 0.15 }), stemGroup: 'Climax' as const };
-  const short = track('Cello short', 'realSoloCelloShort', { volume: -6, pan: 0.2, reverbSend: 0.15, fx: { human: human(0.2) } });
-  const cello = track('Cello', 'realSoloCello', { volume: -4, pan: -0.15, reverbSend: 0.35 });
+  const short = track('Cello short', 'realSoloCelloShort', { volume: -3, pan: 0.2, reverbSend: 0.15, fx: { human: human(0.2) } });
+  const cello = track('Cello', 'realSoloCello', { volume: 0, pan: -0.15, reverbSend: 0.35 });
   const sub = track('Sub', 'subBass', { volume: -4 });
   const pad = { ...track('Pad', 'synthDesigner', { volume: -20, reverbSend: 0.4, synth: presetPatch('Soundtrack pad'), fx: { peq: peq(lowCut(150)) } }), stemGroup: 'Ambient' as const };
-  const swell = track('Swell', 'realSwells', { volume: -6, reverbSend: 0.3 });
-  const sparkle = { ...track('Sparkle', 'realCrotales', { volume: -8, pan: 0.4, reverbSend: 0.5 }), stemGroup: 'Climax' as const };
+  const swell = track('Swell', 'realSwells', { volume: -4.5, reverbSend: 0.3 });
+  const sparkle = { ...track('Sparkle', 'realCrotales', { volume: 2, pan: 0.4, reverbSend: 0.5 }), stemGroup: 'Climax' as const };
 
   // Intro (1-4), Break (5-12), Breakdown (13-16), Drop (17-24), Outro (25-28)
   const song = [...LOOP_A, ...LOOP_A, ...LOOP_B, ...BREAKDOWN, ...LOOP_A, ...LOOP_B, ...LOOP_A];
@@ -345,9 +347,10 @@ function artcoreBreaks(): ProjectSnapshot {
     clip(sub, 'Sub', 17, 8, subPulse([...LOOP_A, ...LOOP_B], 0.75)),
     // The pad holds the chords from the start to the end, two bars each
     clip(pad, 'Pad', 1, song.length, song.flatMap((c, b): Step[] => (b % 2 ? [] : [[b * 16, B[c].arp, 0.5, '2m']]))),
-    // The cymbal swell into the drop, and crotales sparkling over it
+    // The cymbal swell into the drop, and crotales sparkling over it (from the drop's second beat,
+    // clear of the crash and the big drum on its downbeat)
     clip(swell, 'Into the drop', Math.floor(swellAt), 17.25 - Math.floor(swellAt), [[(swellAt - Math.floor(swellAt)) * 16, 'D3', 0.8, len((17.25 - swellAt) * 16)]]),
-    clip(sparkle, 'Sparkle', 17, 8, [[0, 'A6', 0.5, '2n'], [6, 'C#7', 0.4, '4n'], [32, 'G#6', 0.48, '2n'], [64, 'F#6', 0.5, '2n'], [70, 'A6', 0.4, '4n'], [96, 'C#7', 0.46, '2n'], [112, 'F7', 0.42, '2n']]),
+    clip(sparkle, 'Sparkle', 17, 8, [[4, 'A6', 0.5, '2n'], [10, 'C#7', 0.4, '4n'], [32, 'G#6', 0.48, '2n'], [64, 'F#6', 0.5, '2n'], [70, 'A6', 0.4, '4n'], [96, 'C#7', 0.46, '2n'], [112, 'F7', 0.42, '2n']]),
   ];
   return withReverb(project(
     'Artcore Breaks',
