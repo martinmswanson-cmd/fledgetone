@@ -62,7 +62,7 @@ def note_midi(name):
 
 def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=None, hi=None, retune=True, bend=True,
       pitched=True, even=True, kit=None, tail=False, sparse=False, sf2=None, iowa=None, xloop=False, steady=False, made=None,
-      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None, held=15, trim_start=None, leave=None):
+      stereo=True, keep_start=False, files=None, fade=0.25, like=None, match=None, held=15, trim_start=None, leave=None, keep=None):
     """
     One set. `sources` is a list of (regex, octave[, midi function[, (lo, hi)[, layer map]]]): the regex matches a file's path in
     the repo, with the named groups `note` (or `index` plus a `midi` function), `layer` and,
@@ -121,12 +121,14 @@ def S(folder, repo, sources, layers, kind, takes=None, every=1, cap=None, lo=Non
     a held note that swells in over its first second where the note's other loudnesses don't, so
     played short it sounds far quieter than they do, and held it grows louder than the loud one.
     The note's nearest other loudness stands in for it (convert.py), as for a note held_flaw finds.
+    `keep` (an `iowa` set) lists recordings iowa.py keeps although held_flaw finds them too short to
+    hold: a note's only steady take, where its others swell in (it is looped all the same).
     """
     return {'folder': folder, 'repo': repo, 'sources': sources, 'layers': layers, 'kind': kind,
             'takes': takes, 'every': every, 'cap': cap or KINDS[kind]['cap'], 'lo': lo, 'hi': hi, 'retune': retune, 'bend': bend,
             'pitched': pitched, 'even': even, 'kit': kit, 'tail': tail, 'sparse': sparse, 'sf2': sf2,
             'iowa': iowa, 'xloop': xloop, 'steady': steady, 'made': made, 'stereo': stereo, 'keep_start': keep_start,
-            'files': files, 'fade': fade, 'like': like, 'match': match, 'held': held, 'trim_start': trim_start, 'leave': leave}
+            'files': files, 'fade': fade, 'like': like, 'match': match, 'held': held, 'trim_start': trim_start, 'leave': leave, 'keep': keep}
 
 
 NOTE = r'(?P<note>[A-Ga-g][#sb]?-?\d)'
@@ -457,9 +459,12 @@ SETS = [
     # that swell in left out: its E6 at mf rises 17 dB over its first second, so held it came out
     # 10 dB louder than the loud one; its A4 at pp and G5 at mf rise 9 to 11 dB; and its B5 and C6
     # at mf, which the soft notes play too, peak 4 dB over the loud ones, so played medium-loud
-    # they came out no louder than played medium-soft)
+    # they came out no louder than played medium-soft). Its top note, F#6, plays its mf take at every
+    # loudness, as it always has (1.5 s long, too short by held_flaw, but steady): its ff take swells
+    # in by 12 dB over two seconds, so held it came out 10 dB louder than E6 and F6, and so did G6
+    # and G#6, which play it stretched
     S('alto-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/altoflute/AltoFlute.zip', xloop=True,
-      match=(0.05, 0.8), leave=['mf 88', 'pp 69', 'mf 79', 'mf 83', 'mf 84']),
+      match=(0.05, 0.8), leave=['mf 88', 'pp 69', 'mf 79', 'mf 83', 'mf 84', 'ff 90'], keep=['mf 90']),
     S('bass-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/bassflute/BassFlute.zip', xloop=True),
     S('bass-clarinet', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/bassclarinet/BassClarinet.zip', xloop=True),
     S('bass-trombone', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Brass/basstrombone/BassTrombone.zip', xloop=True),

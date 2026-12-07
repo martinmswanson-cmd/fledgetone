@@ -11,7 +11,8 @@
 # where it lies in the lowest positions, a semitone to a fifth over the open string (a note a
 # string's open pitch plays stopped on the string below, as players usually do), so neighbouring
 # notes keep one tone (a held note that is too short, or an accent that dies away, or that sets.py
-# lists in the set's `leave`, is left out for the note's other loudnesses to stand in). Writes the notes as WAVs and dl/<set>/plan.json, then deletes the zip
+# lists in the set's `leave`, is left out for the note's other loudnesses to stand in; one it lists
+# in `keep` is kept however short). Writes the notes as WAVs and dl/<set>/plan.json, then deletes the zip
 # (KEEP_ZIP=1 keeps it, to split it again).
 import os, re, sys, json, subprocess, zipfile, urllib.request
 import numpy as np
@@ -350,9 +351,11 @@ def fetch(st):
             return (0 if not plucked or rises(o[0]) else 1, 0 if 1 <= above <= 7 else 1 if above == 0 else 2, abs(above))
         # A bowed note too short to hold, or that dies away after an accent, isn't used: the
         # note's nearest other loudness stands in for it (convert.py)
-        usable = [o for o in options if not o[3]]
+        # (unless sets.py lists it to keep, see S's `keep`: a short take that is the note's only steady one)
+        named = f'{st["layers"][layer]} {m}'
+        usable = [o for o in options if not o[3] or named in (st.get('keep') or [])]
         # (or one sets.py lists to leave out: a held note that swells in, see S's `leave`)
-        if f'{st["layers"][layer]} {m}' in (st.get('leave') or []):
+        if named in (st.get('leave') or []):
             print(f'   {m} {st["layers"][layer]}: left out (listed in sets.py)')
             continue
         if not usable:

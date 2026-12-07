@@ -169,7 +169,9 @@ about 720 MB of zips; each is deleted once split).
   stands over 6 dB above the rest (an accent that dies away, which some notes were played as),
   is left out for the note's other loudnesses to stand in, as is a held note `sets.py` lists in
   its set's `leave` (one that swells in over its first second where the note's other loudnesses
-  don't: the alto flute's E6 at mf rises 17 dB, so held it grew 10 dB louder than the loud one).
+  don't: the alto flute's E6 at mf rises 17 dB, so held it grew 10 dB louder than the loud one),
+  and kept is one it lists in `keep`, however short (the alto flute's F#6 at mf, 1.5 s long but
+  steady, where its ff take swells in by 12 dB).
   Some soft wind notes (the bass
   clarinet's, the saxophones', the alto flute's) have up to 1.5 s of the room's rumble, mostly
   under 30 Hz, before them: a held note starts where it does with the rumble taken out (under 0.7

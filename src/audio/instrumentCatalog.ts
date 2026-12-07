@@ -241,6 +241,12 @@ export interface InstrumentDef {
    */
   bowed?: { skip: number; solo?: boolean; attack?: number };
   /**
+   * One string player whose notes aren't `bowed` (its short strokes are recorded whole, attack and
+   * all): it plays at most two notes of a chord at once (a double stop), the outer two, as a `solo`
+   * bowed string does.
+   */
+  doubleStops?: boolean;
+  /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see
    * samplerManager.ts). A note under a third of a second plays straight. `body`: the frequencies
@@ -538,10 +544,27 @@ function realKit(folder: string, rows: Record<string, number>): SampleSource {
   return { baseUrl: `fledgetone-samples/${folder}/`, fallbackUrl: `${SITE_SAMPLES}${folder}/`, samples, release: 0.2, layers: LAYER_TOPS[set.layers], version: set.hash };
 }
 
-/** A kit's row (every loudness and take of it) `db` louder or softer (SampleSource.gains). */
+/**
+ * A recorded kit (`own`, its set) with rows from another hosted kit set (`rows`: row -> that set's
+ * MIDI note), for rows it has no recording of: its own files then addressed under
+ * fledgetone-samples/ with their set's folder, as an ensemble's are. The two sets must be recorded
+ * at the same loudnesses and takes.
+ */
+function withRowsFrom(source: SampleSource, own: string, folder: string, rows: Record<string, number>): SampleSource {
+  const set = HOSTED_SETS[folder];
+  const samples: Record<string, string> = Object.fromEntries(Object.entries(source.samples).map(([k, f]) => [k, `${own}/${f}`]));
+  for (const [row, m] of Object.entries(rows))
+    for (let l = 0; l < set.layers; l++) for (let t = 0; t < set.takes; t++) samples[`${row}|${l}|${t}`] = `${folder}/${noteName(m).replace('#', 's')}_${l}_${t}.mp3`;
+  return { ...source, baseUrl: 'fledgetone-samples/', fallbackUrl: SITE_SAMPLES, samples, version: `${source.version ?? ''}${set.hash}` };
+}
+
+/**
+ * A kit's row or a set's note (every loudness and take of it) `db` louder or softer
+ * (SampleSource.gains); or one recording, named in full ('A3|0|1': note, loudness, take).
+ */
 function withRowGain(source: SampleSource, row: string, db: number): SampleSource {
   const gains: Record<string, number> = { ...source.gains };
-  for (const name of Object.keys(source.samples)) if (name.startsWith(`${row}|`)) gains[name] = Math.round(((gains[name] ?? 0) + db) * 100) / 100;
+  for (const name of Object.keys(source.samples)) if (name === row || name.startsWith(`${row}|`)) gains[name] = Math.round(((gains[name] ?? 0) + db) * 100) / 100;
   return { ...source, gains };
 }
 
@@ -578,9 +601,19 @@ const ROLLS_DB: Record<string, number> = { C2: -9, 'C#2': 4.5, D2: 1, 'D#2': 5.5
  * its three mallet drums within 0.5 dB of the concert toms and the field drum (at the kit's gain the
  * 22-inch drum, as the overheads heard it, came out 2 dB under the low concert tom), its rim click
  * (a stick on a drum's rim, quieter than a rimshot) about 5 dB under the drums, and its hoop and
- * shell clicks within 1 dB of the Session Kit's closed and open hats.
+ * shell clicks within 1 dB of the Session Kit's closed and open hats. Its crash and ride rows play
+ * the Orchestral Percussion's clash and suspended cymbals as loud as that kit plays them (their
+ * rows' dB there, less the 2.1 dB more of this kit's gain).
  */
-const BIG_DRUMS_ROWS_DB: Record<string, number> = { D1: 6, 'F#1': 3, F1: 2, B1: 1, D2: -1.5 };
+const BIG_DRUMS_ROWS_DB: Record<string, number> = { D1: 6, 'F#1': 3, F1: 2, B1: 1, D2: -1.5, 'C#2': -11.1, 'D#2': -11.6 };
+
+/**
+ * Cello Short's recordings of A3 (the open A string, which G#3 to A#3 play) lowered (dB) to sit
+ * with the notes either side, by their loudest 100 ms: evened by A-weighted loudness, which hardly
+ * hears the open string's strong fundamental, they came out 6 to 9 dB over F#3 and C4 (and its
+ * second mf take 3.4 dB over its first, so a repeated A3 went loud, soft, loud).
+ */
+const CELLO_SHORT_DB: Record<string, number> = { 'A3|0|0': -5.6, 'A3|0|1': -9, 'A3|1|0': -7.4, 'A3|1|1': -7.4 };
 
 // ---------- the catalog ----------
 
@@ -716,7 +749,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     // (Every minor third, each note stretched up to a semitone either way, as a short stroke can
     // be. Within 1.5 dB of the Cello (Real) and the Cellos Short at the same velocity, by their
     // notes' loudest 100 ms in a phrase of short notes across the range)
-    samples: real('solo-cello-staccato', 0.25), gain: 4.5, tone: { presence: -3 }, taper: [65, 3], room: -9,
+    samples: withRowGains(real('solo-cello-staccato', 0.25), CELLO_SHORT_DB), gain: 5.4, tone: { presence: -3 }, taper: [65, 3], room: -9, doubleStops: true,
   },
   realContrabass: {
     key: 'realContrabass', name: 'Contrabass (Real)', blurb: 'One recorded double bass, every note at three loudnesses, bowed: deep held lines', color: '#9a3412', category: 'Orchestra', kind: 'sampled', range: realRange('contrabass', 0),
@@ -829,9 +862,9 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realAltoFlute: {
     key: 'realAltoFlute', name: 'Alto Flute (Real)', blurb: 'A recorded alto flute, every note at three loudnesses: dark, breathy, film', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('alto-flute'),
-    // (Its loudnesses rebuilt matched over each note's body, which left the files 3.5 dB quieter:
+    // (Its loudnesses rebuilt matched over each note's body, which left the files 4.8 dB louder:
     // the gain keeps its loud notes as loud as before, on average over the range at velocity 0.9)
-    samples: real('alto-flute', 0.35), gain: 11.8, room: -10, dynamics: true,
+    samples: real('alto-flute', 0.35), gain: 3.6, room: -10, dynamics: true,
   },
   realBassFlute: {
     key: 'realBassFlute', name: 'Bass Flute (Real)', blurb: 'A recorded bass flute, low, airy and hushed: ambient, film', color: '#0ea5e9', category: 'Orchestra', kind: 'sampled', range: realRange('bass-flute'),
@@ -887,11 +920,12 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     // (The struck tam-tams as loud as the Gong at the same velocity, by their loudest 100 ms; the
     // cymbals' swells, bowed cymbals and the bowed tam-tam peak about 2 dB under them, the bass
     // drum's crescendos as loud as the Concert Bass Drum's hits, the bell tree's strokes as the
-    // Crotales)
+    // Crotales: between the two ways of hearing a wide stereo sound against one microphone's, the
+    // bell tree 1.5 dB under them by the sum of its channels and 1 dB over by their power)
     samples: ensemble([
       { folder: 'cymbal-swells', from: 48, gain: 16 }, { folder: 'cymbal-swells', from: 55, gain: -5 }, { folder: 'cymbal-swells', from: 57, gain: 16 },
       { folder: 'tam-tams', from: 60, gain: 0 }, { folder: 'tam-tams', from: 62, gain: 6 }, { folder: 'tam-tams', from: 63, gain: 0 },
-      { folder: 'bell-tree', from: 64, gain: 2.2 },
+      { folder: 'bell-tree', from: 64, gain: 0.7 },
     ], 4), gain: 1.5, swellsIn: true,
   },
   realCrotales: {
@@ -1116,10 +1150,11 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realBigDrums: {
     key: 'realBigDrums', name: 'Big Drums (Real)', blurb: 'Recorded big drums struck with soft mallets, a deep kick and a rim click, four loudnesses, two takes each: trailers, battles, tribal builds', color: '#78350f', category: 'Drums & Percussion', kind: 'drums', range: [36, 48],
     // (The kick on its own row, so a Pump still follows it; clicks on the kick's hoop and shell keep
-    // time on the hat rows, played as recorded; the other rows play the synthesized hits, as on the
-    // other recorded kits)
-    samples: withRowGains(realKit('big-drums', { C1: 36, D1: 37, 'F#1': 42, 'A#1': 46, F1: 41, B1: 45, D2: 48 }), BIG_DRUMS_ROWS_DB), gain: 7.6,
-    rowLabels: { D1: 'Rim Click', 'F#1': 'Hoop Click', 'A#1': 'Shell Click', F1: 'Big Drum Low', B1: 'Big Drum Mid', D2: 'Big Drum High' },
+    // time on the hat rows, played as recorded; the crash and ride rows the orchestra's clash and
+    // suspended cymbals, so the Drummer's crashes aren't synthesized; the other rows play the
+    // synthesized hits, as on the other recorded kits)
+    samples: withRowGains(withRowsFrom(realKit('big-drums', { C1: 36, D1: 37, 'F#1': 42, 'A#1': 46, F1: 41, B1: 45, D2: 48 }), 'big-drums', 'orchestral-percussion', { 'C#2': 49, 'D#2': 51 }), BIG_DRUMS_ROWS_DB), gain: 7.6,
+    rowLabels: { D1: 'Rim Click', 'F#1': 'Hoop Click', 'A#1': 'Shell Click', F1: 'Big Drum Low', B1: 'Big Drum Mid', D2: 'Big Drum High', 'C#2': 'Clash Cymbals', 'D#2': 'Suspended Cymbal' },
     hatsAsRecorded: true,
   },
 
