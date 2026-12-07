@@ -17,6 +17,7 @@
  */
 
 import { onceResampler } from '../loopResample';
+import { makeDarkRoom, ROOM_SECONDS as DARK_ROOM_SECONDS } from '../presets/glidePadRoom';
 
 export type RoomStyle = 'hall' | 'chamber' | 'church' | 'studio' | 'plate' | 'lush';
 
@@ -264,7 +265,7 @@ function pageTurn(): Promise<void> {
 export const roomsMaking = (): Promise<unknown>[] => [...making.values()];
 
 /** A room an export will want (see prepareRooms). */
-export type RoomWish = { style: RoomStyle; decay: number; lowLevel?: number } | { insert: number } | 'stage';
+export type RoomWish = { style: RoomStyle; decay: number; lowLevel?: number } | { insert: number } | 'stage' | 'glidePad';
 
 /**
  * Make the rooms an export at `rate` will want, a few milliseconds at a time (see madeSoon), so
@@ -286,11 +287,12 @@ export async function prepareRooms(rate: number, wishes: readonly RoomWish[], si
   try {
     for (const wish of wishes) {
       signal?.throwIfAborted();
-      const key = wish === 'stage' ? stageKey(rate) : 'insert' in wish ? insertKey(wish.insert, rate) : roomKey(wish.style, wish.decay, rate, wish.lowLevel ?? 1.6);
+      const key = wish === 'stage' ? stageKey(rate) : wish === 'glidePad' ? darkKey(rate) : 'insert' in wish ? insertKey(wish.insert, rate) : roomKey(wish.style, wish.decay, rate, wish.lowLevel ?? 1.6);
       if (keys.includes(key)) continue;
       keys.push(key);
       held.set(key, (held.get(key) ?? 0) + 1);
       if (wish === 'stage') await madeSoon(key, (piece) => stageSteps(rate, piece));
+      else if (wish === 'glidePad') await darkRoomChannelsSoon(rate);
       else if ('insert' in wish) await madeSoon(key, (piece) => insertSteps(wish.insert, rate, piece));
       else await madeSoon(key, (piece) => roomSteps(wish.style, wish.decay, rate, wish.lowLevel ?? 1.6, piece));
     }
@@ -478,6 +480,22 @@ export function stageChannels(rate: number): Pair {
 
 const stageKey = (rate: number) => `stage ${rate}`;
 const stageSteps = (rate: number, piece: number) => roomAtRateSteps(makeStage(), rate, Math.round(rate * STAGE_SECONDS), piece);
+
+/**
+ * The Glide Pad's own room (presets/glidePadRoom.ts) at `rate`: made at ROOM_RATE and resampled
+ * (see roomAtRate), so it's the same room at every rate. Shared: read it, don't change it.
+ */
+export function darkRoomChannels(rate: number): Pair {
+  return madeOnce(darkKey(rate), (piece) => darkSteps(rate, piece));
+}
+
+/** darkRoomChannels made while the page plays, a few milliseconds at a time (see madeSoon). */
+export function darkRoomChannelsSoon(rate: number): Promise<Pair> {
+  return madeSoon(darkKey(rate), (piece) => darkSteps(rate, piece));
+}
+
+const darkKey = (rate: number) => `glide pad ${rate}`;
+const darkSteps = (rate: number, piece: number) => roomAtRateSteps(makeDarkRoom(), rate, Math.round(rate * DARK_ROOM_SECONDS), piece);
 
 /** The stage, made sample by sample at ROOM_RATE (see stageChannels). */
 function makeStage(): Pair {

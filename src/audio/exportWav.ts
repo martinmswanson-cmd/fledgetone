@@ -1689,5 +1689,6 @@ function roomWishes(tracks: readonly Track[], masterFx: MasterFx): RoomWish[] {
   const wishes: RoomWish[] = [{ style: 'studio', decay: STUDIO_DECAY }, 'stage'];
   if (!masterFx.room && masterFx.roomStyle !== 'lush') wishes.push({ style: masterFx.roomStyle ?? 'hall', decay: designedDecay(masterFx.reverbDecay) });
   for (const t of tracks) if (t.fx.reverb?.on) wishes.push({ insert: insertRoomDecay(t.fx.reverb.decay) });
+  if (tracks.some((t) => t.instrumentKey === 'glidePad')) wishes.push('glidePad');
   return wishes;
 }

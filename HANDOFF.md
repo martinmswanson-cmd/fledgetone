@@ -425,7 +425,8 @@ Violin and Erhu; drag a `.fledgetone.json` onto the page to open it; a one-time 
   spelled with flats and sharps (songKey.ts). Glide between chords (src/store/chordGlide.ts, Clip.glide,
   scheduler groupClipNotes, poly.ts glideVoice): common tones held, bass glides at most a whole step,
   upper voices at most a minor 3rd, no zig-turn. Glide Pad (src/audio/presets/glidePad.ts, glidePadRoom.ts):
-  three detuned pools, 1.4 kHz low-pass, saturation that never clamps, its own fixed-seed stereo room;
+  three detuned pools, 1.4 kHz low-pass, saturation that never clamps, its own fixed-seed stereo room
+  (made at 44.1 kHz and resampled at other rates, roomIR.ts darkRoomChannels, like the other rooms);
   the build into a peak's peak pad uses it. Checks: scripts/audio-check/chord-glide.cjs, glidePad.test.mjs.
 - **Hand-played hits and chills follow-ups** (2026.11.12): one strike rule for hits played by
   hand (soundLead.ts strikeWhole, toneStart.ts strikeTogether, strikeLive for native voices): every

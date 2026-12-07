@@ -1,14 +1,21 @@
 /**
  * The Glide Pad's own room (presets/glidePad.ts): decaying noise, a different one in each ear (so
- * it spreads the pad wide), each ear's energy 1, made the same from a fixed seed every time, at a
- * context's own rate (an export's room is the very one heard live). Pure, unit tested.
+ * it spreads the pad wide), each ear's energy 1, made the same from a fixed seed every time. Made
+ * at DARK_ROOM_RATE (44.1 kHz) and, at any other rate, resampled from that (roomIR.ts
+ * darkRoomChannels), so the pad has the same room at every rate it's played or exported at (made
+ * sample by sample at each rate, each rate had another room: a held C4 came out up to 3.3 dB
+ * louder or quieter than at 44.1 kHz). Pure, unit tested.
  */
 
 /** The room's length (seconds) and how fast it dies away (its level falls by e every this many seconds) */
 export const ROOM_SECONDS = 3.5;
 export const ROOM_FALL = 0.9;
+/** The rate the room is made at: every room's (roomIR.ts ROOM_RATE, which this module can't import: roomIR imports it) */
+export const DARK_ROOM_RATE = 44100;
 
-export function darkRoomChannels(rate: number): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] {
+/** The room, made sample by sample at DARK_ROOM_RATE (see roomIR.ts darkRoomChannels for any rate). */
+export function makeDarkRoom(): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] {
+  const rate = DARK_ROOM_RATE;
   const n = Math.round(ROOM_SECONDS * rate);
   const out: [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] = [new Float32Array(n), new Float32Array(n)];
   out.forEach((x, c) => {

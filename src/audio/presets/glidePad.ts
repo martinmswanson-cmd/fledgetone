@@ -5,7 +5,7 @@
  * a low note (under E3) plays once, plainer (the sine alone) and in the centre, so the bottom
  * stays solid. A slow eased attack (about a quarter second), a soft release, a 24 dB/octave
  * low-pass at 1.4 kHz, a touch of saturation (smooth, never clipping) and its own long, dark room (3.5 s, its tail dulled
- * towards 2.5 kHz). Built on voice pools (poly.ts), one per copy, so every voice glides on its own,
+ * towards 2.5 kHz; the same room at every rate, see glidePadRoom.ts). Built on voice pools (poly.ts), one per copy, so every voice glides on its own,
  * live and in the export the same.
  */
 import * as Tone from 'tone';
@@ -13,7 +13,7 @@ import { createVoicePool, type GlidingVoice, type HeldVoice, type VoicePool } fr
 import { notLate } from './monotonic';
 import { strikeWhole } from '../soundLead';
 import type { VoiceControl } from '../instruments';
-import { darkRoomChannels } from './glidePadRoom';
+import { darkRoomChannels, darkRoomChannelsSoon } from '../effects/roomIR';
 
 /** The three copies of an upper note: detune (cents) and place (-1 left to 1 right) */
 const COPIES: ReadonlyArray<{ cents: number; pan: number; partials: number[] }> = [
@@ -33,11 +33,11 @@ export const SHAPER_ROOM = 16;
 /** Voices per copy: chords of six notes a couple of seconds apart, each ringing out about two seconds */
 const VOICES = 14;
 
-/** The pad's own room (see glidePadRoom.ts), as an AudioBuffer of the context's rate. */
-function darkRoom(context: Tone.BaseContext): AudioBuffer {
-  const channels = darkRoomChannels(context.sampleRate);
-  const buffer = context.createBuffer(2, channels[0].length, context.sampleRate);
-  channels.forEach((x, c) => buffer.copyToChannel(x, c));
+/** The pad's own room (see glidePadRoom.ts, roomIR.ts darkRoomChannels) as an AudioBuffer of the context's rate. */
+function darkRoom(context: Tone.BaseContext, [left, right]: [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]): AudioBuffer {
+  const buffer = context.createBuffer(2, left.length, context.sampleRate);
+  buffer.copyToChannel(left, 0);
+  buffer.copyToChannel(right, 1);
   return buffer;
 }
 
@@ -50,7 +50,14 @@ export function createGlidePad(output: Tone.InputNode, opts: { room?: boolean } 
   const out = new Tone.Gain(1).connect(output);
   const dry = new Tone.Gain(0.8).connect(out);
   const reverb = new Tone.Convolver({ normalize: false });
-  reverb.buffer = new Tone.ToneAudioBuffer(darkRoom(out.context));
+  // The room: at once in an export (made beforehand, see exportWav.ts roomWishes), a little at a time live (away from 44.1 kHz
+  // it's made there and resampled, a few hundredths of a second's work), Play waiting for it (roomIR.ts roomsMaking)
+  let disposed = false;
+  const hear = (channels: [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]) => {
+    if (!disposed) reverb.buffer = new Tone.ToneAudioBuffer(darkRoom(out.context, channels));
+  };
+  if (out.context.isOffline) hear(darkRoomChannels(out.context.sampleRate));
+  else void darkRoomChannelsSoon(out.context.sampleRate).then(hear, () => undefined);
   const dark = new Tone.Filter({ type: 'lowpass', frequency: 2500, rolloff: -12, Q: 0.5 });
   const wet = new Tone.Gain(opts.room === false ? 0 : 0.45).connect(out);
   reverb.chain(dark, wet);
@@ -113,6 +120,7 @@ export function createGlidePad(output: Tone.InputNode, opts: { room?: boolean } 
     bend: (cents: number, time: number, live?: boolean, cut?: boolean) => all.forEach((p) => p.bend(cents, time, live, cut)),
     releaseAll: () => all.forEach((p) => p.releaseAll()),
     dispose: () => {
+      disposed = true;
       all.forEach((p) => p.dispose());
       panners.forEach((p) => p.dispose());
       lowpass.dispose();

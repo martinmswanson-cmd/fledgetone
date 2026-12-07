@@ -24,8 +24,9 @@
 //   came up to 4.7 ms sooner at 96 kHz, 3.3 ms later at 32 kHz). Within 0.1 ms. (Not checked on
 //   the rooms' cases: a soft first sound, the harp's, crosses the threshold up to 0.2 ms apart.)
 // - Rooms built from a repeatable noise (a guitar's studio room, a harp's or violin's stage, the
-//   song's reverb, a track's Reverb insert): made sample by sample at each rate, each rate had
-//   another room (a note's body moved up to 6.5 dB). One note per render: its attack (0-50 ms),
+//   song's reverb, a track's Reverb insert, the Glide Pad's own room): made sample by sample at
+//   each rate, each rate had another room (a note's body moved up to 6.5 dB; a held Glide Pad C4
+//   up to 3.3 dB). One note per render: its attack (0-50 ms),
 //   body (50-300 ms) and, for the reverbs, 0.3-1 s and 1-1.9 s. Within 0.2 dB.
 // It exits with 1 when any case is off by more. APP_URL overrides http://localhost:5200/. Needs
 // Playwright with Chromium.
@@ -71,6 +72,7 @@ const CASES = [
   ['nylonGuitar (retro) studio', 'nylonGuitar', ['B3'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1],
   ['realFolkHarp stage', 'realFolkHarp', ['D3', 'G#4', 'D4'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1],
   ['realViolin stage', 'realViolin', ['E4', 'A4'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1],
+  ['glidePad room', 'glidePad', ['C4'], {}, NOTE_WINDOWS, ROOM_LIMIT, 2, true],
   ['song reverb', 'realGrandPiano', ['B3', 'E4'], { reverbSend: 1 }, TAIL_WINDOWS, ROOM_LIMIT, 1],
   ['Reverb insert', 'realGrandPiano', ['B3', 'E4'], { reverb: { on: true, mix: 0.3 } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
 ];
