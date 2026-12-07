@@ -1019,7 +1019,7 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
   opts.signal?.throwIfAborted();
   // The lush reverb, once, over the parts' summed sends (channels 3 and 4), into the sum where its
   // return plays into the mix bus
-  if (lush) addLushReverb(sum, opts.masterFx.reverbDecay);
+  if (lush) addLushReverb(sum, opts.masterFx.reverbDecay, opts.masterFx.shimmer);
   if (bypass) {
     if (masterDb) scale(channelsOf(sum).slice(0, 2), Math.pow(10, masterDb / 20));
     return { channels: finishRender(sum, plan, opts), sampleRate, reverbImpulse };
@@ -1069,10 +1069,10 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
  * added into its stereo mix (channels 1 and 2) through the mix bus's gain, as its return plays into
  * the bus (see lushAfter.ts).
  */
-function addLushReverb(sum: AudioBuffer, decay: number): void {
+function addLushReverb(sum: AudioBuffer, decay: number, shimmer?: number): void {
   if (sum.numberOfChannels < 4) return;
   const [left, right, sendL, sendR] = channelsOf(sum);
-  const [wetL, wetR] = lushReverbOf(sendL, sendR, sum.sampleRate, decay);
+  const [wetL, wetR] = lushReverbOf(sendL, sendR, sum.sampleRate, decay, shimmer);
   for (let i = 0; i < left.length; i++) {
     left[i] += BUS_GAIN * wetL[i];
     right[i] += BUS_GAIN * wetR[i];

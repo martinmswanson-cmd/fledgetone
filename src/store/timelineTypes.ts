@@ -519,6 +519,11 @@ export interface MasterFx {
   room?: string;
   /** The kind of room the generated reverb is (see effects/roomIR.ts); absent: a concert hall */
   roomStyle?: RoomStyle;
+  /**
+   * Shimmer, 0 to 1: how much of the Lush room's tail climbs an octave (effects/lushReverb.ts).
+   * Heard only in the 'lush' room; absent: 0, the room as it always was.
+   */
+  shimmer?: number;
 }
 
 export const DEFAULT_MASTER_FX: MasterFx = { reverbDecay: 2.4, delayTime: '8n', delayFeedback: 0.35 };

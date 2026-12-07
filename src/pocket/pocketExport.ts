@@ -16,7 +16,7 @@ import { exportCeilingDbtp } from '../audio/effects/limiter';
 import { LOUD_TARGETS, loudToKeep, type LoudMatch } from '../audio/effects/loudMaster';
 import type { MasterStats } from '../audio/effects/masterAfter';
 import { encodeAudio } from '../audio/encoders';
-import { useTimelineStore } from '../store/timelineStore';
+import { masterFxOf, useTimelineStore } from '../store/timelineStore';
 import { safeFileName } from '../store/project';
 import { maxOf } from '../support/minMax';
 
@@ -36,13 +36,7 @@ export function renderSongMp3(onProgress: (fraction: number, detail: string) => 
     const songEnd = maxOf(1, s.clips.filter((c) => audible.has(c.trackId)).map((c) => c.startBar + c.lengthBars));
     if (songEnd <= 1) return null;
     const ceilingDbtp = exportCeilingDbtp('mp3');
-    const masterFx = {
-      reverbDecay: s.masterReverbDecay,
-      delayTime: s.masterDelayTime,
-      delayFeedback: s.masterDelayFeedback,
-      ...(s.masterReverbRoom ? { room: s.masterReverbRoom } : {}),
-      ...(s.masterRoomStyle !== 'hall' ? { roomStyle: s.masterRoomStyle } : {}),
-    };
+    const masterFx = masterFxOf(s);
     const opts: RenderOptions = {
       tracks: s.tracks,
       clips: s.clips,

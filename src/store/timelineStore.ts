@@ -388,6 +388,7 @@ function restoreEntry(s: TimelineState, entry: HistoryEntry): Partial<TimelineSt
     masterDelayFeedback: masterFx.delayFeedback,
     masterReverbRoom: masterFx.room ?? null,
     masterRoomStyle: masterFx.roomStyle ?? 'hall',
+    masterShimmer: masterFx.shimmer ?? 0,
     master,
     // The song's tempo isn't undone, so markers held to their time are placed at today's tempo
     markers: retimeMarkers(entry.markers, now),
@@ -683,6 +684,10 @@ interface TimelineState {
   masterReverbRoom: string | null;
   /** The kind of room the generated reverb is */
   masterRoomStyle: RoomStyle;
+  /** The Lush room's shimmer, 0 to 1 (MasterFx.shimmer) */
+  masterShimmer: number;
+  /** Set the Lush room's shimmer (the slider records its own undo step per drag). */
+  setMasterShimmer: (shimmer: number) => void;
   /** Choose the generated reverb's room: one undo step. */
   setMasterRoomStyle: (style: RoomStyle) => void;
   setMasterReverbDecay: (decay: number) => void;
@@ -1084,13 +1089,14 @@ export interface AutosaveStatus {
 
 /** The store's master reverb / delay settings as one object. */
 /** The master effects (the reverb and delay the sends go to) as the song has them now. */
-export function masterFxOf(s: { masterReverbDecay: number; masterDelayTime: string; masterDelayFeedback: number; masterReverbRoom?: string | null; masterRoomStyle?: RoomStyle }): MasterFx {
+export function masterFxOf(s: { masterReverbDecay: number; masterDelayTime: string; masterDelayFeedback: number; masterReverbRoom?: string | null; masterRoomStyle?: RoomStyle; masterShimmer?: number }): MasterFx {
   return {
     reverbDecay: s.masterReverbDecay,
     delayTime: s.masterDelayTime,
     delayFeedback: s.masterDelayFeedback,
     ...(s.masterReverbRoom ? { room: s.masterReverbRoom } : {}),
     ...(s.masterRoomStyle && s.masterRoomStyle !== 'hall' ? { roomStyle: s.masterRoomStyle } : {}),
+    ...(s.masterShimmer && s.masterShimmer > 0 ? { shimmer: s.masterShimmer } : {}),
   };
 }
 
@@ -1824,6 +1830,7 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
     masterDelayFeedback: 0.35,
     masterReverbRoom: null,
     masterRoomStyle: 'hall',
+    masterShimmer: 0,
     master: defaultMasterSettings(),
     past: [],
     future: [],
@@ -2891,6 +2898,13 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       applyMasterFx();
     },
 
+    setMasterShimmer: (shimmer) => {
+      const clamped = Math.max(0, Math.min(1, shimmer));
+      if (clamped === get().masterShimmer) return;
+      set({ masterShimmer: clamped });
+      applyMasterFx();
+    },
+
     setMasterReverbRoom: (soundId) => {
       if (soundId === get().masterReverbRoom) return;
       set((s) => ({ masterReverbRoom: soundId, ...pushPast(s) }));
@@ -3744,6 +3758,7 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
         masterDelayFeedback: masterFx.delayFeedback,
         masterReverbRoom: masterFx.room ?? null,
         masterRoomStyle: masterFx.roomStyle ?? 'hall',
+        masterShimmer: masterFx.shimmer ?? 0,
         master: p.master ?? defaultMasterSettings(),
         fps: p.fps ?? DEFAULT_FRAME_RATE,
         dropFrame: p.dropFrame === true && p.fps === 29.97,
@@ -3978,6 +3993,7 @@ useTimelineStore.subscribe((state, prev) => {
     state.masterDelayFeedback !== prev.masterDelayFeedback ||
     state.masterReverbRoom !== prev.masterReverbRoom ||
     state.masterRoomStyle !== prev.masterRoomStyle ||
+    state.masterShimmer !== prev.masterShimmer ||
     state.intensity !== prev.intensity ||
     state.intensityCurves !== prev.intensityCurves
   )
@@ -4150,6 +4166,7 @@ export function connectAutosave(): () => void {
       state.masterDelayFeedback === prev.masterDelayFeedback &&
       state.masterReverbRoom === prev.masterReverbRoom &&
       state.masterRoomStyle === prev.masterRoomStyle &&
+      state.masterShimmer === prev.masterShimmer &&
       state.master === prev.master &&
       state.fps === prev.fps &&
       state.dropFrame === prev.dropFrame &&

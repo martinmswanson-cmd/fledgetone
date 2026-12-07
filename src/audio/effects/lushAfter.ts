@@ -57,16 +57,18 @@ export function dampingMakeup(hz: number): number {
 
 /** The lush reverb's decay for the master reverb's decay setting (seconds). */
 export const lushDecay = (decay: number) => Math.max(0.8, Math.min(12, decay));
+/** The lush reverb's shimmer for the master reverb's (MasterFx.shimmer: absent or anything odd is none). */
+export const lushShimmer = (shimmer: number | undefined) => (typeof shimmer === 'number' && shimmer > 0 ? Math.min(1, shimmer) : 0);
 
 /** Web Audio's render quantum: the worklet hears its input in blocks of this many frames. */
 const BLOCK = 128;
 
 /**
  * The lush reverb's sound for these sends (the stereo sound reaching the shared reverb's input),
- * at reverb decay `decay`: the input filters, then the kernel, in blocks as the worklet runs it
- * with its params held (k-rate, single precision).
+ * at reverb decay `decay` and `shimmer` (0: none): the input filters, then the kernel, in blocks
+ * as the worklet runs it with its params held (k-rate, single precision).
  */
-export function lushReverbOf(sendL: Float32Array, sendR: Float32Array, sampleRate: number, decay: number): [Float32Array, Float32Array] {
+export function lushReverbOf(sendL: Float32Array, sendR: Float32Array, sampleRate: number, decay: number, shimmer = 0): [Float32Array, Float32Array] {
   const n = sendL.length;
   const left = Float32Array.from(sendL);
   const right = Float32Array.from(sendR);
@@ -82,6 +84,7 @@ export function lushReverbOf(sendL: Float32Array, sendR: Float32Array, sampleRat
   const outR = new Float32Array(n);
   const d = Math.fround(lushDecay(decay));
   const high = Math.fround(design.high);
+  const sh = Math.fround(lushShimmer(shimmer));
   // The last block padded to a whole one, as the worklet always gets
   const padL = new Float32Array(BLOCK);
   const padR = new Float32Array(BLOCK);
@@ -89,11 +92,11 @@ export function lushReverbOf(sendL: Float32Array, sendR: Float32Array, sampleRat
   const padOutR = new Float32Array(BLOCK);
   for (let i = 0; i < n; i += BLOCK) {
     if (i + BLOCK <= n) {
-      kernel.process(left.subarray(i, i + BLOCK), right.subarray(i, i + BLOCK), outL.subarray(i, i + BLOCK), outR.subarray(i, i + BLOCK), BLOCK, d, high, 1, 0);
+      kernel.process(left.subarray(i, i + BLOCK), right.subarray(i, i + BLOCK), outL.subarray(i, i + BLOCK), outR.subarray(i, i + BLOCK), BLOCK, d, high, 1, 0, sh);
     } else {
       padL.fill(0).set(left.subarray(i));
       padR.fill(0).set(right.subarray(i));
-      kernel.process(padL, padR, padOutL, padOutR, BLOCK, d, high, 1, 0);
+      kernel.process(padL, padR, padOutL, padOutR, BLOCK, d, high, 1, 0, sh);
       outL.set(padOutL.subarray(0, n - i), i);
       outR.set(padOutR.subarray(0, n - i), i);
     }

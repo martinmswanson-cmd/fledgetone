@@ -705,6 +705,8 @@ function parseMasterFx(v: unknown): MasterFx {
     delayFeedback: isNum(v.delayFeedback) ? Math.max(0, Math.min(0.8, v.delayFeedback)) : d.delayFeedback,
     ...(isStr(v.room) && v.room ? { room: v.room } : {}),
     ...(isStr(v.roomStyle) && (ROOM_STYLE_IDS as string[]).includes(v.roomStyle) ? { roomStyle: v.roomStyle as RoomStyle } : {}),
+    // (0, as every song before there was a shimmer, is kept as nothing)
+    ...(isNum(v.shimmer) && v.shimmer > 0 ? { shimmer: Math.min(1, v.shimmer) } : {}),
   };
 }
 
