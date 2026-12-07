@@ -108,7 +108,7 @@ import { switchedReverbSend } from './trackFactory';
 import { designedKitStart } from './synthKits';
 import { REVERB_SEND_MAX, barSpan, durationToBars, formatBarCount, formatBarPosition, minClipLength, snapBar, uid } from './timelineTypes';
 import { canMoveClipBetween, INSTRUMENTS, isAudioKind, isDropKind, isDrumKind, isFxKind } from '../audio/instrumentCatalog';
-import { hasRecordings, loadQuick, loadSongSamples } from '../audio/samplers/samplerManager';
+import { hasRecordings, loadQuick, loadSongSamples, songRecordingsMissing } from '../audio/samplers/samplerManager';
 import { ensureSound, importDataUrl, importEmbeddedSounds, letGoHeldSounds, soundFileNames, soundNamesRead, soundSeconds, useSoundLibrary } from '../audio/soundLibrary';
 import { bounceDeleteLoss, bounceDeleteWords, liveView } from './freeze';
 import { sliceNotes } from '../audio/slicing';
@@ -1874,8 +1874,15 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
         await ready;
       };
       try {
-        // Instruments still downloading: wait for them (a while at most), or the first notes are lost
-        if (liveSoundsLoading()) await wait(liveSoundsReady(PLAY_WAIT_MS));
+        // Instruments still downloading: wait for them (a while at most), or the first notes are lost;
+        // and for the recordings the song plays that a big set hasn't loaded yet (a part added since it opened)
+        const recordings = songRecordingsMissing(get().tracks, get().clips);
+        const sounds = liveSoundsLoading();
+        if (sounds || recordings) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const notes = recordings && Promise.race([recordings, new Promise<void>((resolve) => (timer = setTimeout(resolve, PLAY_WAIT_MS)))]).finally(() => clearTimeout(timer));
+          await wait(Promise.all([sounds && liveSoundsReady(PLAY_WAIT_MS), notes]));
+        }
         // The recorded instruments' takes, if a change since left them out of date (see scheduler.ts takesOf)
         // (not when a Pause or Stop has given the Play up and no Play took it over)
         if (!waited || waitClaim === playToken) {

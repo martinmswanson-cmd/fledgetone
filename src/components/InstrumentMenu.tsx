@@ -12,7 +12,7 @@ import { useMySounds, type MySound } from '../store/mySounds';
  * Choosing an instrument by typing: a search field over the instrument list. With nothing typed
  * the list is grouped as in the catalog; typing narrows it to the best matches first (by name,
  * then by style or mood words like "8-bit", "angelic" or "orchestral", then by description).
- * Up and Down move through it, Enter picks. The retro instruments (1990s soundfonts) are left out
+ * Up and Down move through it, Enter picks. The retro instruments (older soundfonts and recordings) are left out
  * unless shown (a switch at the bottom), except the one a track already plays. Starred instruments
  * are listed first under Favourites, and where a list can take them, the sounds you've saved
  * (mySounds.ts) above those, under My sounds.
@@ -212,10 +212,10 @@ export const InstrumentList: React.FC<ListProps> = ({ include, current, onPick, 
             type="button"
             tabIndex={-1}
             onClick={() => useRetroInstruments.getState().setShown(!showRetro)}
-            title="The 1990s General MIDI soundfont instruments, kept so older songs sound as they did: most have a recorded instrument now"
+            title="The 1990s General MIDI soundfont instruments and the recordings better ones replaced, kept so older songs sound as they did: most have a newer recorded instrument now"
             className="w-full mt-1 px-3 py-2 border-t border-forge-border text-left text-[10px] text-forge-muted hover:text-cyan-300 font-sans"
           >
-            {showRetro ? 'Hide the retro instruments (1990s soundfonts)' : `Show ${hiddenRetro} retro instrument${hiddenRetro === 1 ? '' : 's'} (1990s soundfonts)${query.trim() ? ' that match' : ''}`}
+            {showRetro ? 'Hide the retro instruments' : `Show ${hiddenRetro} retro instrument${hiddenRetro === 1 ? '' : 's'} (older soundfonts and recordings)${query.trim() ? ' that match' : ''}`}
           </button>
         )}
       </div>

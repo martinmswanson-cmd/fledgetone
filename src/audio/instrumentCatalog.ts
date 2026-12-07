@@ -116,7 +116,7 @@ export const CATEGORIES = [
   'Chiptune',
   'Your Sounds',
   /** The 1990s General MIDI soundfonts and early sample sets (instrumentCatalogRetro.ts), and recordings a better one replaced: optional, hidden from the lists until shown, and kept so older songs play as they were */
-  'Retro (1990s soundfonts)',
+  'Retro',
 ] as const;
 export type InstrumentCategory = (typeof CATEGORIES)[number];
 
@@ -187,6 +187,13 @@ export interface SampleSource {
   fallbackUrl?: string;
   /** Changes when the files at these addresses do, so a kept copy is downloaded afresh (see recordingStore.ts) */
   version?: string;
+  /**
+   * A big set (samplerManager.ts BIG_SET_DECODED) whose other recordings live playback still loads
+   * in the background, as the smaller sets do, though at the live rate: the harps, whose every
+   * string an arpeggio or a run on the keys reaches, and which then take no more memory than the
+   * harps they replaced did at twice the rate.
+   */
+  fillLive?: boolean;
 }
 
 export interface InstrumentDef {
@@ -773,7 +780,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realConcertHarp', name: 'Concert Harp (Real)', blurb: 'A recorded concert harp, soft and loud, every string left to ring: arpeggios, glissandos, magic', color: '#fbbf24', category: 'Orchestra', kind: 'sampled', range: realRange('concert-harp'),
     // (As loud as the Harp (Real) on average, by each note's loudest 100 ms across the range and
     // velocity, played expressively: its loud notes about 0.5 dB over it, its soft ones 0.4 under)
-    samples: real('concert-harp', 1.5), gain: 7.4,
+    samples: { ...real('concert-harp', 1.5), fillLive: true }, gain: 7.4,
   },
   realFlute: {
     key: 'realFlute', name: 'Flute (Real)', blurb: 'A recorded flute with vibrato: soaring melodies', color: '#7dd3fc', category: 'Orchestra', kind: 'sampled', range: realRange('flute'),
@@ -898,7 +905,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realLeverHarp: {
     key: 'realLeverHarp', name: 'Lever Harp (Real)', blurb: 'A recorded lever harp, every semitone, soft and loud, warm and close: Celtic, folk, fantasy, dreamy arpeggios', color: '#f59e0b', category: 'World', kind: 'sampled', range: realRange('lever-harp'),
     // (As loud as the Folk Harp (Real) on average, the same way: its own conversion came out 0.5 dB quieter)
-    samples: real('lever-harp', 1.5), gain: 9, room: -9,
+    samples: { ...real('lever-harp', 1.5), fillLive: true }, gain: 9, room: -9,
   },
   realGlassHarp: {
     key: 'realGlassHarp', name: 'Glass Harp (Real)', blurb: 'Recorded wine glasses sung with a wet finger: eerie, crystalline, dreams', color: '#a5f3fc', category: 'Mallets & Bells', kind: 'sampled', range: realRange('glass-harp', 3),
@@ -1322,7 +1329,7 @@ export function canMoveClipBetween(source: InstrumentKey, target: InstrumentKey)
 
 /** Instruments grouped by category, in menu order. */
 /** The heading the retro instruments are listed under (see InstrumentDef.retro). */
-export const RETRO_CATEGORY: InstrumentCategory = 'Retro (1990s soundfonts)';
+export const RETRO_CATEGORY: InstrumentCategory = 'Retro';
 
 /** The group an instrument is listed under: its own, or Retro for the retro ones. */
 export const listedCategory = (def: InstrumentDef): InstrumentCategory => (def.retro ? RETRO_CATEGORY : def.category);

@@ -41,11 +41,11 @@ const creditsOf = (d) => new Set(pathsOf(d).map(creditFor));
 export function instrumentTable() {
   const all = playable();
   // As the app lists them: the retro instruments together under their own heading, last
-  const group = (d) => (d.retro ? 'Retro (1990s soundfonts)' : d.category);
+  const group = (d) => (d.retro ? 'Retro' : d.category);
   const groups = CATEGORIES.filter((c) => all.some((d) => group(d) === c));
   const retro = all.filter((d) => d.retro).length;
   const lines = [
-    `There are ${all.length} instruments in ${groups.length} groups. ${retro} of them are retro instruments (the 1990s General MIDI soundfonts, early sample sets and two harp recordings a better one replaced), which the lists hide until you show them: see *Retro instruments* below.`,
+    `There are ${all.length} instruments in ${groups.length} groups. ${retro} of them are retro instruments (the 1990s General MIDI soundfonts, early sample sets, and two harp recordings that better ones replaced), which the lists hide until you show them: see *Retro instruments* below.`,
     '',
     '| Group | Instruments |',
     '|---|---|',

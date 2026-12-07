@@ -13,7 +13,7 @@
 import type { InstrumentDef, InstrumentKey } from './instrumentCatalog';
 import { gm, soundfont, held, struck, nb, rendered, SOUNDFONT_SUSTAIN } from './soundfontSets';
 
-const RETRO = 'Retro (1990s soundfonts)' as const;
+const RETRO = 'Retro' as const;
 
 export const RETRO_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   taiko: { key: 'taiko', name: 'Taiko Drums', blurb: 'Big Japanese drums', color: '#b91c1c', category: 'Drums & Percussion', retro: true, kind: 'sampled', range: [36, 72], samples: rendered('retro-taiko', 1.5), gain: -7.9 },

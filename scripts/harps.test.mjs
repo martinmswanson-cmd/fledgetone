@@ -1,6 +1,7 @@
 // The harps (src/audio/instrumentCatalog.ts): the Concert Harp and Lever Harp (Real) are what new
 // music gets, and the one-loudness Harp and whole-tone Folk Harp they replaced are retro, kept as
-// they were so older songs sound exactly the same. Run with `npm test`.
+// they were so older songs sound exactly the same (listed under Retro). The new ones, though big
+// sets, fill in the rest of their recordings while they play, as the old ones did. Run with `npm test`.
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +18,7 @@ register(
   }
 }`)
 );
-const { INSTRUMENTS, seatOf } = await import('../src/audio/instrumentCatalog.ts');
+const { INSTRUMENTS, listedCategory, RETRO_CATEGORY, seatOf } = await import('../src/audio/instrumentCatalog.ts');
 const { HOSTED_SETS } = await import('../src/audio/hostedSets.ts');
 const { creditFor } = await import('../src/credits.ts');
 const { ACCOMP_STYLES } = await import('../src/store/smartTools.ts');
@@ -50,8 +51,22 @@ test('the Concert Harp plays its own set at two loudnesses, seated where the har
   assert.deepEqual(d.range, INSTRUMENTS.realHarp.range);
   assert.deepEqual(seatOf('realConcertHarp'), seatOf('realHarp'));
   assert.equal(d.samples.release, INSTRUMENTS.realHarp.samples.release);
-  // Every note has both loudnesses
-  for (const m of HOSTED_SETS['concert-harp'].notes) for (const l of [0, 1]) assert.ok(Object.keys(d.samples.samples).some((k) => k.endsWith(`|${l}|0`)), `${m} ${l}`);
+  // Every note has both loudnesses (E1, recorded loud only, plays its loud recording soft too)
+  const name = (m) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][m % 12]}${Math.floor(m / 12) - 1}`;
+  const notes = HOSTED_SETS['concert-harp'].notes;
+  for (const m of notes) for (const l of [0, 1]) assert.ok(`${name(m)}|${l}|0` in d.samples.samples, `${name(m)} ${l}`);
+  assert.equal(Object.keys(d.samples.samples).length, notes.length * 2);
+});
+
+test('the new harps fill in the rest of their recordings while they play, as the old ones did; nothing else big does', () => {
+  for (const k of NEW) assert.equal(INSTRUMENTS[k].samples.fillLive, true, k);
+  for (const d of Object.values(INSTRUMENTS)) if (!NEW.includes(d.key)) assert.ok(!d.samples?.fillLive, d.key);
+});
+
+test('the old harps are listed with the other retro instruments, under a heading that fits them', () => {
+  for (const k of OLD) assert.equal(listedCategory(INSTRUMENTS[k]), RETRO_CATEGORY, k);
+  for (const k of NEW) assert.notEqual(listedCategory(INSTRUMENTS[k]), RETRO_CATEGORY, k);
+  assert.doesNotMatch(RETRO_CATEGORY, /soundfont/i);
 });
 
 test('the Lever Harp has every semitone of the folk harp\'s range, soft and loud, in the same small room', () => {
