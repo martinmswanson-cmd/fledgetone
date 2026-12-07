@@ -23,6 +23,7 @@ import { createDelayLink, fixedDelay, glidingDelay, type DelayLink } from './del
 import { glideAt, planGlide, type Glide } from '../delayGlide';
 import type { PathDelays } from '../delayCompensation';
 import { createBassDrive, type BassDriveUnit } from './bassDrive';
+import { createUtility, type UtilityUnit } from './utility';
 import {
   atControlTime,
   createLightChorus,
@@ -50,7 +51,7 @@ import {
  * One mixer channel per track:
  *   input -> Distortion -> Bass Drive -> EQ3 -> Pro EQ -> Compressor -> makeup gain -> Multiband
  *         -> Saturation -> Chorus -> Lo-fi -> Filter -> Delay -> Reverb -> Gate
- *         -> Pump -> (Volume lane) -> Mono bass -> (alignment delay) -> solo -> pan -> fader -> level (Intensity, mute)
+ *         -> Pump -> (Volume lane) -> Utility -> Mono bass -> (alignment delay) -> solo -> pan -> fader -> level (Intensity, mute)
  *   level -> duck -> (dry delay) -> master bus, plus post-fader sends to the shared reverb and
  *   delay; sends to returns (each with its own delay, when it needs one) after the pan or the duck.
  *
@@ -471,6 +472,11 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   /** The bus inserts (busInserts.ts): Saturation after the dynamics, Mono bass at the end of the inserts. */
   let saturate: SaturationInsert | null = null;
   let monoLow: MonoBassInsert | null = null;
+  /**
+   * The Utility (utility.ts): after the Volume lane, so its width also takes in the reverb's tail
+   * and the pumped sound, and before Mono bass, so the lows go to the middle after any widening.
+   */
+  let utility: UtilityUnit | null = null;
   let compressor: Tone.Compressor | null = null;
   let makeup: Tone.Gain | null = null;
   /** The Compressor and its makeup gain as one insert. */
@@ -644,6 +650,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     if (gateUnit) next.push(gateUnit);
     if (pump) next.push(pump);
     if (laneGain) next.push({ input: laneGain.node, output: laneGain.node });
+    if (utility) next.push(utility);
     if (monoLow) next.push(monoLow);
     if (fold) next.push(fold);
     if (tailDelay) next.push(tailDelay);
@@ -1097,6 +1104,14 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         saturate = null;
       }
 
+      if (fx.utility?.on) {
+        if (utility) utility.set(fx.utility, ramp);
+        else utility = createUtility(raw, fx.utility);
+      } else if (utility) {
+        retired.push(utility);
+        utility = null;
+      }
+
       if (fx.monoLow?.on) {
         if (monoLow) monoLow.set(fx.monoLow, ramp);
         else monoLow = createMonoBass(fx.monoLow);
@@ -1353,7 +1368,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       dryLink.dispose();
       sends.forEach((x) => x.out.dispose());
       tailDelay?.dispose();
-      [...leaving, distortion, bassDrive, eq, peq, mbc, saturate, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
+      [...leaving, distortion, bassDrive, eq, peq, mbc, saturate, utility, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
       [barrier, left, split, right, merge, far?.shelf, far?.trim].forEach((n) => n?.disconnect());
     },
   };

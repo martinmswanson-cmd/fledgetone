@@ -547,7 +547,8 @@ far back on the stage) 0 to 1, output a bus's track id or `null` for the master.
 
 **`set_insert`** `{trackId, insert, settings}`: an insert's settings, merged onto what it has.
 The inserts: `distortion`, `compressor`, `chorus`, `filter`, `pump`, `lofi`, `gate`, `echo` (the
-Delay), `reverb`, `human`, `peq`, `mbc`, `saturate`, `monoLow`. `list_inserts` gives each one's
+Delay), `reverb`, `human`, `peq`, `mbc`, `saturate`, `monoLow`, `utility` (gain, width, mono, a
+polarity flip per side and a left/right swap). `list_inserts` gives each one's
 settings with defaults and ranges. `on: true` switches it on. The `reverb` also takes `roomStyle`
 (`chamber`, where it starts, `hall`, `plate`, `church` or `studio`; choosing one sets a recorded
 room aside) and `preSync` (`off`, where it starts, or `1/64`, `1/32`, `1/16`, `1/8`: the pre-delay

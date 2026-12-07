@@ -34,6 +34,7 @@ import {
   defaultLoud,
   defaultTrackFx,
   DEFAULT_MONO_LOW,
+  DEFAULT_UTILITY,
   DEFAULT_SATURATE,
   FILTER_SLOPES,
   INSERT_ROOM_STYLES,
@@ -240,13 +241,14 @@ const OP_SPECS: Record<OpName, Spec> = {
 export const OP_NAMES = Object.keys(OP_SPECS) as OpName[];
 
 /** The inserts set_insert can change (the Bass Drive and plugins aren't in version 1). */
-export const INSERT_NAMES = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'human', 'peq', 'mbc', 'saturate', 'monoLow'] as const;
+export const INSERT_NAMES = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'human', 'peq', 'mbc', 'saturate', 'monoLow', 'utility'] as const;
 export type InsertName = (typeof INSERT_NAMES)[number];
 
 /** An insert's settings as they start (what set_insert merges onto when a track never had it). */
 export function insertDefaults(insert: InsertName): Record<string, unknown> {
   if (insert === 'saturate') return { ...DEFAULT_SATURATE };
   if (insert === 'monoLow') return { ...DEFAULT_MONO_LOW };
+  if (insert === 'utility') return { ...DEFAULT_UTILITY };
   return { ...(defaultTrackFx()[insert] as unknown as Record<string, unknown>) };
 }
 

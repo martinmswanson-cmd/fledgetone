@@ -25,7 +25,8 @@
 //   pre-delay a 1/16 note). Default: every insert, and the Reverb in each of its rooms; "none"
 //   for none. LONG_FX: inserts (or "all") the same way under LONG's notes. Default: none.
 // - STARTERS: starter songs, their first STARTER_BARS bars (default 8). Default:
-//   lofi,latin,celtic,plaza,eastern; "none" for none.
+//   lofi,latin,celtic,plaza,eastern; "none" for none. "lofi:lush" plays the starter through the
+//   Lush master reverb; "lofi:shimmer" through the Lush reverb with its shimmer at 0.6.
 // THREADS sets how many parts a mix may render in at once (1: in one piece; default: the
 // browser's choice). Each line also carries a hash of the render, so two runs of this script (say
 // with THREADS=1 and without) can be compared too. PAGES (default 2) also renders every case once
@@ -40,7 +41,7 @@ try { playwright = require('playwright'); } catch { playwright = require('/opt/n
 const APP = process.env.APP_URL || 'http://localhost:5200/';
 const RUNS = Math.max(2, Number(process.env.RUNS || 2));
 const list = (v, fallback) => (v === undefined || v === '' ? fallback : v === 'none' ? [] : v.split(','));
-const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'reverb:hall', 'reverb:plate', 'reverb:church', 'reverb:studio', 'human', 'peq', 'mbc', 'bassDrive', 'saturate', 'monoLow'];
+const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'reverb:hall', 'reverb:plate', 'reverb:church', 'reverb:studio', 'human', 'peq', 'mbc', 'bassDrive', 'saturate', 'monoLow', 'utility'];
 
 // In the page: build case `c`, render it `runs` times, and compare
 const RENDER = async ({ c, runs, threads }) => {
@@ -96,13 +97,17 @@ const RENDER = async ({ c, runs, threads }) => {
     human: { on: true, timing: 0.5, dynamics: 0.5, pitch: 0.5 }, mbc: { ...T.defaultTrackFx().mbc, on: true },
     peq: { on: true, bands: T.defaultPeqBands().map((b, i) => ({ ...b, on: true, gain: i % 2 ? 6 : -4 })) },
     bassDrive: { ...defaultBassDrive(), on: true }, saturate: { on: true, amount: 0.6, mix: 0.7 }, monoLow: { on: true, freq: 150 },
+    utility: { on: true, gain: -3, width: 1.6, mono: false, flipL: false, flipR: true, swap: true },
   };
 
   let song;
   if (c.kind === 'starter') {
     const { createStarter } = await import('/src/store/starters.ts');
-    const p = createStarter(c.id);
-    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx: p.masterFx ?? T.DEFAULT_MASTER_FX, master: p.master };
+    const [id, room] = c.id.split(':');
+    const p = createStarter(id);
+    const fx = p.masterFx ?? T.DEFAULT_MASTER_FX;
+    const masterFx = room === 'lush' ? { ...fx, roomStyle: 'lush' } : room === 'shimmer' ? { ...fx, roomStyle: 'lush', shimmer: 0.6 } : fx;
+    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx, master: p.master };
   } else if (c.kind === 'insert') {
     const [fxKey, room] = c.fx.split(':');
     const t = track('t', c.key, { fx: { ...T.defaultTrackFx(), [fxKey]: room ? { ...ON[fxKey], roomStyle: room, preSync: '1/16' } : ON[fxKey] } });

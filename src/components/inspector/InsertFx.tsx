@@ -1,10 +1,10 @@
 /**
  * The Track Inspector's insert effect panels and their shared controls: each insert's header with
  * its on/off switch (InsertPanel), labelled sliders (FxSlider), and the Human, dialogue proxy,
- * Distortion, Compressor, Chorus, Lo-fi, Filter, Pump and Gate panels.
+ * Distortion, Compressor, Chorus, Lo-fi, Filter, Pump, Gate and Utility panels.
  */
 import React, { useState } from 'react';
-import { Disc3, Repeat, Sparkle, Filter, Flame, Gauge, Hand, HeartPulse, MessageSquareText, Scissors, Waves, X } from 'lucide-react';
+import { Disc3, Repeat, Sparkle, Filter, Flame, Gauge, Hand, HeartPulse, MessageSquareText, Scissors, SlidersVertical, Waves, X } from 'lucide-react';
 import { importSoundFile, SoundError, useSoundLibrary } from '../../audio/soundLibrary';
 import { pickAudioFiles } from '../timeline/audioFiles';
 import { useTimelineStore } from '../../store/timelineStore';
@@ -13,6 +13,9 @@ import { depthDb } from '../../audio/effects/duckShape';
 import type { EchoTime, FilterSlope, FilterType, GateRate, InsertRoomStyle, PumpTrigger, ReverbSyncTime, Track, TrackFx } from '../../store/timelineTypes';
 import {
   defaultTrackFx,
+  DEFAULT_UTILITY,
+  UTILITY_GAIN_MAX,
+  UTILITY_WIDTH_MAX,
   FILTER_CUTOFF_MAX,
   FILTER_CUTOFF_MIN,
   FILTER_RESONANCE_MAX,
@@ -606,5 +609,46 @@ export const FilterAndPumpPanels: React.FC<{ track: Track }> = ({ track }) => {
         />
       </InsertPanel>
     </>
+  );
+};
+
+/** The Utility's switches: each a button that stays pressed while it's on. */
+const UTILITY_SWITCHES: ReadonlyArray<{ key: 'mono' | 'flipL' | 'flipR' | 'swap'; label: string; title: string }> = [
+  { key: 'mono', label: 'Mono', title: 'Both sides the same: hear how it sounds on a phone or a club system' },
+  { key: 'flipL', label: 'Ø L', title: 'Flip the left side upside down (its polarity): fixes a side that cancels the other' },
+  { key: 'flipR', label: 'Ø R', title: 'Flip the right side upside down (its polarity)' },
+  { key: 'swap', label: 'L ⇄ R', title: 'Swap left and right' },
+];
+
+/**
+ * Utility: a trim, stereo width, mono, a polarity flip on either side and a left/right swap (see
+ * audio/effects/utility.ts). It sits after the Volume lane and before Mono bass.
+ */
+export const UtilityPanel: React.FC<{ track: Track }> = ({ track }) => {
+  const u = track.fx.utility ?? DEFAULT_UTILITY;
+  const set = (patch: Partial<NonNullable<TrackFx['utility']>>, record = false) => useTimelineStore.getState().setTrackFx(track.id, 'utility', { ...u, ...patch }, record);
+  const accent = '#a3e635';
+  const off = !u.on;
+  return (
+    <InsertPanel title="Utility" icon={<SlidersVertical className="w-3.5 h-3.5" style={{ color: accent }} />} on={u.on} onToggle={() => set({ on: !u.on })} accent={accent}>
+      <p className={`text-[10px] text-forge-muted leading-snug ${off ? 'opacity-45' : ''}`}>Trim the level, widen or narrow the stereo, check it in mono, flip a side's polarity or swap the sides.</p>
+      <FxSlider label="Gain" value={u.gain} min={-UTILITY_GAIN_MAX} max={UTILITY_GAIN_MAX} step={0.5} format={db} onChange={(gain) => set({ gain })} reset={DEFAULT_UTILITY.gain} accent={accent} disabled={off} />
+      <FxSlider label="Width" value={u.width} min={0} max={UTILITY_WIDTH_MAX} step={0.01} format={(v) => (v === 0 ? 'Mono' : pct(v))} onChange={(width) => set({ width })} reset={DEFAULT_UTILITY.width} accent={accent} disabled={off || u.mono} />
+      <div className={`grid grid-cols-4 gap-1 text-[10px] font-mono ${off ? 'opacity-45' : ''}`} role="group" aria-label="Utility switches">
+        {UTILITY_SWITCHES.map((w) => (
+          <button
+            key={w.key}
+            type="button"
+            aria-pressed={u[w.key]}
+            title={w.title}
+            onClick={() => set({ [w.key]: !u[w.key] }, true)}
+            className={`py-0.5 rounded border font-bold whitespace-nowrap transition ${u[w.key] ? 'text-black' : 'bg-black/40 text-forge-muted border-forge-border hover:text-white'}`}
+            style={u[w.key] ? { backgroundColor: accent, borderColor: accent } : undefined}
+          >
+            {w.label}
+          </button>
+        ))}
+      </div>
+    </InsertPanel>
   );
 };
