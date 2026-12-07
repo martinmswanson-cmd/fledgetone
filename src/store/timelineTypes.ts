@@ -1223,6 +1223,44 @@ export interface Clip {
   stepLanes?: StepLane[];
   /** Glide between chords: each note of a chord slides into its note in the next (see chordGlide.ts; absent: off) */
   glide?: ClipGlide;
+  /**
+   * An arpeggio that stays editable (see clipArp.ts): the chords it was made from and its settings.
+   * It's live only while the clip's notes are still the ones it wrote (`sig`); any other edit of
+   * the notes leaves them as they are and the settings no longer change them. Absent: none.
+   */
+  arp?: ClipArp;
+}
+
+/** The arpeggiator's patterns (see chordTools.ts ARP_STYLES). */
+export type ArpStyle = 'up' | 'down' | 'upDown' | 'downUp' | 'converge' | 'pinky' | 'thumb' | 'random' | 'played';
+
+/** An arpeggio's settings: what the piano roll's ARP controls set. */
+export interface ArpSettings {
+  style: ArpStyle;
+  /** Over how many octaves the chord climbs (1 to 3) */
+  octaves: number;
+  /** How often a note plays, in bars (1/16 = 16ths) */
+  rateBars: number;
+  /** Each note's length as a share of the rate (0.1 to 4: past 1 the notes overlap) */
+  gate: number;
+  /** Each note rings on until its pitch comes round again (or the chord ends), the roll swelling toward its top; `gate` is then unused */
+  ring?: true;
+  /** The off-beat step of each pair plays late, as a clip's swing (0 straight, 0.5 a triplet shuffle, up to 0.75) */
+  swing?: number;
+  /** A player's unevenness, 0 to 1: notes a hair late and a little louder or softer, the same each time (from `seed`) */
+  human?: number;
+  /** The seed of Random and of the unevenness, kept so the same settings always give the same notes */
+  seed: number;
+}
+
+/** A clip's editable arpeggio: its settings, the notes it was made from and the notes it wrote. */
+export interface ClipArp extends ArpSettings {
+  /** The clip's notes before the arpeggio (the chords, and any other notes) */
+  source: NoteEvent[];
+  /** The ids of the source notes arpeggiated (the chords selected then); absent: every chord */
+  only?: string[];
+  /** The signature of the notes it wrote (arpSig): while the clip's notes match it, the arpeggio is live */
+  sig: string;
 }
 
 /** A clip's glide between chords (see chordGlide.ts): each glide's time, the bass's its own. */

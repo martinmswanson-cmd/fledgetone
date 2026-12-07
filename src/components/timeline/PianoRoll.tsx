@@ -1439,6 +1439,7 @@ const PianoRollEditor: React.FC<EditorProps> = ({ clip, instrument, color, track
           velocity={velocity}
           selected={selected}
           pitched={!namedRows}
+          selectNotes={(ids) => setSelected(new Set(ids))}
           apply={(next, select, name) => {
             const store = useTimelineStore.getState();
             const named = (clips: readonly Clip[]) => (name ? namedForChills(clips, useTimelineStore.getState().tracks, clip.id, name) : clips);

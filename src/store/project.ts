@@ -3,6 +3,7 @@ import type { RoomStyle } from '../audio/effects/roomIR';
 import { normalizeExpression } from './expression';
 import { normalizeStepLanes } from './stepLanes';
 import { normalizeClipGlide } from './chordGlide';
+import { normalizeClipArp } from './clipArp';
 import { normalizeNoteExpression } from './noteExpression';
 import { normalizeChance, normalizeCond } from './noteChance';
 import { compSegments, normalizeTakes } from './takes';
@@ -528,6 +529,22 @@ function parseClip(v: unknown): Clip {
   const startBar = Math.max(1, Math.min(TOTAL_BARS, v.startBar));
   const lengthBars = Math.max(0.0625, Math.min(TOTAL_BARS + 1 - startBar, v.lengthBars));
   const comp = takes && Array.isArray(v.comp) ? v.comp.filter((s): s is CompSegment => isObj(s) && isNum(s.at) && isNum(s.take)) : [];
+  // A note that can't be read is left out, not the whole clip
+  const notes = v.notes.flatMap((n) => {
+    try {
+      return [parseNote(n)];
+    } catch {
+      return [];
+    }
+  });
+  // An editable arpeggio: dropped (the notes stay) if it's unreadable or its notes were edited since
+  const arp = audio || takes ? undefined : normalizeClipArp(v.arp, notes, (n) => {
+    try {
+      return parseNote(n);
+    } catch {
+      return null;
+    }
+  });
   return {
     id: v.id,
     trackId: v.trackId,
@@ -537,14 +554,7 @@ function parseClip(v: unknown): Clip {
     startBar,
     // No clip is shorter than a 16th; a zero or negative length (a hand-edited file) would break edits
     lengthBars,
-    // A note that can't be read is left out, not the whole clip
-    notes: v.notes.flatMap((n) => {
-      try {
-        return [parseNote(n)];
-      } catch {
-        return [];
-      }
-    }),
+    notes,
     isSelected: false,
     // Optional: a rate this version doesn't know plays at the default
     ...(isWobbleRate(v.wobble) ? { wobble: v.wobble } : {}),
@@ -562,6 +572,8 @@ function parseClip(v: unknown): Clip {
     ...(stepLanes && !audio ? { stepLanes } : {}),
     // Optional: glide between chords (a note clip only; an older version plays the chords as written)
     ...(glide && !audio ? { glide } : {}),
+    // Optional: an arpeggio that stays editable (a note clip only; an older version plays its notes as written)
+    ...(arp ? { arp } : {}),
   };
 }
 
