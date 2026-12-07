@@ -368,7 +368,7 @@ const RECORDED: Record<string, { to: InstrumentKey; db: number; short?: Instrume
   tremolo: { to: 'realTremolo', db: 2 },
   uprightBass: { to: 'realUprightBass', db: 1.5 },
   cleanGuitar: { to: 'realGuitar', db: -1.0 },
-  harp: { to: 'realHarp', db: -2 },
+  harp: { to: 'realConcertHarp', db: -2 },
   flute: { to: 'realFlute', db: 0.0, short: 'realFluteShort', shortDb: -3.0 },
   frenchHorn: { to: 'realHorn', db: 3.0, short: 'realHornShort', shortDb: -2.5, high: 'realBrass', highDb: -4 },
   pizzicato: { to: 'realPizzicato', db: -3.5 },

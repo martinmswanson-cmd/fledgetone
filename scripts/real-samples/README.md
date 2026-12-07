@@ -20,7 +20,10 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
 - [VCSL](https://github.com/sgossner/VCSL) (Versilian Community Sample Library) by Versilian
   Studios: timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica,
   ocarina, zither (a dan tranh), concert bass drum, baroque recorders (tenor, alto and soprano),
-  a grand piano (a Steinway model B), an old upright (a Knight), a folk harp, wine glasses (a glass
+  a grand piano (a Steinway model B), an old upright (a Knight), a folk harp, the concert harp
+  again at two loudnesses (`concert-harp`: the medium recordings `harp` has, a soft one on the
+  three notes recorded no medium, and the loud ones, which ring 11 to 13 s; mapped by a layer map,
+  `{'mp': 0, 'mf': 0, 'p': 0, 'f': 1}`, its lowest note loud only), wine glasses (a glass
   harp), a mbira, a balafon, a bowed psaltery, hand chimes, a gong and a didgeridoo; and an
   orchestra's percussion: the concert bass drum, a concert snare (and its rimshot), a rope-tension
   field drum, two concert toms, a triangle (open and muted), clash cymbals, a suspended cymbal
@@ -89,6 +92,11 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   [MIS page](https://theremin.music.uiowa.edu/MIS.html): "Since 1997, these recordings have been
   freely available on this website and may be downloaded and used for any projects, without
   restrictions." Credited anyway.
+- [Etherealwinds Harp II: Community Edition](https://versilian-studios.com/etherealwinds-harp/) by
+  Jordi Francis (Etherealwinds) and Versilian Studios (CC BY 4.0; credited): the lever harp
+  (`lever-harp`), every semitone from C2 at its two loudnesses (v2 and v3), the first of its two
+  takes (RR1: with both the set came to 40.9 MB against 21). VCSL's folk harp is the whole tones of
+  the same recordings. One 215 MB zip on the library's page, read by range (`zip:` in `REPOS`).
 - [VocalSet](https://zenodo.org/records/1193957) by Julia Wilkins, Prem Seetharaman, Alison Wahl
   and Bryan Pardo (CC BY 4.0; credited): the two choirs, made by `vocalset.py` from its 20 singers'
   held "a" and "u" vowels (soft, straight and loud), each moved onto the choir's notes.
@@ -156,7 +164,11 @@ about 720 MB of zips; each is deleted once split).
   as it once did (for a network that lets that through and not git). A library on GitLab is
   written `gitlab:<owner>/<name>` in `REPOS`, and one that is a folder on a website (Iowa's 2014
   percussion) `url:<address>`: a set from it lists its files (`files`), downloaded from there
-  (with a plain browser's name, nothing about who asks). `kit.py` fetches the same way. A set whose recordings come in a SoundFont (`sf2`, the
+  (with a plain browser's name, nothing about who asks). A library that is one zip on a website
+  (Etherealwinds Harp II) is written `zip:<address>`: its listing is read from the zip's central
+  directory (the end record in the archive's last 64 KiB, zip64 too) and kept in
+  `repos/<library>.json`, and each file a set uses is read out of the zip by HTTP range requests
+  (its local header, then its data, inflated), so a few files of a big archive download alone. `kit.py` fetches the same way. A set whose recordings come in a SoundFont (`sf2`, the
   celesta) downloads that file and unpacks the recordings it uses into WAVs (a left and right pair
   as one stereo file; `soundfont.py`), then deletes it.
 - **`iowa.py`** fetches a set of the University of Iowa's recordings (`iowa` in `sets.py`): a zip of

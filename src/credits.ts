@@ -45,9 +45,9 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
-    prefixes: ['timpani', 'tubular-bells', 'vibraphone', 'harpsichord', 'harpsichord-release', 'piano-release', 'kalimba', 'tenor-sax', 'harmonica', 'ocarina', 'zither', 'concert-bass-drum', 'recorder', 'studio-grand', 'old-upright', 'folk-harp', 'glass-harp', 'mbira', 'balafon', 'bowed-psaltery', 'hand-chimes', 'gong', 'didgeridoo', 'orchestral-percussion', 'percussion-rolls', 'percussion-rolls-release', 'timpani-rolls', 'cymbal-swells', 'bell-tree'].map((set) => `${HOSTED}${set}/`),
+    prefixes: ['timpani', 'tubular-bells', 'vibraphone', 'harpsichord', 'harpsichord-release', 'piano-release', 'kalimba', 'tenor-sax', 'harmonica', 'ocarina', 'zither', 'concert-bass-drum', 'recorder', 'studio-grand', 'old-upright', 'folk-harp', 'concert-harp', 'glass-harp', 'mbira', 'balafon', 'bowed-psaltery', 'hand-chimes', 'gong', 'didgeridoo', 'orchestral-percussion', 'percussion-rolls', 'percussion-rolls-release', 'timpani-rolls', 'cymbal-swells', 'bell-tree'].map((set) => `${HOSTED}${set}/`),
     samples:
-      'Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina, zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals, mark tree and bell tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano release sounds from the [Versilian Community Sample Library (VCSL)](https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)',
+      'Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina, zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a concert harp at two loudnesses, a folk harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals, mark tree and bell tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano release sounds from the [Versilian Community Sample Library (VCSL)](https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)',
     licence: CC0,
   },
   {
@@ -55,6 +55,11 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     samples:
       'Solo violin, viola, cello and double bass, bowed, a nylon-string classical guitar (played by Brian Penkrot), soprano and alto saxophones, alto and bass flutes, bass clarinet, trumpet, French horn, tenor and bass trombones, tuba, crotales, tam-tams and a bowed vibraphone, from the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and the University of Iowa Electronic Music Studios (split into single notes and converted to MP3, hosted with the app)',
     licence: 'Free to download and use for any project, without restrictions (the studios\' statement)',
+  },
+  {
+    prefixes: [`${HOSTED}lever-harp/`],
+    samples: 'Lever harp from [Etherealwinds Harp II: Community Edition](https://versilian-studios.com/etherealwinds-harp/) by Jordi Francis (Etherealwinds) and Versilian Studios (converted to MP3, hosted with the app)',
+    licence: CC_BY_4,
   },
   {
     prefixes: [`${HOSTED}celesta/`],

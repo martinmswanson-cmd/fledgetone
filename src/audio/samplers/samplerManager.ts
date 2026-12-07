@@ -732,8 +732,9 @@ setCopyCap(LIVE_COPY_BYTES);
  * decodes them at their own rate, not twice it, and loads only the recordings the song and the
  * notes played ask for, never the rest in the background, starting from a few (quickSamples'
  * SPARSE_QUICK). The biggest pianos take over a gigabyte decoded once every recording is in (the
- * grand 1.45 GB at 48 kHz). Over it are the pianos, the double bass (190 MB), the tenor saxophone
- * and the tremolo strings (170 MB); the next, the folk harp, takes 150 MB. (Counted by their
+ * grand 1.45 GB at 48 kHz). Over it are the pianos, the lever harp (290 MB), the double bass (190
+ * MB), the concert harp, the tenor saxophone and the tremolo strings (170 MB); the next, the
+ * retro folk harp, takes 150 MB. (Counted by their
  * files' bytes once; the sets' files grew unevenly when they were encoded at higher quality.)
  */
 const BIG_SET_DECODED = 160e6;

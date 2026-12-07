@@ -31,6 +31,9 @@ REPOS = {
     'darkblue': 'sfzinstruments/karoryfer.black-and-blue-basses',  # CC0
     'salamander': 'sfzinstruments/SalamanderGrandPiano',  # CC BY 3.0: credit Alexander Holm
     'bigcat': 'sfzinstruments/karoryfer-bigcat.cello',  # CC0, played by Kamila Borowiak
+    # A library that is one zip on a website is written 'zip:<address>': fetch.py reads its listing
+    # and the files a set uses out of it by HTTP range requests (the archive is 215 MB)
+    'ewharp': 'zip:https://versilian-studios.com/Distro/EWHarp2CE_SFZ-Raw.zip',  # CC BY 4.0: credit Jordi Francis (Etherealwinds) and Versilian Studios
 }
 
 # How each kind of note is measured and cut:
@@ -327,6 +330,12 @@ SETS = [
     ], ['v1', 'v2'], 'sustain'),
     S('solo-violin', 'vsco', [(rf'Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_{NOTE}_(?P<layer>[pf])\.wav', 0)], ['p', 'f'], 'sustain', xloop=True),
     S('harp', 'vsco', [(rf'Strings/Harp/KSHarp_{NOTE}_(?P<layer>mp|mf|f)\.wav', 0)], ['mp|mf|f'], 'ringing', cap=14.0, tail=True),
+    # The same concert harp at two loudnesses (VCSL's copy of it, CC0): its medium recordings (the
+    # files 'harp' has, a soft one on the three notes recorded no medium) and its loud ones, every
+    # note but the lowest recorded both ways (E1 loud only). The loud ones ring 11 to 13 s and peak
+    # about 8 dB over the medium ones, which were cut off about 7 s in while still ringing
+    S('concert-harp', 'vcsl', [(rf'Chordophones/Composite Chordophones/Concert Harp/KSHarp_{NOTE}_(?P<layer>mp|mf|f|p)(?P<take>[123])\.wav', 0, None, None,
+                                {'mp': 0, 'mf': 0, 'p': 0, 'f': 1})], ['mf', 'f'], 'ringing', cap=14.0, tail=True),
     # ---- woodwinds (VSCO 2 CE) ----
     S('flute', 'vsco', [(rf'Woodwinds/Flute/susvib/LDFlute_susvib_{NOTE}_(?P<layer>v1)_(?P<take>1)\.wav', 1)], ['v1'], 'sustain'),
     S('flute-staccato', 'vsco', [(rf'Woodwinds/Flute/stac/LDFlute_stac_{NOTE}_(?P<layer>v[123])_(?P<take>rr[12])\.wav', 1)], ['v1', 'v2', 'v3'], 'short'),
@@ -482,6 +491,12 @@ SETS = [
     # hand chimes; a gong at four loudnesses (one note, as recorded); and a didgeridoo's drone
     S('folk-harp', 'vcsl', [(rf'Chordophones/Composite Chordophones/Folk Harp/EWHarp_Normal_{NOTE}_(?P<layer>v[23])_(?P<take>RR1)\.wav', 1)],
       ['v2', 'v3'], 'ringing', cap=10.0),
+    # The same lever harp from its own library, Etherealwinds Harp II Community Edition (CC BY 4.0),
+    # whose zip has every semitone (the folk harp's whole tones and the ones between), at the same
+    # two loudnesses. Its first take of each only: with its second (RR2) the set came to 40.9 MB
+    # against 21, for a harp whose notes seldom repeat quickly
+    S('lever-harp', 'ewharp', [(rf'Samples/EWHarp_Normal_{NOTE}_(?P<layer>v[23])_(?P<take>RR[12])\.wav', 1)],
+      ['v2', 'v3'], 'ringing', takes=['RR1'], cap=10.0),
     S('glass-harp', 'vcsl', [(rf'Idiophones/Friction Idiophones/Wine Glasses/Sustains/(?:Slow|Fast)/glass\d_{NOTE}_(?P<layer>Slow|Fast)_(?P<take>[12])_[Mm]ain\.wav', 1)],
       ['Slow', 'Fast'], 'sustain', cap=6.0, xloop=True),
     S('mbira', 'vcsl', [(rf'Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_{NOTE}_\d+_50_100_(?P<take>rr\d)(?P<layer>)\.wav', 1)],

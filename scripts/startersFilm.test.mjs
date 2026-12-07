@@ -94,7 +94,7 @@ test('every note is in its instrument\'s range and inside its clip', () => {
 test('the waltz plays the felt piano in two hands, the harp arpeggios and the music box', () => {
   const p = createStarter('musicBoxWaltz');
   const keys = p.tracks.map((t) => t.instrumentKey);
-  for (const k of ['musicBoxTine', 'realFeltPiano', 'realHarp', 'realStrings']) assert.ok(keys.includes(k), k);
+  for (const k of ['musicBoxTine', 'realFeltPiano', 'realConcertHarp', 'realStrings']) assert.ok(keys.includes(k), k);
   assert.deepEqual(p.tracks.filter((t) => t.instrumentKey === 'realFeltPiano').map((t) => t.name), ['Felt piano', 'Felt piano LH']);
   // The left hand under the right, wherever both play
   const lh = p.tracks.find((t) => t.name === 'Felt piano LH').id;

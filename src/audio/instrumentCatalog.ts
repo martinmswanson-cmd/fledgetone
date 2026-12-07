@@ -26,7 +26,7 @@ export const INSTRUMENT_KEYS = [
   'drums', 'bass', 'keys', 'brass', 'piano', 'violin', 'cello', 'guitar',
   // real recordings at several loudnesses, hosted with the app
   'realCello', 'realCelloShort', 'realGuitar', 'realCrunchGuitar', 'realLeadGuitar', 'realHollowGuitar',
-  'realViolins', 'realViolinsShort', 'realViolas', 'realViolasShort', 'realPizzicato', 'realTremolo', 'realSoloViolin', 'realDoubleBass', 'realHarp',
+  'realViolins', 'realViolinsShort', 'realViolas', 'realViolasShort', 'realPizzicato', 'realTremolo', 'realSoloViolin', 'realDoubleBass', 'realHarp', 'realConcertHarp',
   'realFlute', 'realFluteShort', 'realOboe', 'realClarinet', 'realBassoon',
   'realHorn', 'realHornShort', 'realTrumpet', 'realTrumpetShort', 'realTrombone', 'realTromboneShort', 'realTuba',
   'realGrandPiano', 'realUprightPiano', 'realFeltPiano', 'realSoftGrand', 'realFeltGrand', 'realPipeOrgan', 'realChapelOrgan', 'realMarimba', 'realXylophone', 'realGlockenspiel',
@@ -39,7 +39,7 @@ export const INSTRUMENT_KEYS = [
   'realViolin', 'realViola', 'realSoloCello', 'realSoloCelloShort', 'realContrabass',
   'realNylonGuitar', 'realArchtopGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
-  'realFolkHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
+  'realFolkHarp', 'realLeverHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
   'orchestralPercussion', 'realPercussionRolls', 'realTimpaniRolls', 'realSwells', 'realCrotales',
   'realBigDrums',
   // phase 3 additions
@@ -115,7 +115,7 @@ export const CATEGORIES = [
   'Sound Effects',
   'Chiptune',
   'Your Sounds',
-  /** The 1990s General MIDI soundfonts and early sample sets (instrumentCatalogRetro.ts): optional, hidden from the lists until shown, and kept so older songs play as they were */
+  /** The 1990s General MIDI soundfonts and early sample sets (instrumentCatalogRetro.ts), and recordings a better one replaced: optional, hidden from the lists until shown, and kept so older songs play as they were */
   'Retro (1990s soundfonts)',
 ] as const;
 export type InstrumentCategory = (typeof CATEGORIES)[number];
@@ -196,7 +196,11 @@ export interface InstrumentDef {
   blurb: string;
   color: string;
   category: InstrumentCategory;
-  /** One of the optional retro instruments (instrumentCatalogRetro.ts): listed under the Retro heading, and only when retro instruments are shown */
+  /**
+   * One of the optional retro instruments (instrumentCatalogRetro.ts, and recordings a better one
+   * replaced, such as the one-loudness harp): listed under the Retro heading, and only when retro
+   * instruments are shown, while songs that use it play it as they always did
+   */
   retro?: true;
   kind: InstrumentKind;
   /** Playable MIDI range (piano roll rows, browser keyboard) */
@@ -759,9 +763,17 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realDoubleBass', name: 'Double Bass (Real)', blurb: 'A recorded double bass, bowed: the floor of the orchestra', color: '#7c2d12', category: 'Orchestra', kind: 'sampled', range: realRange('double-bass'),
     samples: real('double-bass', 0.5), gain: 18.2, taper: [51, 1.5], bowed: { skip: 0.1, attack: 0.2 }, dynamics: true,
   },
+  // The concert harp at one loudness: retro since the Concert Harp (Real) plays it at two (songs
+  // made with it play it as they always did)
   realHarp: {
-    key: 'realHarp', name: 'Harp (Real)', blurb: 'A recorded concert harp: arpeggios, glissandos, magic', color: '#fbbf24', category: 'Orchestra', kind: 'sampled', range: realRange('harp'),
+    key: 'realHarp', name: 'Harp (Real)', blurb: 'A recorded concert harp: arpeggios, glissandos, magic', color: '#fbbf24', category: 'Orchestra', retro: true, kind: 'sampled', range: realRange('harp'),
     samples: real('harp', 1.5), gain: 7,
+  },
+  realConcertHarp: {
+    key: 'realConcertHarp', name: 'Concert Harp (Real)', blurb: 'A recorded concert harp, soft and loud, every string left to ring: arpeggios, glissandos, magic', color: '#fbbf24', category: 'Orchestra', kind: 'sampled', range: realRange('concert-harp'),
+    // (As loud as the Harp (Real) on average, by each note's loudest 100 ms across the range and
+    // velocity, played expressively: its loud notes about 0.5 dB over it, its soft ones 0.4 under)
+    samples: real('concert-harp', 1.5), gain: 7.4,
   },
   realFlute: {
     key: 'realFlute', name: 'Flute (Real)', blurb: 'A recorded flute with vibrato: soaring melodies', color: '#7dd3fc', category: 'Orchestra', kind: 'sampled', range: realRange('flute'),
@@ -878,9 +890,15 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realBassTrombone', name: 'Bass Trombone (Real)', blurb: 'A recorded bass trombone, every note at three loudnesses: deep, heavy brass', color: '#b45309', category: 'Orchestra', kind: 'sampled', range: realRange('bass-trombone'),
     samples: real('bass-trombone', 0.4), gain: 5, room: -10, dynamics: true,
   },
+  // The lever harp on every other semitone: retro since the Lever Harp (Real) plays every one
   realFolkHarp: {
-    key: 'realFolkHarp', name: 'Folk Harp (Real)', blurb: 'A recorded lever harp, warm and close, soft and loud: Celtic, folk, fantasy taverns', color: '#f59e0b', category: 'World', kind: 'sampled', range: realRange('folk-harp'),
+    key: 'realFolkHarp', name: 'Folk Harp (Real)', blurb: 'A recorded lever harp, warm and close, soft and loud: Celtic, folk, fantasy taverns', color: '#f59e0b', category: 'World', retro: true, kind: 'sampled', range: realRange('folk-harp'),
     samples: real('folk-harp', 1.5), gain: 8.5, room: -9,
+  },
+  realLeverHarp: {
+    key: 'realLeverHarp', name: 'Lever Harp (Real)', blurb: 'A recorded lever harp, every semitone, soft and loud, warm and close: Celtic, folk, fantasy, dreamy arpeggios', color: '#f59e0b', category: 'World', kind: 'sampled', range: realRange('lever-harp'),
+    // (As loud as the Folk Harp (Real) on average, the same way: its own conversion came out 0.5 dB quieter)
+    samples: real('lever-harp', 1.5), gain: 9, room: -9,
   },
   realGlassHarp: {
     key: 'realGlassHarp', name: 'Glass Harp (Real)', blurb: 'Recorded wine glasses sung with a wet finger: eerie, crystalline, dreams', color: '#a5f3fc', category: 'Mallets & Bells', kind: 'sampled', range: realRange('glass-harp', 3),
@@ -1363,6 +1381,7 @@ const SEATS: Partial<Record<InstrumentKey, Seat>> = {
   realSoloCelloShort: { pan: 0.2, distance: 0.1 },
   realContrabass: { pan: 0.4, distance: 0.15 },
   realHarp: { pan: -0.55, distance: 0.35 },
+  realConcertHarp: { pan: -0.55, distance: 0.35 },
   realFlute: { pan: -0.15, distance: 0.45 },
   realFluteShort: { pan: -0.15, distance: 0.45 },
   realOboe: { pan: 0.1, distance: 0.45 },

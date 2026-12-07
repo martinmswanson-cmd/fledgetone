@@ -45,7 +45,7 @@ export function instrumentTable() {
   const groups = CATEGORIES.filter((c) => all.some((d) => group(d) === c));
   const retro = all.filter((d) => d.retro).length;
   const lines = [
-    `There are ${all.length} instruments in ${groups.length} groups. ${retro} of them are retro instruments (the 1990s General MIDI soundfonts and early sample sets), which the lists hide until you show them: see *Retro instruments* below.`,
+    `There are ${all.length} instruments in ${groups.length} groups. ${retro} of them are retro instruments (the 1990s General MIDI soundfonts, early sample sets and two harp recordings a better one replaced), which the lists hide until you show them: see *Retro instruments* below.`,
     '',
     '| Group | Instruments |',
     '|---|---|',
