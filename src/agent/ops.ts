@@ -26,6 +26,7 @@ import { isBus, isMixTrack, isReturn, tidyRoutes, tidySends, wouldLoop } from '.
 import { DRUM_NOTES } from '../store/drumNotes';
 import { midiOf, nameOf } from '../store/noteTools';
 import { fitClipsCurves, withNoteLength } from '../store/noteExpression';
+import { withoutStaleArp } from '../store/clipArp';
 import { presetPatch, SYNTH_PRESETS } from '../store/synthPatch';
 import { designedKitStart } from '../store/synthKits';
 import { followTracks } from '../store/drumFollow';
@@ -1146,8 +1147,9 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
     ...base,
     tracks: w.tracks,
     // (every note of a clip the ops made or changed with its curves cut to its length, as the
-    // studio's edits and a saved file keep them: noteExpression.ts fitClipCurves)
-    clips: fitClipsCurves(w.clips, base.clips),
+    // studio's edits and a saved file keep them: noteExpression.ts fitClipCurves; and an arpeggio
+    // whose notes it no longer has taken off, as a saved file leaves it out: an edit lets it go)
+    clips: withoutStaleArps(fitClipsCurves(w.clips, base.clips), base.clips),
     markers: w.markers,
     bpm: w.bpm,
     master: w.master,
@@ -1227,6 +1229,12 @@ function keptWords(before: unknown, after: unknown, key: string): string {
   if (stableJson(before) === stableJson(after) || after === undefined) return 'left as it was';
   const shown = valueWord(key, after);
   return shown ? `set to ${shown}` : 'set to its usual value';
+}
+
+/** The clips the ops made or changed without an arpeggio that's no longer live (clipArp.ts); the others as they were. */
+function withoutStaleArps(clips: Clip[], before: readonly Clip[]): Clip[] {
+  const untouched = new Set(before);
+  return clips.map((c) => (untouched.has(c) ? c : withoutStaleArp(c)));
 }
 
 /** A clip as a saved file has it (selection isn't saved). */

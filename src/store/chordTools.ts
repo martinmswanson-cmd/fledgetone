@@ -1,14 +1,14 @@
-import type { NoteEvent } from './timelineTypes';
+import type { ArpSettings, ArpStyle, NoteEvent } from './timelineTypes';
 import { barsToDuration, durationToBars } from './timelineTypes';
 import { midiOf, nameOf } from './noteTools';
 import type { SongKey } from './songKey';
 import { chordNameIn, degreeChord, seeded, voiceLead } from './smartTools';
-import { maxOf } from '../support/minMax';
+import { maxOf, minOf } from '../support/minMax';
 
 /**
  * The piano roll's chord and riff tools: chords by scale degree (I, ii, V… of the key, one click
  * each, voiced near the last), a fuller arpeggiator (more patterns, over one to three octaves,
- * shorter or longer notes) and a riff generator (a phrase in the key that follows the chords under
+ * shorter, longer or ringing notes, swung or a little uneven; clipArp.ts keeps it editable) and a riff generator (a phrase in the key that follows the chords under
  * it). Plain maths, so Node can unit-test it.
  */
 
@@ -45,7 +45,7 @@ export function stampDegree(key: SongKey, degree: number, opts: { seventh?: bool
 
 // ---------- arpeggiator ----------
 
-export type ArpStyle = 'up' | 'down' | 'upDown' | 'downUp' | 'converge' | 'pinky' | 'thumb' | 'random';
+export type { ArpStyle } from './timelineTypes';
 export const ARP_STYLES: ReadonlyArray<{ id: ArpStyle; name: string }> = [
   { id: 'up', name: 'Up' },
   { id: 'down', name: 'Down' },
@@ -54,6 +54,7 @@ export const ARP_STYLES: ReadonlyArray<{ id: ArpStyle; name: string }> = [
   { id: 'converge', name: 'Converge (outside in)' },
   { id: 'pinky', name: 'Pinky (top note between)' },
   { id: 'thumb', name: 'Thumb (bottom note between)' },
+  { id: 'played', name: 'As played (the order written)' },
   { id: 'random', name: 'Random' },
 ];
 
@@ -63,15 +64,25 @@ export interface ArpOptions {
   rateBars: number;
   /** Over how many octaves the chord climbs (1 to 3) */
   octaves: number;
-  /** Each note's length as a share of the rate (0.25 staccato to 1 legato) */
+  /** Each note's length as a share of the rate (0.1 staccato, 1 legato, up to 4 overlapping) */
   gate: number;
+  /** Each note rings until its pitch plays again or the chord ends, the roll swelling to its top (gate unused) */
+  ring?: boolean;
+  /** The off-beat step of each pair late by this much, as a clip's swing (0 to 0.75) */
+  swing?: number;
+  /** Unevenness, 0 to 1: later starts and varied velocities, from the seed */
+  human?: number;
   seed?: number;
 }
 
-/** The order an arpeggio plays a chord's notes in (low to high `pitches`), one cycle. */
+/**
+ * The order an arpeggio plays a chord's notes in, one cycle. `pitches` is low to high, or for
+ * 'played' in the order the notes were written (each octave up repeats that order).
+ */
 export function arpCycle(pitches: readonly number[], style: ArpStyle, octaves: number): number[] {
   const span: number[] = [];
   for (let o = 0; o < Math.max(1, Math.min(3, Math.round(octaves))); o++) for (const p of pitches) span.push(p + 12 * o);
+  if (style === 'played') return [...new Set(span)];
   const up = [...new Set(span)].sort((a, b) => a - b);
   const down = [...up].reverse();
   switch (style) {
@@ -95,7 +106,7 @@ export function arpCycle(pitches: readonly number[], style: ArpStyle, octaves: n
   }
 }
 
-/** Notes starting together (within a hair), in time order. */
+/** Notes starting together (within a hair), in time order; within a chord, in the order written. */
 function groups(notes: readonly NoteEvent[]): NoteEvent[][] {
   const sorted = [...notes].sort((a, b) => a.startOffset - b.startOffset);
   const out: NoteEvent[][] = [];
@@ -107,32 +118,83 @@ function groups(notes: readonly NoteEvent[]): NoteEvent[][] {
   return out;
 }
 
-/** Each chord (notes starting together) as an arpeggio for as long as it lasted; single notes stay as they are. */
+/** A position to the transport's tick (768 a bar), for starts moved by swing or unevenness. */
+const tick = (bars: number) => Math.round(bars * 768) / 768;
+
+/**
+ * Each chord (notes starting together) as an arpeggio for as long as it lasted; single notes stay
+ * as they are. The same notes and options always give the same arpeggio (Random and the
+ * unevenness come from `seed`).
+ *
+ * - `ring`: a harp's or a pedalled piano's way: each note sounds on until its pitch is played
+ *   again, or the chord ends, so the notes overlap; the velocity swells toward the top of the roll
+ *   (each cycle's first note keeps its accent).
+ * - `swing`: the second step of each pair plays late, as a clip's swing does (0.5 a triplet shuffle).
+ * - `human`: starts up to a 128th of a bar late (never the chord's first) and velocities a little
+ *   up or down, the same each time.
+ */
 export function arpeggiateChords(notes: readonly NoteEvent[], opts: ArpOptions, newId: () => string): NoteEvent[] {
   const random = seeded(opts.seed ?? 1);
+  // (its own stream, so turning the unevenness up doesn't change which notes Random picks)
+  const uneven = seeded(((opts.seed ?? 1) * 7919 + 17) >>> 0);
   const rate = Math.max(1 / 64, opts.rateBars);
-  const gate = Math.max(0.1, Math.min(1, opts.gate));
+  const gate = Math.max(0.1, Math.min(4, opts.gate));
+  const swing = Math.max(0, Math.min(0.75, opts.swing ?? 0));
+  const human = Math.max(0, Math.min(1, opts.human ?? 0));
   return groups(notes).flatMap((group) => {
     if (group.length < 2) return group;
-    const pitches = [...new Set(group.map((n) => midiOf(n.note)).filter(Number.isFinite))].sort((a, b) => a - b);
+    const written = [...new Set(group.map((n) => midiOf(n.note)).filter(Number.isFinite))];
+    const pitches = opts.style === 'played' ? written : [...written].sort((a, b) => a - b);
     if (pitches.length < 2) return group;
     const cycle = arpCycle(pitches, opts.style, opts.octaves);
+    const low = minOf(cycle);
+    const high = maxOf(cycle);
     const span = maxOf(group.map((n) => durationToBars(n.duration)));
     const count = Math.max(1, Math.round(span / rate - EPS));
     const start = group[0].startOffset;
+    const end = start + span;
     const velocity = maxOf(group.map((n) => n.velocity));
-    return Array.from({ length: count }, (_, i) => {
+    const steps = Array.from({ length: count }, (_, i) => {
       const midi = opts.style === 'random' ? cycle[Math.floor(random() * cycle.length)] : cycle[i % cycle.length];
+      let at = round(start + i * rate);
+      // The second of each pair of steps (counted on the bar's grid of steps) plays late
+      if (swing > 0 && Math.round((start + i * rate) / rate) % 2 === 1) at = tick(at + ((2 * rate) / 3) * swing);
+      if (human > 0 && i > 0) at = tick(at + Math.floor(uneven() * 6 * human) / 768);
+      return { midi, at, first: i % cycle.length === 0 };
+    });
+    return steps.map((st, i) => {
+      let length = rate * gate;
+      if (opts.ring) {
+        const again = steps.findIndex((o, j) => j > i && o.midi === st.midi);
+        length = (again >= 0 ? steps[again].at : end) - st.at;
+      }
+      // (only an overlap is held to the chord's end: a short note is as it always was)
+      if (opts.ring || gate > 1) length = Math.min(length, end - st.at);
+      // A little accent where each cycle starts; a ringing roll swells up to its top note
+      const height = high > low ? (st.midi - low) / (high - low) : 1;
+      let v = velocity * (st.first ? 1 : opts.ring ? 0.74 + 0.22 * height : 0.85);
+      if (human > 0) v *= 1 + (uneven() - 0.5) * 0.16 * human;
       return {
         id: newId(),
-        note: nameOf(midi),
-        startOffset: round(start + i * rate),
-        duration: barsToDuration(rate * gate),
-        // A little accent where each cycle starts
-        velocity: Math.round(Math.min(1, velocity * (i % cycle.length === 0 ? 1 : 0.85)) * 100) / 100,
+        note: nameOf(st.midi),
+        startOffset: st.at,
+        duration: barsToDuration(Math.max(1 / 768, length)),
+        velocity: Math.round(Math.max(0.05, Math.min(1, v)) * 100) / 100,
       };
     });
   });
+}
+
+/**
+ * An editable arpeggio's notes (see clipArp.ts): the `source` notes with their chords (those of
+ * `only`, else every one) arpeggiated with `settings`; the notes not picked stay as they are.
+ */
+export function arpNotes(source: readonly NoteEvent[], only: readonly string[] | undefined, settings: ArpSettings, newId: () => string): NoteEvent[] {
+  const picked = only ? new Set(only) : null;
+  const target = picked ? source.filter((n) => picked.has(n.id)) : [...source];
+  const rest = picked ? source.filter((n) => !picked.has(n.id)) : [];
+  const { style, rateBars, octaves, gate, ring, swing, human, seed } = settings;
+  return [...rest, ...arpeggiateChords(target, { style, rateBars, octaves, gate, ring, swing, human, seed }, newId)];
 }
 
 // ---------- riff generator ----------

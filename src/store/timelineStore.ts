@@ -97,7 +97,7 @@ import { breatheOptions, type BreatheChoice } from './breatheSong';
 import { BUILD_BARS, buildUpSteps, dropHitSteps, HIT_BARS, partClip, snareRollSteps } from './buildDrop';
 import { keepVersion, keepVersionWhileEditing } from './versions';
 import { autosaveRemovedBy, autosaveWrittenBy, hasWork, markOpening, newSongId, songFromAnotherTab, preservePreviousSession, setAsideSession, writeAutosave, type AutosaveFailure, type AutosaveResult, type ProjectSnapshot, type SavedSession } from './project';
-import type { DrumRack, MultiSample, Clip, ClipAudio, ExprPoint, FrameRate, InstrumentKey, LoopRegion, NoteEvent, RulerUnits, SlicerSettings, SnapGrid, SoundMeta, TimelineTool, Track, TrackEq, TrackFolder, WamPlugin, StepLane, ClipGlide } from './timelineTypes';
+import type { DrumRack, MultiSample, Clip, ClipAudio, ExprPoint, FrameRate, InstrumentKey, LoopRegion, NoteEvent, RulerUnits, SlicerSettings, SnapGrid, SoundMeta, TimelineTool, Track, TrackEq, TrackFolder, WamPlugin, StepLane, ClipGlide, ArpSettings } from './timelineTypes';
 import { captureWamStatesNow, liveStates, onWamStates, resetWamSession, restoreWamState } from '../audio/wamHost';
 import { withSound, type MySound } from './mySounds';
 import type { SynthPatch } from './synthPatch';
@@ -164,6 +164,8 @@ import { setSongMeter } from '../audio/transport';
 import { canLink, shareLinkedContent, syncPatterns, unlinked } from './patterns';
 import { maxOf, minOf } from '../support/minMax';
 import { normalizeClipGlide } from './chordGlide';
+import { arpNotes } from './chordTools';
+import { cleanArpSettings, liveArp, makeClipArp } from './clipArp';
 
 // Defined with the data types (project parsing and the automation maths need it too); much of
 // the app reads it from here
@@ -900,6 +902,16 @@ interface TimelineState {
    * `record` is false (a slider dragged: its gesture takes the step, see UndoableRange).
    */
   setClipGlide: (clipId: string, glide: ClipGlide | null, record?: boolean) => void;
+  /**
+   * Arpeggiate a clip's chords (just the notes picked in `only`, a chord's selected notes, else every chord) and keep the settings
+   * with it (clipArp.ts), so the ARP controls can change it later. One undo step; false when the
+   * clip has no chord to arpeggiate.
+   */
+  applyArp: (clipId: string, settings: ArpSettings, only?: string[]) => boolean;
+  /** New settings for a clip's live arpeggio: its notes worked out again from its chords (one undo step). */
+  updateArp: (clipId: string, settings: ArpSettings) => void;
+  /** Let a clip's arpeggio go: its notes stay, and the ARP settings no longer change them (one undo step). */
+  releaseArp: (clipId: string) => void;
   /** Set how fast a Wobble / Growl Bass clip wobbles (undoable). */
   setClipWobble: (clipId: string, wobble: WobbleRate) => void;
   /** Give a clip its own swing, or (null) let it follow the song's (undoable). */
@@ -3824,6 +3836,39 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
         if (!clip || clip.audio || JSON.stringify(clip.glide ?? null) === JSON.stringify(next ?? null)) return s;
         const { glide: _old, ...rest } = clip;
         return { clips: s.clips.map((c) => (c === clip ? (next ? { ...rest, glide: next } : rest) : c)), ...(record ? pushPast(s) : {}) };
+      }),
+
+    applyArp: (clipId, settings, only) => {
+      const clip = get().clips.find((c) => c.id === clipId);
+      if (!clip || clip.audio || clip.takes?.length) return false;
+      const clean = cleanArpSettings(settings);
+      const source = clip.notes;
+      const notes = arpNotes(source, only, clean, () => uid('note'));
+      // (no chord in it: every note came back as it was)
+      const before = new Set(source);
+      if (notes.every((n) => before.has(n))) return false;
+      const arp = makeClipArp(clean, source, only, notes);
+      set((s) => ({ clips: s.clips.map((c) => (c.id === clipId ? { ...c, notes, arp } : c)), ...pushPast(s) }));
+      return true;
+    },
+
+    updateArp: (clipId, settings) => {
+      const clip = get().clips.find((c) => c.id === clipId);
+      const was = clip && liveArp(clip);
+      if (!was) return;
+      const clean = cleanArpSettings(settings);
+      const notes = arpNotes(was.source, was.only, clean, () => uid('note'));
+      const arp = makeClipArp(clean, was.source, was.only, notes);
+      if (arp.sig === was.sig && JSON.stringify(cleanArpSettings(was)) === JSON.stringify(clean)) return;
+      set((s) => ({ clips: s.clips.map((c) => (c.id === clipId ? { ...c, notes, arp } : c)), ...pushPast(s) }));
+    },
+
+    releaseArp: (clipId) =>
+      set((s) => {
+        const clip = s.clips.find((c) => c.id === clipId);
+        if (!clip?.arp) return s;
+        const { arp: _arp, ...rest } = clip;
+        return { clips: s.clips.map((c) => (c === clip ? rest : c)), ...pushPast(s) };
       }),
 
     setClipGroove: (clipId, groove, record = true) =>

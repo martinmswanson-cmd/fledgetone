@@ -984,8 +984,9 @@ function diffClip(a: Clip, b: Clip, trackName: (id: string) => string, add: (c: 
     add({ text: b.pattern ? `Links the clip ${n} to its copies.` : `Unlinks the clip ${n} from its copies.`, ...at, ...(passes ? { fromBar: Math.min(a.startBar, b.startBar), toBar: Math.max(clipSoundEnd(a), clipSoundEnd(b)) } : { hear: 'silent' as HearWhere }) });
   }
   for (const k of ['expression', 'groove', 'wobble', 'stepLanes', 'glide'] as const) if (!same(a[k], b[k])) add({ text: k === 'glide' ? glideWords(a.glide, b.glide, n) : `Changes the ${k === 'stepLanes' ? 'step lanes' : k} of the clip ${n}.`, ...at, fromBar: b.startBar, toBar: Math.max(clipSoundEnd(a), clipSoundEnd(b)) });
-  // (anything else about a clip, not known here: heard anywhere, for all that's known)
-  const known = new Set(['id', 'trackId', 'startBar', 'lengthBars', 'name', 'notes', 'pattern', 'expression', 'groove', 'wobble', 'stepLanes', 'glide', 'isSelected']);
+  // (anything else about a clip, not known here: heard anywhere, for all that's known; an editable
+  // arpeggio's settings are heard only through the notes they wrote)
+  const known = new Set(['id', 'trackId', 'startBar', 'lengthBars', 'name', 'notes', 'pattern', 'expression', 'groove', 'wobble', 'stepLanes', 'glide', 'isSelected', 'arp']);
   const other = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !known.has(k) && !same((a as unknown as Record<string, unknown>)[k], (b as unknown as Record<string, unknown>)[k]));
   if (other.length) add({ text: `Changes other settings of the clip ${n}${settingList(other)}.`, trackId: b.trackId, clipId: b.id, hear: 'song' });
 }
