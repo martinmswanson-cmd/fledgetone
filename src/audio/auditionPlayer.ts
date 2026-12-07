@@ -23,7 +23,7 @@
 import { create } from 'zustand';
 import { liveContext, afterMaster } from './liveContext';
 import { initAudio } from './engine';
-import { measureRender, renderSequence, type ListenSnapshot } from './listen';
+import { measureRender, renderSequence, withSharedRecordings, type ListenSnapshot } from './listen';
 import { pairedLoudnessDiff } from './loudness';
 import type { Tempo } from './tempoMap';
 import { playedBars, sequenceOffset, sharedRunIn } from './auditionMath';
@@ -299,8 +299,11 @@ export async function startAudition(opts: { key: string; renderKey: string; now:
       const signal = controller.signal;
       // (each stretch of both from one run-in, so they line up and a switch hears only what changed: sharedRunIn)
       const runIns = plays.map((p) => sharedRunIn([opts.now, opts.suggested], p.fromBar));
-      const ra = await renderSequence(opts.now, plays, { signal, runIns, progress: (f) => useAudition.setState({ progress: f * 0.45 }) });
-      const rb = await renderSequence(opts.suggested, plays, { signal, runIns, progress: (f) => useAudition.setState({ progress: 0.45 + f * 0.45 }) });
+      // (and on one set of recordings, so what didn't change sounds the same in both: shareRecordings)
+      const [ra, rb] = await withSharedRecordings(async (recordingsSong) => [
+        await renderSequence(opts.now, plays, { signal, runIns, recordingsSong, progress: (f) => useAudition.setState({ progress: f * 0.45 }) }),
+        await renderSequence(opts.suggested, plays, { signal, runIns, recordingsSong, progress: (f) => useAudition.setState({ progress: 0.45 + f * 0.45 }) }),
+      ]);
       const [a, b] = [ra.buffer, rb.buffer];
       const [ma, mb] = [await measureRender(a, signal), await measureRender(b, signal)];
       // (the same moments of each compared: their integrated loudness alone reads B louder when a

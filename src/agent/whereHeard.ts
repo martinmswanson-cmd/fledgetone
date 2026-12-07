@@ -36,7 +36,7 @@
 import { create } from 'zustand';
 import type { ProjectSnapshot } from '../store/project';
 import { currentProject, useTimelineStore } from '../store/timelineStore';
-import { renderRange } from '../audio/listen';
+import { renderRange, withSharedRecordings } from '../audio/listen';
 import { channelsOf } from '../audio/exportWav';
 import { barToSeconds, type Tempo } from '../audio/tempoMap';
 import { createLoudnessAnalyser, truePeakOf } from '../audio/loudness';
@@ -137,10 +137,15 @@ async function measure(before: ProjectSnapshot, s: Suggestion, signal: AbortSign
   if (long) return { why: long };
   const end = measureEnd(before, s);
   try {
-    const a = await renderRange(listenSnapshot(before), 1, end, { signal, progress: (f) => progress(f * 0.5) });
-    if (signal.aborted) return null;
-    const b = await renderRange(listenSnapshot(s.song), 1, end, { signal, progress: (f) => progress(0.5 + f * 0.5) });
-    if (signal.aborted) return null;
+    // (both on one set of recordings, so bars the suggestion doesn't touch come out the same: shareRecordings)
+    const pair = await withSharedRecordings(async (recordingsSong) => {
+      const a = await renderRange(listenSnapshot(before), 1, end, { signal, recordingsSong, progress: (f) => progress(f * 0.5) });
+      if (signal.aborted) return null;
+      const b = await renderRange(listenSnapshot(s.song), 1, end, { signal, recordingsSong, progress: (f) => progress(0.5 + f * 0.5) });
+      return signal.aborted ? null : { a, b };
+    });
+    if (!pair) return null;
+    const { a, b } = pair;
     const diffs = barDifferences(channelsOf(a), channelsOf(b), a.sampleRate, spansOf(before, end), spansOf(s.song, end));
     // How loud each comes out, bar by bar (a measure that fails leaves where it's heard as found)
     let rise: MeasuredRise | null = null;

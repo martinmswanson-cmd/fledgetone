@@ -36,7 +36,7 @@ import { encodeTogether, type HeldReport } from '../audio/encoders';
 import { exportCeilingDbtp } from '../audio/effects/limiter';
 import { DEFAULT_TARGET, LOUDNESS_TARGETS, targetById } from '../audio/loudnessTarget';
 import { createLoudnessAnalyser, isSilent, lufsWords, pairedLoudnessDiff, unmeasured } from '../audio/loudness';
-import { measureRender, renderRange, renderRangeStems, type RenderMeasure } from '../audio/listen';
+import { measureRender, renderRange, renderRangeStems, withSharedRecordings, type RenderMeasure } from '../audio/listen';
 import { sharedRunIn } from '../audio/auditionMath';
 import { bandEnvelope, bandSpectrum } from '../audio/mixAnalysis';
 import { checkMix, duckedToKick, trackRole, type TrackMeasure } from '../audio/mixCheck';
@@ -381,13 +381,14 @@ function loudnessOf(channels: Float32Array[], sampleRate: number, a: number, b: 
 /**
  * `start`: the run-in to render from (one shared by a before-and-after's two versions: see compare),
  * else its own. `picturePrefix`: put before the mix's picture names (a before-and-after's `after-`).
+ * `recordingsSong`: the recordings shared by a before-and-after's two versions (shareRecordings).
  */
-async function hear(p: ProjectSnapshot, opts: ListenOptions, heard: string, progress: Progress, share: [number, number], start?: number, picturePrefix?: string): Promise<Heard> {
+async function hear(p: ProjectSnapshot, opts: ListenOptions, heard: string, progress: Progress, share: [number, number], start?: number, picturePrefix?: string, recordingsSong?: string): Promise<Heard> {
   const { fromBar, toBar } = opts;
   const at = (f: number) => share[0] + f * (share[1] - share[0]);
   const song = listenSnapshot(p);
   let stats: MasterStats | undefined;
-  const audio = await renderRange(song, fromBar, toBar, { start, onMasterStats: (s) => (stats = s), progress: (f) => progress(at(f * (opts.perTrack ? 0.4 : 0.9)), `Rendering ${heard}`) });
+  const audio = await renderRange(song, fromBar, toBar, { start, recordingsSong, onMasterStats: (s) => (stats = s), progress: (f) => progress(at(f * (opts.perTrack ? 0.4 : 0.9)), `Rendering ${heard}`) });
   const m: RenderMeasure = await measureRender(audio);
   const channels = channelsOf(audio);
   const rate = audio.sampleRate;
@@ -430,7 +431,7 @@ async function hear(p: ProjectSnapshot, opts: ListenOptions, heard: string, prog
           category: INSTRUMENTS[track.instrumentKey]?.category,
         });
       },
-      { start, progress: (f, track) => progress(at(0.4 + f * 0.55), `Rendering ${track.name} alone`) }
+      { start, recordingsSong, progress: (f, track) => progress(at(0.4 + f * 0.55), `Rendering ${track.name} alone`) }
     );
   }
   const streaming = targetById(DEFAULT_TARGET);
@@ -483,8 +484,11 @@ export async function compare(projectJson: unknown, opts: ListenOptions & { ops:
   // Both from one run-in, so they line up sample for sample and only what changed differs (see sharedRunIn)
   const start = sharedRunIn([listenSnapshot(before), listenSnapshot(after)], opts.fromBar);
   // (heard, both are; only the after version is pictured)
-  const a = await hear(before, { ...opts, pictures: false, sound: opts.sound || opts.pictures }, 'the song as it is', progress, [0, 0.5], start);
-  const b = await hear(after, opts, 'the song with the suggestion', progress, [0.5, 1], start, 'after-');
+  // (and on one set of recordings, so bars the ops don't touch come out the same: shareRecordings)
+  const [a, b] = await withSharedRecordings(async (recordingsSong) => [
+    await hear(before, { ...opts, pictures: false, sound: opts.sound || opts.pictures }, 'the song as it is', progress, [0, 0.5], start, undefined, recordingsSong),
+    await hear(after, opts, 'the song with the suggestion', progress, [0.5, 1], start, 'after-', recordingsSong),
+  ]);
   // (bar by bar, each where it lies in each render: one the tempo moved can't be lined up, and counts as changed)
   const diffs = barDifferences(a.channels, b.channels, a.sampleRate, barSpans(before, opts.fromBar, opts.toBar), barSpans(after, opts.fromBar, opts.toBar));
   progress(1, 'Done');

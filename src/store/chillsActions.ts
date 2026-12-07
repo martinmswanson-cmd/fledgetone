@@ -22,7 +22,7 @@ import { isMixTrack } from './buses';
 import { nameOf } from './noteTools';
 import { checkSafety, measuredRise } from '../agent/safety';
 import { makeTrack } from './trackFactory';
-import { renderRange } from '../audio/listen';
+import { renderRange, shareRecordings } from '../audio/listen';
 import { listenSnapshot } from '../agent/listenSnapshot';
 import { levelsOf } from '../agent/whereHeard';
 import { channelsOf } from '../audio/exportWav';
@@ -281,13 +281,17 @@ export async function buildForChills(o: BuildChoices): Promise<string> {
   let riserDb: number | null = null;
   let padDb: number | null = null;
   let a: AudioBuffer;
+  // (every render here on one set of recordings, so the music measured again afterwards plays the
+  // same ones as before: shareRecordings. Held while these render; the render afterwards follows at once)
+  const shared = shareRecordings();
+  const { recordingsSong } = shared;
   try {
     s.pause();
-    a = await renderRange(listenSnapshot(before), pre, end);
+    a = await renderRange(listenSnapshot(before), pre, end, { recordingsSong });
     const rate = a.sampleRate;
     const at = (bar: number) => Math.round(sec(bar) * rate);
     const music = channelsOf(a);
-    const alone = (part: { track: Track; clip: Clip }) => renderRange(listenSnapshot({ ...before, tracks: [{ ...part.track, volume: 0 }], clips: [part.clip] }), part.clip.startBar, part.clip.startBar + part.clip.lengthBars);
+    const alone = (part: { track: Track; clip: Clip }) => renderRange(listenSnapshot({ ...before, tracks: [{ ...part.track, volume: 0 }], clips: [part.clip] }), part.clip.startBar, part.clip.startBar + part.clip.lengthBars, { recordingsSong });
     if (plan.riser) {
       // The music over the build's last measure (where the swell is back at its level)
       const musicEnd = levelDb(music, at(Math.max(o.from, measuresFrom(places.gapStart, -1, map))), at(places.gapStart));
@@ -304,6 +308,8 @@ export async function buildForChills(o: BuildChoices): Promise<string> {
   } catch {
     measuring = false;
     return 'The music couldn’t be measured for the build, so nothing was changed. Try again.';
+  } finally {
+    shared.done();
   }
   measuring = false;
   // (the song changed while it was measured: what was measured isn't the song any more)
@@ -330,7 +336,7 @@ export async function buildForChills(o: BuildChoices): Promise<string> {
   // Measured again with the build in: the peak against the bars before the build, and the sound check
   let measured = '';
   try {
-    const b = await renderRange(listenSnapshot(after), pre, end);
+    const b = await renderRange(listenSnapshot(after), pre, end, { recordingsSong });
     const rate = b.sampleRate;
     const at = (bar: number) => Math.round(sec(bar) * rate);
     const ac = channelsOf(a);

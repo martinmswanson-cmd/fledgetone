@@ -181,7 +181,8 @@ export interface RenderOptions {
   onMatchProgress?: (fraction: number) => void;
   /**
    * (Set by the render itself: the song whose recordings it shares, see exportSongs.ts songKey.
-   * Absent: its own tracks, clips and tempo's. The takes of one loop, each its own clips, share one.)
+   * Absent: its own tracks, clips and tempo's. The takes of one loop, each its own clips, share one,
+   * as do the two versions of a before-and-after: listen.ts shareRecordings.)
    */
   recordingsSong?: string;
   /**
