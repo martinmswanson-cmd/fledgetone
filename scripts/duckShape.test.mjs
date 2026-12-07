@@ -178,6 +178,10 @@ test("only a drum kit's real kick, snare and clap rows send drum hits: not a per
   assert.equal(pumpHitOf('sessionKit', 'D1'), 'snare');
   assert.equal(pumpHitOf('sessionKit', 'D#1'), 'snare');
   assert.equal(pumpHitOf('brushKit', 'G#2'), null);
+  // The Big Drums: a kick on its own row, a rim click (no snare) on the snare's
+  assert.equal(pumpHitOf('realBigDrums', 'C1'), 'kick');
+  assert.equal(pumpHitOf('realBigDrums', 'D1'), null);
+  assert.equal(pumpHitOf('realBigDrums', 'F1'), null);
   assert.equal(pumpHitOf('supersaw', 'C1'), null, 'a synth playing C1 is no kick');
   assert.equal(pumpHitOf(undefined, 'C1'), null);
 

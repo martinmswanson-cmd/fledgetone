@@ -102,7 +102,7 @@ export function sampledLoudnesses(velocity: number, tops: readonly number[], whe
   return edge >= 0 ? [edge, edge + 1] : [loudnessOf(velocity, tops)];
 }
 
-/** A solo bowed string plays two notes at most (a double stop): the outer two of a chord (by `midi`). */
+/** A solo string plays two notes at most (a double stop): the outer two of a chord (by `midi`). */
 export function outerTwo<T>(notes: readonly T[], midi: (n: T) => number): T[] {
   if (notes.length <= 2) return [...notes];
   return [...notes].sort((a, b) => midi(a) - midi(b)).filter((_, i, all) => i === 0 || i === all.length - 1);
@@ -260,7 +260,7 @@ export function trackTakes(key: InstrumentKey, expressive: boolean, feel: TakeFe
     // A chord at its loudest note's velocity (instruments.ts), a solo string's outer two
     const velocity = maxOf(velocities);
     const layers = sampledLoudnesses(velocity, tops, def.dynamics ? wheel : null);
-    const sounding = def.bowed?.solo ? outerTwo(idx, (i) => midiOf(notes[i].note)) : idx;
+    const sounding = def.bowed?.solo || def.doubleStops ? outerTwo(idx, (i) => midiOf(notes[i].note)) : idx;
     for (const i of sounding) turns[i] = turnsOf(notes[i].note, layers);
   };
 

@@ -12,17 +12,18 @@ bassoon, cello-spiccato, cello-sustain, chapel-organ, clarinet, flute, flute-sta
   app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-balafon, bowed-psaltery, concert-bass-drum, cymbal-swells, didgeridoo, folk-harp, glass-harp, gong,
-  hand-chimes, harmonica, harpsichord, harpsichord-release, kalimba, mbira, ocarina, old-upright,
-  orchestral-percussion, percussion-rolls, percussion-rolls-release, piano-release, recorder,
-  studio-grand, tenor-sax, timpani, timpani-rolls, tubular-bells, vibraphone, zither:
+balafon, bell-tree, bowed-psaltery, concert-bass-drum, cymbal-swells, didgeridoo, folk-harp,
+  glass-harp, gong, hand-chimes, harmonica, harpsichord, harpsichord-release, kalimba, mbira,
+  ocarina, old-upright, orchestral-percussion, percussion-rolls, percussion-rolls-release,
+  piano-release, recorder, studio-grand, tenor-sax, timpani, timpani-rolls, tubular-bells,
+  vibraphone, zither:
   Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina,
   zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk
   harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo,
-  orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals and
-  mark tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano release
-  sounds from the Versilian Community Sample Library (VCSL) (https://github.com/sgossner/VCSL) by
-  Versilian Studios (converted to MP3, hosted with the app)
+  orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals, mark
+  tree and bell tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano
+  release sounds from the Versilian Community Sample Library (VCSL)
+  (https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
 alto-flute, alto-sax-vib, bass-clarinet, bass-flute, bass-trombone, bowed-vibraphone, cello,
@@ -91,10 +92,17 @@ chops-airy, chops-shout:
   hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-studio-kit:
-  Studio drum kit from Big Rusty Drums (https://github.com/sfzinstruments/karoryfer.big-rusty-drums)
-  by Karoryfer Samples, close and overhead microphones mixed (converted to MP3, hosted with the
-  app)
+big-drums, studio-kit:
+  Studio drum kit and big drums (a 24-inch kick and clicks on its hoop and shell, a 22-inch tom's
+  rim, and 22-, 18- and 14-inch toms struck with mallets) from Big Rusty Drums
+  (https://github.com/sfzinstruments/karoryfer.big-rusty-drums) by Karoryfer Samples, close and
+  overhead microphones mixed (converted to MP3, hosted with the app)
+  Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
+
+solo-cello-staccato:
+  Solo cello short strokes from Karoryfer x bigcat cello
+  (https://github.com/sfzinstruments/karoryfer-bigcat.cello) by Karoryfer Lecolds and bigcat
+  instruments, played by Kamila Borowiak (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
 latin-percussion, percussion-extras, session-kit:

@@ -45,9 +45,9 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
-    prefixes: ['timpani', 'tubular-bells', 'vibraphone', 'harpsichord', 'harpsichord-release', 'piano-release', 'kalimba', 'tenor-sax', 'harmonica', 'ocarina', 'zither', 'concert-bass-drum', 'recorder', 'studio-grand', 'old-upright', 'folk-harp', 'glass-harp', 'mbira', 'balafon', 'bowed-psaltery', 'hand-chimes', 'gong', 'didgeridoo', 'orchestral-percussion', 'percussion-rolls', 'percussion-rolls-release', 'timpani-rolls', 'cymbal-swells'].map((set) => `${HOSTED}${set}/`),
+    prefixes: ['timpani', 'tubular-bells', 'vibraphone', 'harpsichord', 'harpsichord-release', 'piano-release', 'kalimba', 'tenor-sax', 'harmonica', 'ocarina', 'zither', 'concert-bass-drum', 'recorder', 'studio-grand', 'old-upright', 'folk-harp', 'glass-harp', 'mbira', 'balafon', 'bowed-psaltery', 'hand-chimes', 'gong', 'didgeridoo', 'orchestral-percussion', 'percussion-rolls', 'percussion-rolls-release', 'timpani-rolls', 'cymbal-swells', 'bell-tree'].map((set) => `${HOSTED}${set}/`),
     samples:
-      'Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina, zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals and mark tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano release sounds from the [Versilian Community Sample Library (VCSL)](https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)',
+      'Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina, zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, orchestral percussion (bass drum, snare and field drums, concert toms, triangle, cymbals, mark tree and bell tree) struck, rolled and swelled, timpani rolls, and the harpsichord and piano release sounds from the [Versilian Community Sample Library (VCSL)](https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)',
     licence: CC0,
   },
   {
@@ -98,8 +98,13 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
-    prefixes: [`${HOSTED}studio-kit/`],
-    samples: 'Studio drum kit from [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums) by Karoryfer Samples, close and overhead microphones mixed (converted to MP3, hosted with the app)',
+    prefixes: [`${HOSTED}studio-kit/`, `${HOSTED}big-drums/`],
+    samples: 'Studio drum kit and big drums (a 24-inch kick and clicks on its hoop and shell, a 22-inch tom\'s rim, and 22-, 18- and 14-inch toms struck with mallets) from [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums) by Karoryfer Samples, close and overhead microphones mixed (converted to MP3, hosted with the app)',
+    licence: CC0,
+  },
+  {
+    prefixes: [`${HOSTED}solo-cello-staccato/`],
+    samples: 'Solo cello short strokes from [Karoryfer x bigcat cello](https://github.com/sfzinstruments/karoryfer-bigcat.cello) by Karoryfer Lecolds and bigcat instruments, played by Kamila Borowiak (converted to MP3, hosted with the app)',
     licence: CC0,
   },
   {

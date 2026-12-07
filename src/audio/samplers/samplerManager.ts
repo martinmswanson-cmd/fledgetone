@@ -1652,7 +1652,9 @@ function samplerVoice(
   /** The track's ring and breath (see PlayFeel) */
   feel?: PlayFeel,
   /** A recorded piano: it plays its track's Piano panel (see pianoFeel.ts) */
-  piano = false
+  piano = false,
+  /** One string player, not bowed: a chord's outer two notes only (see InstrumentDef.doubleStops) */
+  doubleStops = false
 ): SamplerVoice {
   let loaded = false;
   const ready = attach.then(() => {
@@ -2299,7 +2301,10 @@ function samplerVoice(
         // strum before it)
         const plan = strummed && notes.length > 1 ? strumPlan(notes.map(midiOfNote), at, end - at, velocity, lastStrum, Math.floor((noteJitter(notes.join(' '), at, 61) + 1) * 1e9), song?.down) : null;
         if (plan?.strum) lastStrum = plan.strum;
-        notes.forEach((note, i) => {
+        // (one string player plays a chord's outer two notes, a double stop)
+        const list = doubleStops ? outerTwo(notes, midiOfNote) : notes;
+        list.forEach((note, j) => {
+          const i = list === notes ? j : notes.indexOf(note);
           const one = plan?.notes[i];
           const s = start(note, at + (one ? one.delay : spread(note, i)), velocity, 0, 0, end, undefined, one?.gain ?? 1, song?.turns?.[i]);
           if (s) releaseAt(s, end);
@@ -2545,7 +2550,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay, exact: rel.exact } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel, isRecordedPiano(def));
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay, exact: rel.exact } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel, isRecordedPiano(def), !!def.doubleStops);
 }
 
 /**
