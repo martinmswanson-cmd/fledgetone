@@ -12,7 +12,7 @@ import { INSTRUMENTS, isDrumKind } from './instrumentCatalog';
 import { barToTicks, getLiveTempo } from './transport';
 import type { PlayableNote, TrackInstrument } from './instruments';
 import type { NativeBus } from './presets/native';
-import type { AutomationPoint, DrumHit, Track, WamPlugin } from '../store/timelineTypes';
+import type { AutomationPoint, DrumHit, PeqBand, Track, WamPlugin } from '../store/timelineTypes';
 import { trackIntensityLevel, type IntensityCurve } from '../store/intensity';
 import { bounceStandIns, type LiveTrackView } from '../store/freeze';
 import { withSidechains } from '../store/sidechain';
@@ -223,6 +223,7 @@ export function syncLiveTracks(tracks: Track[]): void {
       live.delete(id);
       intensityLevels.delete(id);
       awakeUntil.delete(id);
+      if (peqListen?.trackId === id) setPeqListen(null);
     }
   }
 
@@ -251,6 +252,8 @@ export function syncLiveTracks(tracks: Track[]): void {
       live.set(track.id, lt);
     } else if (lt.instrumentKey !== track.instrumentKey || lt.sampleUrl !== sampleKey(track)) {
       const hadBus = !!lt.instrument.clipBus;
+      // A band listened to was for the sound before: everything heard again
+      if (peqListen?.trackId === track.id) stopPeqListen();
       retireInstrument(track.id, lt);
       lt.instrument = liveInstrument(track.instrumentKey, lt.feed, trackInstrumentOptions(track));
       lt.instrumentKey = track.instrumentKey;
@@ -372,6 +375,47 @@ export function liveTrackPeak(trackId: string): number {
 /** A track's spectrum now (dB per bin) into `out`; the bin count, or 0 if the track isn't live. */
 export function liveTrackSpectrum(trackId: string, out: Float32Array): number {
   return live.get(trackId)?.strip.spectrum(out) ?? 0;
+}
+
+/** A track's spectrum as its sound comes in, before its effects (the Pro EQ's Pre view); like liveTrackSpectrum. */
+export function liveTrackInputSpectrum(trackId: string, out: Float32Array): number {
+  return live.get(trackId)?.strip.inputSpectrum(out) ?? 0;
+}
+
+/**
+ * The Pro EQ's band listen (see the strip's listenPeq): which track's band is heard alone now,
+ * live only and never saved. It stops on Stop or Pause, when the band is let go in the editor or
+ * the editor closes, and when the track goes or changes instrument.
+ */
+let peqListen: { trackId: string; index: number } | null = null;
+const peqListenWatchers = new Set<() => void>();
+const setPeqListen = (next: { trackId: string; index: number } | null) => {
+  if (peqListen?.trackId === next?.trackId && peqListen?.index === next?.index) return;
+  peqListen = next;
+  peqListenWatchers.forEach((w) => w());
+};
+
+/** Hear only band `index` (`band`, as it's set now) of a track's Pro EQ; `band` null: the whole track again. */
+export function listenPeqBand(trackId: string, band: PeqBand | null, index = -1): void {
+  if (peqListen && peqListen.trackId !== trackId) live.get(peqListen.trackId)?.strip.listenPeq(null);
+  live.get(trackId)?.strip.listenPeq(band);
+  setPeqListen(band ? { trackId, index } : peqListen?.trackId === trackId ? null : peqListen);
+}
+
+/** Stop any band listen. */
+export function stopPeqListen(): void {
+  if (!peqListen) return;
+  live.get(peqListen.trackId)?.strip.listenPeq(null);
+  setPeqListen(null);
+}
+
+/** The band heard alone now (track and band index), or null. */
+export const peqListening = (): { trackId: string; index: number } | null => peqListen;
+
+/** Hear of band listen starting, moving or stopping; returns a function that stops listening. */
+export function onPeqListen(watcher: () => void): () => void {
+  peqListenWatchers.add(watcher);
+  return () => peqListenWatchers.delete(watcher);
 }
 
 /** A track's sound now (its last samples, after its fader) into `out`; how many, or 0 if the track isn't live or is resting. */

@@ -585,8 +585,10 @@ export const MenuBar: React.FC = () => {
   }, []);
 
   const menu = MENUS.find((m) => m.id === open);
+  // (Wraps onto a second line on a window narrower than the menus, a phone's, rather than widening
+  // the page: a wider page pushed every dialog off the side of the screen)
   return (
-    <div ref={bar} className="flex items-center" role="menubar" aria-label="Menu bar">
+    <div ref={bar} className="flex flex-wrap items-center" role="menubar" aria-label="Menu bar">
       {MENUS.map((m) => (
         <button
           key={m.id}

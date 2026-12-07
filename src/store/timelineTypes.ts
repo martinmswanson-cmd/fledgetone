@@ -225,23 +225,79 @@ export const DEFAULT_MONO_LOW: NonNullable<TrackFx['monoLow']> = { on: false, fr
 export const MONO_LOW_MIN = 40;
 export const MONO_LOW_MAX = 300;
 
-/** The shapes a parametric EQ band can take. */
-export const PEQ_TYPES = ['lowcut', 'lowshelf', 'bell', 'notch', 'highshelf', 'highcut'] as const;
+/**
+ * The shapes a parametric EQ band can take. A tilt turns the lows down and the highs up (or the
+ * other way) around its frequency: a low shelf and a high shelf there, half its gain each.
+ */
+export const PEQ_TYPES = ['lowcut', 'lowshelf', 'bell', 'notch', 'highshelf', 'highcut', 'tilt'] as const;
 export type PeqType = (typeof PEQ_TYPES)[number];
+/** How steep a cut can be, dB per octave: 12 is one filter, and each 12 more is another (see audio/peq.ts stagesOf). */
+export const PEQ_SLOPES = [12, 24, 36, 48] as const;
+export type PeqSlope = (typeof PEQ_SLOPES)[number];
 export interface PeqBand {
   on: boolean;
   type: PeqType;
-  /** Hz, 20 to 20000 */
+  /** Hz, 20 to 20000 (a tilt's pivot) */
   freq: number;
-  /** dB, -24 to +24 (bells and shelves) */
+  /** dB, -24 to +24 (bells, shelves and tilts; a tilt's from its lowest lows to its highest highs) */
   gain: number;
-  /** Width as Q, 0.1 to 18 (bells, notches and cuts; shelves have a fixed slope) */
+  /** Width as Q, 0.1 to 18 (bells, notches and cuts; shelves and tilts have a fixed slope) */
   q: number;
+  /** A cut's steepness, dB per octave (low and high cuts only). Absent: 12, as every cut was before there was a choice. */
+  slope?: PeqSlope;
 }
-export const PEQ_MAX_BANDS = 6;
+export const PEQ_MAX_BANDS = 8;
+/** The most filters a parametric EQ runs: eight bands, each at most a 48 dB cut (four filters). */
+export const PEQ_MAX_STAGES = 32;
 export const PEQ_GAIN_MAX = 24;
 export const PEQ_Q_MIN = 0.1;
 export const PEQ_Q_MAX = 18;
+
+/** A parametric EQ: a track's Pro EQ insert, or the master's EQ. */
+export interface PeqSettings {
+  on: boolean;
+  bands: PeqBand[];
+}
+
+/**
+ * A parametric EQ's bands from a file (older projects, hand-edited files): at most PEQ_MAX_BANDS,
+ * every field in range; `fallback` when there's no list at all. A slope is kept only on a cut and
+ * only when it isn't 12 (absent means 12), so a file from before there were slopes saves as it was.
+ */
+export function normalizePeqBands(raw: unknown, fallback: PeqBand[]): PeqBand[] {
+  if (!Array.isArray(raw)) return fallback;
+  const num = (v: unknown, dflt: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt);
+  return raw.slice(0, PEQ_MAX_BANDS).map((item) => {
+    const b = typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : {};
+    const type = PEQ_TYPES.includes(b.type as PeqType) ? (b.type as PeqType) : 'bell';
+    const cut = type === 'lowcut' || type === 'highcut';
+    const slope = cut && PEQ_SLOPES.includes(b.slope as PeqSlope) && b.slope !== 12 ? (b.slope as PeqSlope) : undefined;
+    return {
+      on: b.on !== false,
+      type,
+      freq: num(b.freq, 1000, 20, 20000),
+      gain: num(b.gain, 0, -PEQ_GAIN_MAX, PEQ_GAIN_MAX),
+      q: num(b.q, 1, PEQ_Q_MIN, PEQ_Q_MAX),
+      ...(slope ? { slope } : {}),
+    };
+  });
+}
+
+/**
+ * True when two parametric EQs are set the same, every band (on or off) included: its bands can be
+ * edited while it's off, and those edits must reach the song. Absent is only the same as absent.
+ */
+export function samePeq(a: PeqSettings | undefined, b: PeqSettings | undefined): boolean {
+  if (!a || !b) return a === b;
+  return (
+    a.on === b.on &&
+    a.bands.length === b.bands.length &&
+    a.bands.every((p, i) => {
+      const q = b.bands[i];
+      return p.on === q.on && p.type === q.type && p.freq === q.freq && p.gain === q.gain && p.q === q.q && (p.slope ?? 12) === (q.slope ?? 12);
+    })
+  );
+}
 
 export interface MbcBand {
   /** dB, -60 to 0 */
@@ -418,21 +474,7 @@ export function normalizeTrackFx(raw: unknown): TrackFx {
       dynamics: num(hum.dynamics, d.human.dynamics, 0, 1),
       pitch: num(hum.pitch, d.human.pitch, 0, 1),
     },
-    peq: {
-      on: peq.on === true,
-      bands: Array.isArray(peq.bands)
-        ? peq.bands.slice(0, PEQ_MAX_BANDS).map((raw) => {
-            const b = obj(raw);
-            return {
-              on: b.on !== false,
-              type: oneOf(b.type, PEQ_TYPES, 'bell' as PeqType),
-              freq: num(b.freq, 1000, 20, 20000),
-              gain: num(b.gain, 0, -PEQ_GAIN_MAX, PEQ_GAIN_MAX),
-              q: num(b.q, 1, PEQ_Q_MIN, PEQ_Q_MAX),
-            };
-          })
-        : d.peq.bands,
-    },
+    peq: { on: peq.on === true, bands: normalizePeqBands(peq.bands, d.peq.bands) },
     mbc: {
       on: mbc.on === true,
       lowFreq: num(mbc.lowFreq, d.mbc.lowFreq, 40, 1000),
@@ -567,6 +609,11 @@ export interface MasterSettings {
   monoLow?: boolean;
   /** The Loud master (effects/loudMaster.ts): mono lows, a sub tilt, the clipper and the limiter pushed to a loudness target. Absent: off. */
   loud?: LoudSettings;
+  /**
+   * The master EQ: a parametric EQ on the whole mix, before the glue compressor (see engine.ts
+   * createMixChain). Kept once it has been used; absent: off, as projects from before it had it.
+   */
+  eq?: PeqSettings;
 }
 
 /** Where a Loud master is aimed (see LOUD_TARGETS in effects/loudMaster.ts). */
@@ -672,6 +719,7 @@ export function normalizeMasterSettings(raw: unknown): MasterSettings {
     // Absent in projects from before it existed: off, as they sounded
     ...(r.monoLow === true ? { monoLow: true } : {}),
     ...(r.loud !== undefined ? { loud: normalizeLoud(r.loud) } : {}),
+    ...(r.eq !== undefined ? { eq: { on: obj(r.eq).on === true, bands: normalizePeqBands(obj(r.eq).bands, defaultPeqBands()) } } : {}),
   };
 }
 
@@ -702,7 +750,8 @@ export function sameMasterSettings(a: MasterSettings, b: MasterSettings): boolea
     a.level === b.level &&
     sameClipper(a.clipper, b.clipper) &&
     !!a.monoLow === !!b.monoLow &&
-    sameLoud(a.loud, b.loud)
+    sameLoud(a.loud, b.loud) &&
+    samePeq(a.eq, b.eq)
   );
 }
 

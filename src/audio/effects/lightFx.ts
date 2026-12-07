@@ -1,8 +1,8 @@
 import * as Tone from 'tone';
 import { createParamWriter, type AutomationTarget, type ParamWriter } from './paramWriter';
 import { paramSetter as smoothParamSetter, smoothSet, SMOOTH_TC } from './smoothParam';
-import { PEQ_MAX_BANDS, type PeqBand } from '../../store/timelineTypes';
-import { BIQUAD_TYPE, biquadQ, hasGain } from '../peq';
+import { PEQ_MAX_STAGES, type PeqBand } from '../../store/timelineTypes';
+import { BIQUAD_TYPE, biquadQ, hasGain, peqStageCount, peqStages } from '../peq';
 import { keepOn } from '../keepOn';
 import { planShapedDuck, verticesGain, type DuckPoint, type ShapedDuck } from './duckShape';
 import { holdShaper } from '../shaperLag';
@@ -837,28 +837,30 @@ export function createLightGate(): LightGate {
 }
 
 export interface LightPeq extends LightInsert {
-  /** How many bands it has filters for (the bands switched on when it was made). */
+  /** How many filters it has (those the bands switched on needed when it was made: see peqStageCount). */
   count: number;
-  /** The bands that are on, in order, go to its filters; there must be `count` of them. */
+  /** The filters of the bands that are on, in order (peqStages), go to its filters; there must be `count` of them. */
   set: (bands: readonly PeqBand[], ramp: number) => void;
 }
 
-/** How many of `bands` are switched on: the filters a parametric EQ for them needs. */
-export const peqActiveBands = (bands: readonly (PeqBand | undefined)[]): number => bands.filter((b) => b?.on).length;
+/** How many filters a parametric EQ for `bands` needs (one per band that's on; more for a steep cut or a tilt). */
+export const peqActiveStages = (bands: readonly (PeqBand | undefined)[]): number => peqStageCount(bands);
 
 /**
- * The parametric EQ: one biquad per band that's on, in series. A band that's off has no filter at
- * all: a filter left in at 0 dB passes the sound through but still costs as much as any other, and
- * most tracks use one or two bands of the six (a starter's low cut). Changing a band's shape or
- * settings just sets its filter; switching a band on or off changes `count`, and the track strip
- * swaps in a new EQ, crossfading as it does for any insert.
+ * The parametric EQ: the filters of the bands that are on, in series (one biquad per band, a
+ * steep cut a few and a tilt two: see peq.ts stagesOf). A band that's off has no filter at all: a
+ * filter left in at 0 dB passes the sound through but still costs as much as any other, and most
+ * tracks use one or two bands (a starter's low cut). Changing a band's settings just sets its
+ * filters; anything that changes how many there are (a band switched on or off, a slope, a tilt)
+ * changes `count`, and the track strip (or the master chain) swaps in a new EQ, crossfading as it
+ * does for any insert. `context` is where to build it (default: Tone's current context).
  */
-export function createLightPeq(count: number): LightPeq {
-  const input = new Tone.Gain(1);
-  const output = new Tone.Gain(1);
+export function createLightPeq(count: number, context?: Tone.BaseContext): LightPeq {
+  const input = context ? new Tone.Gain({ context, gain: 1 }) : new Tone.Gain(1);
+  const output = context ? new Tone.Gain({ context, gain: 1 }) : new Tone.Gain(1);
   const raw = input.context.rawContext as unknown as BaseAudioContext;
   const setParam = paramSetter(raw);
-  const stages = Array.from({ length: Math.max(1, Math.min(PEQ_MAX_BANDS, count)) }, () => {
+  const stages = Array.from({ length: Math.max(1, Math.min(PEQ_MAX_STAGES, count)) }, () => {
     const f = raw.createBiquadFilter();
     blockRate(f);
     f.type = 'peaking';
@@ -879,10 +881,10 @@ export function createLightPeq(count: number): LightPeq {
     output,
     count: stages.length,
     set: (all, ramp) => {
-      const bands = all.filter((b) => b?.on);
+      const wanted = peqStages(all);
       stages.forEach((f, i) => {
-        const b = bands[i];
-        const type: BiquadFilterType = b?.on ? BIQUAD_TYPE[b.type] : 'peaking';
+        const b = wanted[i];
+        const type: BiquadFilterType = b ? BIQUAD_TYPE[b.type] : 'peaking';
         // A new shape reads its params differently: set them at once
         const fresh = shapes[i] !== type;
         if (fresh) {
@@ -890,7 +892,7 @@ export function createLightPeq(count: number): LightPeq {
           shapes[i] = type;
         }
         const r = fresh ? 0 : ramp;
-        if (!b?.on) {
+        if (!b) {
           setParam(f.gain, 0, r);
           return;
         }

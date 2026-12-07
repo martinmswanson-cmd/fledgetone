@@ -1,7 +1,7 @@
 /**
  * The master section's inserts, between the master compressor and the Level and limiter (see
- * engine.ts):
- *   compressor -> [OTT] -> [Stereo width] -> [Drop] -> Level -> [Clipper] -> limiter
+ * engine.ts), and the master EQ before the compressor:
+ *   compIn -> [EQ] -> compressor -> [OTT] -> [Stereo width] -> [Drop] -> Level -> [Clipper] -> limiter
  * The Drop pad's effects (dropFx.ts) are there only while the song has a Drop track (setDrop).
  * Each insert exists only while it's switched on, like a track's inserts: off, it is taken out of
  * the chain and disposed, so it costs nothing. The OTT is an AudioWorklet (ott.ts); the width is a
@@ -12,6 +12,9 @@
  * In an export's offline context the inserts and the Level aren't built at all: the render stops
  * after the compressor, and masterAfter.ts runs the OTT, width, Level and limiter over the finished
  * render in plain JavaScript (an AudioWorklet would keep the whole render in memory for good).
+ * The master EQ is the exception: it's the Pro EQ's native filters (lightFx.ts createLightPeq),
+ * before the compressor, so an export builds it in its graph just as live playback does, and a mix
+ * rendered in parts plays the parts' sum through it.
  */
 import * as Tone from 'tone';
 import type { GlueStyle, MasterSettings } from '../../store/timelineTypes';
@@ -24,6 +27,8 @@ import { CLIPPER_PROCESSOR, CLIPPER_WORKLET_SOURCE, clipperParams, LIVE_CLIPPER_
 import { paramSetter as smoothParamSetter } from './smoothParam';
 import { DROP_PROCESSOR, DROP_WORKLET_SOURCE } from './dropFx';
 import { setLiveDropPort } from '../dropLive';
+import { createLightPeq, type LightPeq } from './lightFx';
+import { peqStageCount } from '../peq';
 
 export interface MasterInserts {
   /** Apply settings, ramping continuous ones over `ramp` seconds (0: at once). */
@@ -409,10 +414,11 @@ export const GLUE_STYLES: Record<GlueStyle, { name: string; about: string; thres
 
 /**
  * The inserts from `compressor` into `level` (a gain just before the limiter, which applies the
- * Level), with the glue style on the compressor. In an offline context (an export) only the glue:
- * the compressor plays straight into `level`, left at unity, and masterAfter.ts does the rest.
+ * Level), with the glue style on the compressor, and the master EQ from `compIn` into the
+ * compressor. In an offline context (an export) only the glue and the EQ: the compressor plays
+ * straight into `level`, left at unity, and masterAfter.ts does the rest.
  */
-export function createMasterInserts(compressor: Tone.ToneAudioNode, level: GainNode, settings: MasterSettings, limiterIn?: GainNode): MasterInserts {
+export function createMasterInserts(compressor: Tone.ToneAudioNode, level: GainNode, settings: MasterSettings, limiterIn?: GainNode, compIn?: GainNode): MasterInserts {
   const context = compressor.context;
   const raw = context.rawContext as unknown as BaseAudioContext;
   const live = !(typeof OfflineAudioContext !== 'undefined' && raw instanceof OfflineAudioContext);
@@ -429,6 +435,9 @@ export function createMasterInserts(compressor: Tone.ToneAudioNode, level: GainN
   };
   glue(settings.glue);
   const chain = createInsertChain(raw, compressor, level, live);
+  // The master EQ, before the compressor: a chain of its own, compIn -> [EQ] -> compressor
+  const eqChain = compIn ? createInsertChain(raw, compIn, compressor, live) : null;
+  let eq: LightPeq | null = null;
   // The clipper sits after the Level, before the limiter: a chain of its own, level -> [clipper] -> limiterIn
   const clipChain = limiterIn ? createInsertChain(raw, level, limiterIn, live) : null;
   let clipper: ClipperUnit | null = null;
@@ -482,6 +491,7 @@ export function createMasterInserts(compressor: Tone.ToneAudioNode, level: GainN
     if (disposed) return;
     if (next.glue !== wanted.glue) glue(next.glue);
     wanted = next;
+    syncEq(next, ramp);
     if (!live) return;
     ramped(level.gain, Tone.dbToGain(next.level + (live ? livePushDb(next, monitorStatus() === 'on') : pushDb(next))), ramp);
     const retired: Array<{ dispose: () => void }> = [];
@@ -529,6 +539,25 @@ export function createMasterInserts(compressor: Tone.ToneAudioNode, level: GainN
     rewire(retired);
     if (!clipChain) return;
     syncClipper(next, ramp);
+  };
+  /**
+   * The master EQ as `next` wants it: its filters set, or (a band switched on or off, a slope, a
+   * tilt: another number of filters) a new EQ faded over to, or taken out. Live and in an export.
+   */
+  const syncEq = (next: MasterSettings, ramp: number) => {
+    if (!eqChain) return;
+    const filters = next.eq?.on ? peqStageCount(next.eq.bands) : 0;
+    if (filters > 0) {
+      const fresh = !eq || eq.count !== filters;
+      const old = fresh ? eq : null;
+      if (fresh) eq = createLightPeq(filters, context);
+      eq!.set(next.eq!.bands, fresh ? 0 : ramp);
+      if (fresh) eqChain.set([eq!], old ? [old] : []);
+    } else if (eq) {
+      const old = eq;
+      eq = null;
+      eqChain.set([], [old]);
+    }
   };
   /** The clipper as `next` wants it: set, started, swapped for the other kind (faded over), or taken out. */
   const syncClipper = (next: MasterSettings, ramp: number) => {
@@ -591,6 +620,9 @@ export function createMasterInserts(compressor: Tone.ToneAudioNode, level: GainN
       drop = null;
       chain.dispose();
       clipChain?.dispose();
+      eqChain?.dispose();
+      eq?.dispose();
+      eq = null;
       clipper?.dispose();
       clipper = null;
       ott?.dispose();

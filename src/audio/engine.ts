@@ -28,12 +28,14 @@ export const BUS_GAIN = 0.9;
 
 /**
  * Build the mix graph in the current Tone context:
- *   track strips -> master bus -> compressor -> (OTT, stereo width) -> Level -> (clipper) -> look-ahead limiter -> destination
+ *   track strips -> master bus -> compIn -> (master EQ) -> compressor -> (OTT, stereo width) -> Level -> (clipper) -> look-ahead limiter -> destination
  *   track sends  -> shared reverb / delay -> master bus
  * Track strips are created per track (see trackStrip.ts). `auditionInput` is a dry input for
  * the sound deck's pads. Used once for live playback and again inside the WAV export render.
  * The master section's inserts (`master`, see masterChain.ts) are only built while switched on;
- * the Level (a plain gain, MasterSettings.level) is always there.
+ * the Level (a plain gain, MasterSettings.level) is always there. So is compIn, a plain gain at
+ * unity where the compressor's sound comes from: the master EQ goes between it and the compressor
+ * while it's on, and a mix rendered in parts plays its summed parts into it (exportWav.ts).
  *
  * In an export's offline context the graph ends after the compressor (`limitsAfter`): the export
  * runs the OTT, width, Level and the same look-ahead limiter over the rendered sound
@@ -49,9 +51,11 @@ export function createMixChain(destination: Tone.InputNode, masterFx: MasterFx =
   // Master mastering chain
   // (Its settings are the glue style's, set by createMasterInserts: GLUE_STYLES in masterChain.ts)
   const compressor = new Tone.Compressor({ threshold: -18, ratio: 4, attack: 0.02, release: 0.15, knee: 30 });
+  const context = bus.context;
+  // Into the compressor, through the master EQ while it's on (a gain at unity passes the sound through sample for sample)
+  const compIn = (context.rawContext as unknown as BaseAudioContext).createGain();
   // Where the inserts end and the limiter begins: the Level, a plain gain (unity in an export, whose
   // Level is applied after the render, see masterAfter.ts)
-  const context = bus.context;
   const level = (context.rawContext as unknown as BaseAudioContext).createGain();
   // Where the limiter's input is: after the clipper, which sits between it and the Level while it's on
   const limiterIn = (context.rawContext as unknown as BaseAudioContext).createGain();
@@ -60,9 +64,9 @@ export function createMixChain(destination: Tone.InputNode, masterFx: MasterFx =
   // soft knee, which barely limits) and a ceiling that rounds off what its 20:1 ratio lets through
   const limiter = new Tone.Compressor({ threshold: -1, ratio: 20, attack: 0, release: 0.08, knee: 0 });
   const ceiling = new Tone.WaveShaper(ceilingCurve());
-  bus.connect(compressor);
-  // Patches compressor -> level itself, with the OTT and width in between while they're on
-  const inserts = createMasterInserts(compressor, level, master, limiterIn);
+  bus.connect(compIn);
+  // Patches compIn -> compressor and compressor -> level itself, with the EQ, the OTT and width in between while they're on
+  const inserts = createMasterInserts(compressor, level, master, limiterIn, compIn);
   let lookahead: AudioWorkletNode | null = null;
   const limitsAfter = context.isOffline;
   let released = false;
@@ -102,6 +106,7 @@ export function createMixChain(destination: Tone.InputNode, masterFx: MasterFx =
     lookahead?.disconnect();
     level.disconnect();
     limiterIn.disconnect();
+    compIn.disconnect();
     limiter.dispose();
     ceiling.dispose();
   };
@@ -111,6 +116,8 @@ export function createMixChain(destination: Tone.InputNode, masterFx: MasterFx =
   return {
     bus,
     busFx,
+    /** Where the compressor's sound comes from: the master bus (or a mix's summed parts) plays in here */
+    compIn,
     compressor,
     inserts,
     limiter,

@@ -62,7 +62,7 @@ import {
   transportStartsAt,
 } from '../audio/transport';
 import { liveTakesReady, releaseAllVoices, rescheduleClips, syncTransport } from '../audio/scheduler';
-import { holdAutomationAt, liveSoundsLoading, liveSoundsReady, retimeAutomation, syncLiveTracks, applyLiveIntensity, setLiveDuck, setLiveStripTempo } from '../audio/liveTracks';
+import { holdAutomationAt, liveSoundsLoading, liveSoundsReady, retimeAutomation, syncLiveTracks, applyLiveIntensity, setLiveDuck, setLiveStripTempo, stopPeqListen } from '../audio/liveTracks';
 import { beginTake, discardTake, finishTake } from '../audio/recorder';
 import { heardTime } from '../audio/latency';
 import { countInClicks } from '../audio/metronome';
@@ -136,7 +136,7 @@ import type { ClipFeel } from './grooveFeels';
 import type { GlueBusStyle } from './timelineTypes';
 import { withFeel } from './drumGroove';
 import type { AutomationParam, AutomationPoint, CustomSample, Marker, MarkerAnchor, LoudSettings, MasterFx, MasterSettings, Stinger, StingerKind, TrackFx, TransitionRule, WobbleRate, ClipGroove } from './timelineTypes';
-import { DEFAULT_WOBBLE, TOTAL_BARS, defaultLoud, defaultMasterSettings, normalizeMasterSettings, sameMasterSettings } from './timelineTypes';
+import { DEFAULT_WOBBLE, TOTAL_BARS, defaultLoud, defaultMasterSettings, defaultPeqBands, normalizeMasterSettings, sameMasterSettings, type PeqSettings } from './timelineTypes';
 import {
   adjacentMarker,
   anchorMarker,
@@ -709,6 +709,8 @@ interface TimelineState {
   setMasterMonoLow: (on: boolean) => void;
   /** Change the Loud master (effects/loudMaster.ts), recorded like setMasterOtt. */
   setMasterLoud: (patch: Partial<LoudSettings>, record?: boolean) => void;
+  /** Change the master EQ (a parametric EQ before the glue compressor; its bands start flat), recorded like setMasterOtt. */
+  setMasterEq: (patch: Partial<PeqSettings>, record?: boolean) => void;
 
   // Clips
   selectClip: (clipId: string, additive: boolean) => void;
@@ -2935,6 +2937,7 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
     setMasterClipper: (patch, record = false) => setMaster((m) => ({ ...m, clipper: { ...(m.clipper ?? defaultClipper()), ...patch } }), record),
     setMasterMonoLow: (on) => setMaster((m) => ({ ...m, monoLow: on }), true),
     setMasterLoud: (patch, record = false) => setMaster((m) => ({ ...m, loud: { ...(m.loud ?? defaultLoud()), ...patch } }), record),
+    setMasterEq: (patch, record = false) => setMaster((m) => ({ ...m, eq: { ...(m.eq ?? { on: false, bands: defaultPeqBands() }), ...patch } }), record),
 
     // ---------- Clips ----------
     selectClip: (clipId, additive) =>
@@ -4332,6 +4335,8 @@ export function connectTimelineToAudio(): () => void {
     if (!state.isPlaying && (state.playheadPosition !== prev.playheadPosition || prev.isPlaying)) {
       holdAutomationAt(state.playheadPosition);
     }
+    // A Pro EQ band heard alone is heard alone only while the song plays
+    if (!state.isPlaying && prev.isPlaying) stopPeqListen();
     // The Transport takes the new tempo first, so clips rescheduled below are timed at it
     const tempoChanged = state.bpm !== prev.bpm || state.tempoPoints !== prev.tempoPoints;
     if (state.loopRegion !== prev.loopRegion || tempoChanged || state.swing !== prev.swing) {
