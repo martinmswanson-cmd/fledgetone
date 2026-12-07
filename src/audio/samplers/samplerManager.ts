@@ -25,6 +25,7 @@ import { BLEND_ZONE, chooseExportDecodes, COPY_SEMITONES, decodeRateOf, OVERSAMP
 import type { RecordingIndex, SongNotes, TrackPlan } from './songSamples';
 import { clearCopies, copyBytes, copySet, dropCopy, forgetCopiesOf, makeCopy, onCopyMade, setCopyCap, type CopySet, type CopyWish } from './pitchedCopies';
 import { stretchOutline } from './resampler';
+import { holdAction, parkedToLetGo, sharedKey } from './exportSongs';
 import { createBendTimeline } from '../bendTimeline';
 import { maxOf } from '../../support/minMax';
 import { keepOn } from '../keepOn';
@@ -53,8 +54,10 @@ import { blendEdge, loudnessOf, outerTwo, takeOf, wheelLoudness } from '../takeT
  * brighter, for twice the memory. Live playback decodes at its own rate on a device with little
  * memory, and for the big sets (see oversampledLive, which also load only what's asked for); a
  * file export decodes what the song plays at twice its rate within a budget (planExport), and a
- * render the app plays itself (a freeze, a preview) the live recordings. Everything that counts
- * samples uses the buffer's own sampleRate, never the context's.
+ * render the app plays itself (a freeze, a preview) the live recordings. An export's recordings
+ * are its song's alone (exportSongs.ts): one started straight after another song's plans and
+ * spends its budget as it would exported alone. Everything that counts samples uses the buffer's
+ * own sampleRate, never the context's.
  *
  * A note between two recordings (or a release sound, or a recorded kit's open hat) plays a copy
  * of its recording re-pitched ahead with a windowed sinc (pitchedCopies.ts), at a rate of exactly
@@ -158,9 +161,13 @@ const LOW_MEMORY_EXPORT_COPY_BYTES = 64e6;
  * while an export at that rate holds them (holdRecordingsAt), with how it plays each instrument
  * (`plans`, chosen once in songSampleLoads) and how many of its holds are files'. Only what the
  * export's songs need is decoded, from the kept compressed files; nothing here updates the
- * loading badges or fills in the background.
+ * loading badges or fills in the background. They belong to one song (`song`, see
+ * exportSongs.ts): another song's export puts them aside and starts its own, so what one song
+ * left held never changes how another plans or spends its budget.
  */
 interface RateEntry {
+  /** The song they're for (songKey) */
+  song: string;
   loadings: Partial<Record<InstrumentKey, Loading>>;
   plans: Map<InstrumentKey, RatePlan>;
   holds: number;
@@ -171,19 +178,39 @@ interface RateEntry {
   copied: WeakMap<AudioBuffer, Set<string>>;
   made: Array<[AudioBuffer, string]>;
 }
+/** The recordings the renders at each rate use now (or last used): the song rendering there. */
 const atRate = new Map<number, RateEntry>();
-/** How long an export's recordings stay after its last render lets go (the next stem or take uses them again). */
+/**
+ * Other songs' recordings at each rate, put aside when a different song's export started (oldest
+ * first): kept for that song's next export within RATE_KEEP_MS, only while they and the song
+ * rendering fit in EXPORT_DECODE_BYTES together (see makeRoom). Never counted in the rendering
+ * song's own budget, and never played by it.
+ */
+const parked = new Map<number, RateEntry[]>();
+/** How long an export's recordings stay after its last render lets go (the next stem or take, or the same song exported again, uses them again). */
 const RATE_KEEP_MS = 10000;
+/** Renders that say no song (each a song of its own). */
+let unnamedSongs = 0;
 
 /**
- * A render at `rate` is rendering: until the returned function is called, its instruments play
- * recordings decoded for its rate (where the live ones aren't), so no note is resampled on the
- * way, at twice it for a file (`recordings`, see RenderRecordings). Holds overlap (the parts of a
- * mix, stems); the recordings go a little after the last.
+ * A render at `rate` of song `song` (songKey: its tracks, clips and tempo) is rendering: until the
+ * returned function is called, its instruments play recordings decoded for its rate (where the
+ * live ones aren't), so no note is resampled on the way, at twice it for a file (`recordings`, see
+ * RenderRecordings). Holds of the same song overlap or follow each other (the parts of a mix,
+ * stems, the same song exported again) and share them; the recordings go a little after the last.
+ * Another song's render starts from its own (see exportSongs.ts holdAction): the ones held are put
+ * aside, kept while there's room, so its export comes out exactly as it would exported alone.
  */
-export function holdRecordingsAt(rate: number, recordings: RenderRecordings = 'file'): () => void {
+export function holdRecordingsAt(rate: number, recordings: RenderRecordings = 'file', song = `unnamed:${++unnamedSongs}`): () => void {
   let entry = atRate.get(rate);
-  if (!entry) atRate.set(rate, (entry = { loadings: {}, plans: new Map(), holds: 0, files: 0, copyBytes: 0, copied: new WeakMap(), made: [] }));
+  const action = holdAction(entry, song);
+  // (two songs' renders at once: they share, and the recordings are neither's afterwards)
+  if (entry && action === 'share') entry.song = sharedKey(entry.song, song);
+  if (!entry || action === 'switch') {
+    if (entry) park(rate, entry);
+    entry = unpark(rate, song) ?? { song, loadings: {}, plans: new Map(), holds: 0, files: 0, copyBytes: 0, copied: new WeakMap(), made: [] };
+    atRate.set(rate, entry);
+  }
   const held = entry;
   held.holds++;
   const file = recordings === 'file';
@@ -196,14 +223,69 @@ export function holdRecordingsAt(rate: number, recordings: RenderRecordings = 'f
     if (file) held.files--;
     if (--held.holds > 0) return;
     held.timer = setTimeout(() => {
-      if (held.holds > 0 || atRate.get(rate) !== held) return;
-      atRate.delete(rate);
-      // ...and the re-pitched copies its renders made (live playback makes its own as it needs them)
-      // (a copy of a recording live playback has is kept for it, unless it's only the start of one: live playback never asks for those)
-      for (const [source, key] of held.made) if (!liveRecordings.has(source) || isHeadCopy(key)) dropCopy(source, key);
-      for (const [id, ref] of decoded) if (!ref.deref()) decoded.delete(id);
+      if (held.holds === 0) letGo(rate, held);
     }, RATE_KEEP_MS);
   };
+}
+
+/** Let go of a song's recordings at `rate` (whether in use there last, or put aside), and the re-pitched copies its renders made. */
+function letGo(rate: number, entry: RateEntry): void {
+  clearTimeout(entry.timer);
+  if (atRate.get(rate) === entry) atRate.delete(rate);
+  const aside = parked.get(rate);
+  const at = aside?.indexOf(entry) ?? -1;
+  if (at >= 0) aside!.splice(at, 1);
+  // (live playback makes its own copies as it needs them; one of a recording live playback has is
+  // kept for it, unless it's only the start of one: live playback never asks for those)
+  for (const [source, key] of entry.made) if (!liveRecordings.has(source) || isHeadCopy(key)) dropCopy(source, key);
+  entry.made = [];
+  entry.loadings = {};
+  for (const [id, ref] of decoded) if (!ref.deref()) decoded.delete(id);
+}
+
+/**
+ * Put a song's recordings at `rate` aside (another song's export starts there): kept for its next
+ * export while there's room (see makeRoom), never on a device with little memory.
+ */
+function park(rate: number, entry: RateEntry): void {
+  if (atRate.get(rate) === entry) atRate.delete(rate);
+  if (LOW_MEMORY) return letGo(rate, entry);
+  let aside = parked.get(rate);
+  if (!aside) parked.set(rate, (aside = []));
+  aside.push(entry);
+}
+
+/** A song's recordings at `rate`, if they were put aside and are still kept, taken back. */
+function unpark(rate: number, song: string): RateEntry | undefined {
+  const aside = parked.get(rate);
+  const at = aside?.findIndex((e) => e.song === song) ?? -1;
+  if (at < 0) return undefined;
+  const [entry] = aside!.splice(at, 1);
+  return entry;
+}
+
+/** About how many bytes a song's recordings at a rate take: its own decodes and the copies counted to it. */
+function entryBytes(entry: RateEntry): number {
+  const seen = new Set<AudioBuffer>();
+  return Object.values(entry.loadings).reduce((n, l) => n + bytesOf(l, seen), entry.copyBytes);
+}
+
+/**
+ * Let go of the recordings put aside at `rate` (the oldest first) until they and the song
+ * rendering there (with `more` bytes it's about to decode) fit in EXPORT_DECODE_BYTES together.
+ */
+function makeRoom(rate: number, more = 0): void {
+  const aside = parked.get(rate);
+  if (!aside?.length) return;
+  const active = atRate.get(rate);
+  const n = parkedToLetGo((active ? entryBytes(active) : 0) + more, aside.map(entryBytes), EXPORT_DECODE_BYTES);
+  for (const entry of aside.slice(0, n)) letGo(rate, entry);
+}
+
+/** About how many bytes the recordings exports hold at `rate` (the song rendering there's and those put aside): for the checks. */
+export function exportHeldBytes(rate: number): number {
+  const active = atRate.get(rate);
+  return (active ? entryBytes(active) : 0) + (parked.get(rate) ?? []).reduce((n, e) => n + entryBytes(e), 0);
 }
 
 /**
@@ -230,7 +312,7 @@ function loadingAt(key: InstrumentKey, rate: number, offline = true): Loading {
  *   while they fit in EXPORT_DECODE_BYTES with what the export already decodes; at the live rate
  *   the live ones rather than a copy at the same rate; past the budget, the live ones.
  */
-function planExport(entry: RateEntry, rate: number, needs: ReadonlyArray<readonly [InstrumentKey, Iterable<string>, number]>): void {
+function planExport(entry: RateEntry, rate: number, needs: ReadonlyArray<readonly [InstrumentKey, Iterable<string>, number]>): number {
   const atLive = rate === liveRate();
   const file = entry.files > 0;
   const costs: Array<[InstrumentKey, number]> = [];
@@ -246,12 +328,15 @@ function planExport(entry: RateEntry, rate: number, needs: ReadonlyArray<readonl
   let spent = 0;
   for (const [key, l] of Object.entries(entry.loadings) as Array<[InstrumentKey, Loading]>) spent += decodedBytes(l.source, l.have.keys(), entry.plans.get(key) === 'twice' ? decodeRateOf(rate) : rate);
   const times = chooseExportDecodes(costs, Math.max(0, EXPORT_DECODE_BYTES - spent), file ? OVERSAMPLE : 1);
-  for (const [key] of costs) {
+  let planned = 0;
+  for (const [key, cost] of costs) {
     const t = times.get(key) ?? 0;
     // (a playback render at another rate decodes at it, never twice; at the live rate a copy at the same rate is no better than the live ones)
     const plan: RatePlan = t === 2 ? 'twice' : t === 1 && !atLive ? 'once' : 'live';
     entry.plans.set(key, plan);
+    if (plan !== 'live') planned += t * cost;
   }
+  return planned;
 }
 
 /**
@@ -304,6 +389,8 @@ function copyAllowed(rate: number, source: AudioBuffer, key: string, bytes: numb
   entry.made.push([source, key]);
   if (done) done.add(key);
   else entry.copied.set(source, new Set([key]));
+  // (another song's recordings put aside make room for it)
+  makeRoom(rate);
   return true;
 }
 
@@ -495,27 +582,34 @@ const heldCopies = new WeakSet<AudioBuffer>();
  * Everything these tracks' clips play, for an export at `rate` (default: the live context's): each
  * recorded instrument's recordings the notes need (a drum kit's every one), by instrument. At the
  * live rate the export plays the same recordings live playback does once every recording is in;
- * at another rate, held by holdRecordingsAt, recordings decoded at that rate.
+ * at another rate, held by holdRecordingsAt, recordings decoded at that rate. An export of the
+ * song's tracks in several renders (the parts of a mix, rendered side by side; its stems) passes
+ * `whole`, every track the export plays: the first render then plans every instrument at once (see
+ * planExport), as a render of the whole song in one piece does, so a part's plan never depends on
+ * how far another part's recordings had loaded when it planned.
  */
-export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>[0], clips: Parameters<typeof songNotesByInstrument>[1], rate = liveRate(), offline = true, barSeconds?: number): Array<[InstrumentKey, Promise<unknown>]> {
+export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>[0], clips: Parameters<typeof songNotesByInstrument>[1], rate = liveRate(), offline = true, barSeconds?: number, whole = tracks): Array<[InstrumentKey, Promise<unknown>]> {
   const songs = songsOf(tracks, clips, barSeconds);
   const keys = [...new Set(tracks.map((t) => t.instrumentKey))].filter(hasRecordings);
-  // An export: how it plays each instrument, from what the song needs of each
+  // An export: how it plays each instrument, from what the whole song needs of each
   const entry = offline ? atRate.get(rate) : undefined;
   if (entry) {
-    planExport(
+    const all = whole === tracks ? songs : songsOf(whole, clips, barSeconds);
+    // (another song's recordings put aside make room for what it's about to decode)
+    const planned = planExport(
       entry,
       rate,
-      keys.map((key) => {
+      [...new Set([...tracks, ...whole].map((t) => t.instrumentKey))].filter(hasRecordings).map((key) => {
         const source = INSTRUMENTS[key].samples!;
         const names = namesOf(source);
         if (!isSamplerKey(key)) return [key, names, 0] as const;
         const index = indexRecordings(names, midiOfNote, source.layers ?? [1], !!source.releases?.exact);
-        const wheel = INSTRUMENTS[key].dynamics ? (songs.get(key)?.wheel ?? null) : null;
-        const notes = songs.get(key)?.notes ?? [];
+        const wheel = INSTRUMENTS[key].dynamics ? (all.get(key)?.wheel ?? null) : null;
+        const notes = all.get(key)?.notes ?? [];
         return [key, neededSamples(index, notes, wheel), copiesCost(source, neededPitches(index, notes, wheel), rate)] as const;
       })
     );
+    makeRoom(rate, planned);
   }
   return keys.map((key) => {
       const l = loadingAt(key, rate, offline);
@@ -523,7 +617,7 @@ export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>
         // An export's own: what the song needs (a kit's every row), and the instrument starts with those
         const needed = isSamplerKey(key) ? neededFor(key, l, songs.get(key)) : new Set(l.names);
         if (isSamplerKey(key)) l.first = new Set([...(l.first ?? []), ...needed]);
-        return [key, loadNames(l, needed)];
+        return [key, loadNames(l, needed).then(() => makeRoom(rate))];
       }
       if (!isSamplerKey(key)) return [key, loadSamples(key)];
       return [key, isComplete(l) ? Promise.resolve() : loadSome(key, l, neededFor(key, l, songs.get(key)))];

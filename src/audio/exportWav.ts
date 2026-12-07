@@ -46,6 +46,7 @@ import { withStepLanes } from '../store/stepLanes';
 import { stretchRatio } from '../store/audioClips';
 import { expandAudioComps } from '../store/takes';
 import { decodePitchedSoundAt, holdRecordingsAt, loadCustomSample, songSampleLoads, type RenderRecordings } from './samplers/samplerManager';
+import { songKey } from './samplers/exportSongs';
 import { trackPlan } from './samplers/songSamples';
 import { INSTRUMENTS, isDrumKind } from './instrumentCatalog';
 import { applyTempoAt, barToTicks, getSongMeter, scheduleTempo, ticksToBar } from './transport';
@@ -178,6 +179,17 @@ export interface RenderOptions {
   masterStatsFromBar?: number;
   /** (Set by the render itself: how far a Loud master's match has got, 0 to 1.) */
   onMatchProgress?: (fraction: number) => void;
+  /**
+   * (Set by the render itself: the song whose recordings it shares, see exportSongs.ts songKey.
+   * Absent: its own tracks, clips and tempo's. The takes of one loop, each its own clips, share one.)
+   */
+  recordingsSong?: string;
+  /**
+   * (Set by the render itself: every track an export of several renders side by side plays, the
+   * parts of a mix or its stems, so the first to start plans every instrument's recordings at once,
+   * as one render of them all would: see songSampleLoads.)
+   */
+  planTracks?: Track[];
 }
 
 /**
@@ -588,7 +600,7 @@ export async function renderStems(
       done[i] = f;
       onProgress?.(done.reduce((a, b) => a + b, 0) / tracks.length, stem);
     };
-    const result = await renderTracks({ ...opts, reverbImpulse, threads }, [track], progress);
+    const result = await renderTracks({ ...opts, reverbImpulse, threads, planTracks: opts.planTracks ?? tracks }, [track], progress);
     // Every stem gets the first one's reverb, so the stems' reverb tails add up to exactly
     // what the mix's one shared reverb would make of them
     reverbImpulse ??= result.reverbImpulse;
@@ -727,12 +739,14 @@ export async function renderLoopTakes(
   const tracks = humanize ? opts.tracks.map((t) => (t.fx.human.on ? t : { ...t, fx: { ...t.fx, human: { on: true, timing: 0.35, dynamics: 0.4, pitch: 0.25 } } })) : opts.tracks;
   const audible = audibleTracks(tracks);
   if (!audible.length) throw new Error('no audible track has clips in the loop');
+  // (the takes are one song's: they share its recordings, as the stems of one export do)
+  const recordingsSong = opts.recordingsSong ?? songKey({ ...opts, tracks }, opts.recordings ?? 'file');
   let reverbImpulse = opts.reverbImpulse;
   let sampleRate: number = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
   let peak = 0;
   const out: Float32Array[][] = [];
   for (const [i, clips] of takes.entries()) {
-    const r = await renderTracks({ ...opts, tracks, clips, ending: 'seamless', markers: [], reverbImpulse }, audible, (f) => onProgress?.((i + f) / takes.length, `take ${i + 1}`));
+    const r = await renderTracks({ ...opts, tracks, clips, ending: 'seamless', markers: [], reverbImpulse, recordingsSong }, audible, (f) => onProgress?.((i + f) / takes.length, `take ${i + 1}`));
     reverbImpulse ??= r.reverbImpulse;
     sampleRate = r.sampleRate;
     peak = Math.max(peak, peakOf(r.channels));
@@ -987,7 +1001,7 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
       done[i] = f;
       report();
     };
-    return renderGraph({ ...opts, signal: stop.signal }, part, progress, { latency, slack, reverbSends: lush }).catch((err: unknown) => {
+    return renderGraph({ ...opts, signal: stop.signal, planTracks: opts.planTracks ?? parts.flat() }, part, progress, { latency, slack, reverbSends: lush }).catch((err: unknown) => {
       stop.abort(err);
       throw err;
     });
@@ -1178,8 +1192,9 @@ async function renderGraph(
   premaster?: { latency: number; slack?: number; reverbSends?: boolean }
 ): Promise<{ rendered: AudioBuffer; plan: RenderPlan; reverbImpulse: AudioBuffer | undefined }> {
   // At a rate other than the live context's, the recorded instruments play recordings decoded at
-  // this rate, not the live ones resampled note by note (see holdRecordingsAt)
-  const letGo = holdRecordingsAt(opts.sampleRate ?? DEFAULT_SAMPLE_RATE, opts.recordings);
+  // this rate, not the live ones resampled note by note (see holdRecordingsAt): its song's own,
+  // never what another song's export left held, so it renders as it would exported alone
+  const letGo = holdRecordingsAt(opts.sampleRate ?? DEFAULT_SAMPLE_RATE, opts.recordings, opts.recordingsSong ?? songKey(opts, opts.recordings ?? 'file'));
   try {
     return await renderGraphHeld(opts, sounding, onProgress, premaster);
   } finally {
@@ -1241,7 +1256,9 @@ async function renderGraphHeld(
   // instrument up (its kept copies, decoding) gives up after SAMPLE_WAIT_MS, naming the instrument
   // (each note's longest hold at the song's slowest tempo: how much of a recording its copies need)
   const slowestBar = 240 / minOf(opts.bpm, (opts.tempoPoints ?? []).map((p) => p.bpm));
-  for (const [key, loading] of songSampleLoads(tracks, clips, sampleRate, true, slowestBar)) {
+  // (rendered side by side with others of the export: every instrument they play is planned at once)
+  const whole = opts.planTracks ? [...tracks, ...opts.planTracks.filter((t) => !tracks.some((x) => x.id === t.id))] : tracks;
+  for (const [key, loading] of songSampleLoads(tracks, clips, sampleRate, true, slowestBar, whole)) {
     const name = INSTRUMENTS[key].name;
     try {
       await withTimeout(loading, SAMPLE_WAIT_MS, `the ${name} recordings took too long to download. Check your internet connection and try again.`, signal);
