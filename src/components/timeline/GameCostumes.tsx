@@ -8,25 +8,26 @@ import React, { useMemo, useState } from 'react';
 import { Shirt, Shuffle, Trash2 } from 'lucide-react';
 import { useTimelineStore } from '../../store/timelineStore';
 import { COSTUME_PRESETS, GAP_PRESETS, MAX_COSTUMES, SHUFFLE_BARS, type CostumePreset } from '../../store/costumes';
-import { INSTRUMENTS, type InstrumentKey } from '../../audio/instrumentCatalog';
+import { INSTRUMENTS, listedCategory, RETRO_CATEGORY, type InstrumentKey } from '../../audio/instrumentCatalog';
 import { isMixTrack } from '../../store/buses';
 import { meterAt } from '../../audio/tempoMap';
 
 const control = 'h-6 bg-forge-bg border border-forge-border rounded px-1 text-[10px] text-forge-text';
 const TEMPOS = [0.75, 0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.5];
 
-/** Every instrument a track could change to, by category (drum kits only for drum parts, and back). */
+/** Every instrument a track could change to, by the group the instrument lists show it in, the retro ones last (drum kits only for drum parts, and back). */
 function useInstrumentGroups() {
   return useMemo(() => {
     const groups = new Map<string, Array<{ key: InstrumentKey; name: string; drums: boolean }>>();
     for (const def of Object.values(INSTRUMENTS)) {
       // (Nor the Drop pad: its notes are moves on the whole mix, an instrument's are notes)
       if (['bus', 'return', 'audio', 'plugin', 'sampler', 'drumRack', 'multiSampler', 'slicer', 'fx'].includes(def.key) || def.kind === 'drop' || def.category === 'Your Sounds') continue;
-      const list = groups.get(def.category) ?? [];
+      const group = listedCategory(def);
+      const list = groups.get(group) ?? [];
       list.push({ key: def.key as InstrumentKey, name: def.name, drums: def.kind === 'drums' });
-      groups.set(def.category, list);
+      groups.set(group, list);
     }
-    return [...groups.entries()];
+    return [...groups.entries()].sort(([a], [b]) => Number(a === RETRO_CATEGORY) - Number(b === RETRO_CATEGORY));
   }, []);
 }
 

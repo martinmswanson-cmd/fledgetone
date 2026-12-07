@@ -160,7 +160,8 @@ function musicBoxWaltz(): ProjectSnapshot {
   const right = track('Felt piano', 'realFeltPiano', { volume: 5.5, pan: 0.05, reverbSend: 0.3, pianoMic: 'close', fx: { human: human(0.25) } });
   const left = track('Felt piano LH', 'realFeltPiano', { volume: -2.5, pan: -0.05, reverbSend: 0.3, fx: { human: human(0.25), peq: peq(lowCut(35)) } });
   const strings = track('Strings', 'realStrings', { volume: -14.5, reverbSend: 0.35, fx: { peq: peq(lowCut(70), band('bell', 3000, -2, 0.8)) } });
-  const harp = track('Harp', 'realHarp', { volume: -13.5, pan: -0.3, reverbSend: 0.35, fx: { human: human(0.2) } });
+  // (On the two-loudness concert harp its arpeggios came out 0.7 LU quieter in the mix: its fader is up as much)
+  const harp = track('Harp', 'realConcertHarp', { volume: -12.8, pan: -0.3, reverbSend: 0.35, fx: { human: human(0.2) } });
   const celesta = track('Celesta', 'realCelesta', { volume: -7, pan: 0.35, reverbSend: 0.5 });
 
   // Intro (1-4), Theme (5-12), Middle (13-20), Reprise (21-28), Coda (29-32), in measures

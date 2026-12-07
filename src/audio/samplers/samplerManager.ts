@@ -509,6 +509,29 @@ export function loadSongSamples(tracks: Parameters<typeof songNotesByInstrument>
 }
 
 /**
+ * Play is pressed: ask now for the recordings these tracks' clips play that live playback doesn't
+ * have yet. Resolves once they're in (or failed: the badge says so), or null when nothing is
+ * missing. A big set loads only what's asked for (see BIG_SET_DECODED), so a part added since the
+ * song opened (an accompaniment, a new track, another instrument) would otherwise play its notes
+ * on stand-ins (a nearby recording stretched) the first time round, unlike its export and every
+ * Play after; a set still filling in the background gets the song's notes first.
+ */
+export function songRecordingsMissing(tracks: Parameters<typeof songNotesByInstrument>[0], clips: Parameters<typeof songNotesByInstrument>[1]): Promise<void> | null {
+  const songs = songsOf(tracks, clips);
+  const waits: Promise<unknown>[] = [];
+  for (const key of new Set(tracks.map((t) => t.instrumentKey))) {
+    if (!hasRecordings(key) || !isSamplerKey(key)) continue; // (a recorded kit loads whole: its track waits for it)
+    const l = loadingOf(key);
+    const song = songs.get(key);
+    if (isComplete(l) || !song) continue;
+    const missing = [...neededFor(key, l, song)].filter((name) => !l.have.has(name));
+    if (!missing.length) continue;
+    waits.push(loadSome(key, l, missing).then(() => liveCopies(key, l, song), () => {}));
+  }
+  return waits.length ? Promise.all(waits).then(() => undefined) : null;
+}
+
+/**
  * Make, in the background, the re-pitched copies `song` plays of an instrument's recordings
  * (live playback's): its notes between two recordings then play a copy at a rate of exactly 1
  * from their first time (see pitchedCopies.ts). A note that comes before its copy plays its
@@ -826,9 +849,12 @@ setCopyCap(LIVE_COPY_BYTES);
  * decodes them at their own rate, not twice it, and loads only the recordings the song and the
  * notes played ask for, never the rest in the background, starting from a few (quickSamples'
  * SPARSE_QUICK). The biggest pianos take over a gigabyte decoded once every recording is in (the
- * grand 1.45 GB at 48 kHz). Over it are the pianos, the double bass (190 MB), the tenor saxophone
- * and the tremolo strings (170 MB); the next, the folk harp, takes 150 MB. (Counted by their
+ * grand 1.45 GB at 48 kHz). Over it are the pianos, the lever harp (290 MB), the double bass (190
+ * MB), the concert harp, the tenor saxophone and the tremolo strings (170 MB); the next, the
+ * retro folk harp, takes 150 MB. (Counted by their
  * files' bytes once; the sets' files grew unevenly when they were encoded at higher quality.)
+ * The two harps fill in the rest in the background all the same (SampleSource.fillLive), at the
+ * live rate: no more than the folk harp and the harp they replaced took at twice it.
  */
 const BIG_SET_DECODED = 160e6;
 
@@ -840,9 +866,10 @@ function oversampledLive(source: SampleSource): boolean {
   return !LOW_MEMORY && !isBigSet(source);
 }
 
-/** Load the rest of an instrument's recordings in the background, one at a time, when nothing more pressing loads (not on a device with little memory, nor for a big set). */
+/** Load the rest of an instrument's recordings in the background, one at a time, when nothing more pressing loads (not on a device with little memory, nor for a big set unless it says to: SampleSource.fillLive). */
 function fillInBackground(key: InstrumentKey): void {
-  if (LOW_MEMORY || isBigSet(INSTRUMENTS[key].samples!)) return;
+  const source = INSTRUMENTS[key].samples!;
+  if (LOW_MEMORY || (isBigSet(source) && !source.fillLive)) return;
   if (!backlog.includes(key)) backlog.push(key);
   fillSoon();
 }

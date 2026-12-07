@@ -1,5 +1,5 @@
-// Play waits before it starts the Transport (for instruments' sounds still downloading, then for recorded
-// takes a change left out of date). Presses during that wait are not lost: Space or the button cancels it,
+// Play waits before it starts the Transport (for instruments' sounds still downloading, and recordings the
+// song plays that a big set hasn't loaded yet, then for recorded takes a change left out of date). Presses during that wait are not lost: Space or the button cancels it,
 // a Play after a Pause or Stop still plays, and two Plays start the Transport once. The store's own
 // play / pause / togglePlay / stop are run here on stand-ins for the audio side. Run with `npm test`.
 import { test } from 'node:test';
@@ -26,9 +26,9 @@ const deferred = () => {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 /** A store with the transport methods as written, a song whose sounds or takes are still pending */
-function makeStore({ sounds = false, takes = false } = {}) {
-  let state = { isPlaying: false, loadingToPlay: false, isRecording: false, playheadPosition: 1, tracks: [], recordOptions: {}, loopRegion: { inBar: 1 } };
-  const w = { starts: 0, sounds: sounds ? deferred() : null, takes: takes ? deferred() : null };
+function makeStore({ sounds = false, takes = false, recordings = false } = {}) {
+  let state = { isPlaying: false, loadingToPlay: false, isRecording: false, playheadPosition: 1, tracks: [], clips: [], recordOptions: {}, loopRegion: { inBar: 1 } };
+  const w = { starts: 0, sounds: sounds ? deferred() : null, takes: takes ? deferred() : null, recordings: recordings ? deferred() : null };
   const deps = {
     get: () => state,
     set: (p) => (state = { ...state, ...(typeof p === 'function' ? p(state) : p) }),
@@ -36,6 +36,7 @@ function makeStore({ sounds = false, takes = false } = {}) {
     liveSoundsLoading: () => !!w.sounds,
     liveSoundsReady: () => w.sounds.promise.then(() => (w.sounds = null)),
     liveTakesReady: () => (w.takes ? w.takes.promise.then(() => (w.takes = null)) : null),
+    songRecordingsMissing: () => (w.recordings ? w.recordings.promise.then(() => (w.recordings = null)) : null),
     meterAt: () => ({ num: 4, den: 4 }),
     songMeterOf: () => null,
     tempoAt: () => 120,
@@ -81,8 +82,8 @@ async function run(kind, presses) {
   return { playing: w.state().isPlaying, starts: w.starts, loading: w.state().loadingToPlay };
 }
 
-for (const kind of ['takes', 'sounds']) {
-  const what = kind === 'takes' ? 'the takes are worked out' : 'the sounds are in';
+for (const kind of ['takes', 'sounds', 'recordings']) {
+  const what = { takes: 'the takes are worked out', sounds: 'the sounds are in', recordings: 'the notes the song plays are in' }[kind];
   test(`while ${what}: Space, Space cancels the Play`, async () => {
     assert.deepEqual(await run(kind, ['togglePlay', 'togglePlay']), { playing: false, starts: 0, loading: false });
   });
@@ -133,5 +134,18 @@ test('nothing to wait for: Play starts at once, and a second Play does nothing',
   const w = makeStore();
   await w.api.play();
   await w.api.play();
+  assert.deepEqual([w.state().isPlaying, w.starts, w.state().loadingToPlay], [true, 1, false]);
+});
+
+test('sounds and notes together: Play waits for both, then plays once', async () => {
+  const w = makeStore({ sounds: true, recordings: true });
+  const p = w.api.play();
+  await tick();
+  w.sounds.resolve();
+  await tick();
+  assert.equal(w.state().isPlaying, false, 'still waiting for the notes');
+  assert.equal(w.state().loadingToPlay, true);
+  w.recordings.resolve();
+  await p;
   assert.deepEqual([w.state().isPlaying, w.starts, w.state().loadingToPlay], [true, 1, false]);
 });

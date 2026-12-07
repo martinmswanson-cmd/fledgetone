@@ -58,9 +58,9 @@ export const STARTER_LEVELS: Readonly<Record<string, { trim: number; lufs: numbe
   tavern: { trim: 5.5, lufs: -15.8 }, // 4: -15.3
   latin: { trim: -2, lufs: -15.4 }, // -3: -15.1
   plaza: { trim: 7.5, lufs: -15.5 }, // 6.5: -15
-  mbiraMorning: { trim: 11, lufs: -15.7 }, // 8.5: -15.3
+  mbiraMorning: { trim: 11, lufs: -15.6 }, // 8.5: -15.3
   eastern: { trim: 5.5, lufs: -15.6 }, // 4: -15.4
-  musicBoxWaltz: { trim: 4, lufs: -19 },
+  musicBoxWaltz: { trim: 4, lufs: -19.1 },
   artcoreBreaks: { trim: 2.5, lufs: -14.4 },
 };
 

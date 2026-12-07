@@ -394,7 +394,7 @@ test('Harp arpeggios: rolling up each chord from its root (to two octaves and ba
   // In 3/4 a measure is three 8ths a beat... six 8ths
   const waltz = S.accompany(chords().map((n) => ({ ...n, startOffset: n.startOffset * 0.75, duration: '2n.' })), 1.5, 'harpArp', counter(), { num: 3, den: 4 });
   assert.equal(waltz.filter((n) => n.startOffset < 0.75).length, 6);
-  assert.equal(S.ACCOMP_STYLES.find((s) => s.id === 'harpArp').instrument, 'realHarp');
+  assert.equal(S.ACCOMP_STYLES.find((s) => s.id === 'harpArp').instrument, 'realConcertHarp');
 });
 
 test('Fingerpicked guitar: an alternating thumb on the beats, the fingers between, a pinch on one', () => {

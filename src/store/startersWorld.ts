@@ -148,7 +148,9 @@ function plaza(): ProjectSnapshot {
 function mbiraMorning(): ProjectSnapshot {
   const mbira = track('Mbira', 'realMbira', { volume: -6, pan: -0.2, reverbSend: 0.3, fx: { human: human(0.25) } });
   const balafon = track('Balafon', 'realBalafon', { volume: -10, pan: 0.3, reverbSend: 0.3, fx: { human: human(0.25) } });
-  const harp = grouped(track('Folk harp', 'realFolkHarp', { volume: -10, pan: 0.1, reverbSend: 0.35, fx: { human: human(0.2) } }), 'Ambient');
+  // (On the lever harp, which has its own recordings of the chords' notes the folk harp stretched
+  // from a neighbour (A2, B2, G2, A3, B3, C#4), the chords came out 1.2 LU quieter: its fader is up as much)
+  const harp = grouped(track('Folk harp', 'realLeverHarp', { volume: -8.8, pan: 0.1, reverbSend: 0.35, fx: { human: human(0.2) } }), 'Ambient');
   const drone = grouped(track('Didgeridoo', 'realDidgeridoo', { volume: -12, reverbSend: 0.3 }), 'Ambient');
   const chimes = grouped(track('Hand chimes', 'realHandChimes', { volume: -16, pan: -0.35, reverbSend: 0.5 }), 'Climax');
   const shaker = grouped(track('Shaker', 'latinPercussion', { volume: -15, pan: 0.2, reverbSend: 0.2, fx: { human: human(0.35) } }), 'Percussion');
