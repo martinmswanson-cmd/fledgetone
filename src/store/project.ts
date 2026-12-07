@@ -3,7 +3,7 @@ import type { RoomStyle } from '../audio/effects/roomIR';
 import { normalizeExpression } from './expression';
 import { normalizeStepLanes } from './stepLanes';
 import { normalizeClipGlide } from './chordGlide';
-import { normalizeClipArp } from './clipArp';
+import { normalizeClipArp, withoutStaleArp } from './clipArp';
 import { normalizeNoteExpression } from './noteExpression';
 import { normalizeChance, normalizeCond } from './noteChance';
 import { compSegments, normalizeTakes } from './takes';
@@ -231,7 +231,8 @@ export function serializeProject(song: ProjectSnapshot, known?: FileNameOf): Pro
     swing: p.swing,
     loopRegion: p.loopRegion,
     tracks: p.tracks,
-    clips: p.clips.map(({ isSelected: _isSelected, ...rest }) => rest),
+    // (an arpeggio its notes were edited away from stays out: it would be dropped on opening anyway)
+    clips: p.clips.map(({ isSelected: _isSelected, ...rest }) => withoutStaleArp(rest)),
     masterFx: p.masterFx ?? DEFAULT_MASTER_FX,
     fps: p.fps ?? DEFAULT_FRAME_RATE,
     dropFrame: p.dropFrame === true && p.fps === 29.97,
@@ -538,13 +539,15 @@ function parseClip(v: unknown): Clip {
     }
   });
   // An editable arpeggio: dropped (the notes stay) if it's unreadable or its notes were edited since
-  const arp = audio || takes ? undefined : normalizeClipArp(v.arp, notes, (n) => {
+  // (`v.notes` as written too: a note the reading tidied without changing how it plays keeps it live)
+  const readSource = (n: unknown) => {
     try {
       return parseNote(n);
     } catch {
       return null;
     }
-  });
+  };
+  const arp = audio || takes ? undefined : normalizeClipArp(v.arp, notes, readSource, v.notes);
   return {
     id: v.id,
     trackId: v.trackId,

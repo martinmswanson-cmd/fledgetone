@@ -903,7 +903,7 @@ interface TimelineState {
    */
   setClipGlide: (clipId: string, glide: ClipGlide | null, record?: boolean) => void;
   /**
-   * Arpeggiate a clip's chords (those with a note in `only`, else every one) and keep the settings
+   * Arpeggiate a clip's chords (just the notes picked in `only`, a chord's selected notes, else every chord) and keep the settings
    * with it (clipArp.ts), so the ARP controls can change it later. One undo step; false when the
    * clip has no chord to arpeggiate.
    */

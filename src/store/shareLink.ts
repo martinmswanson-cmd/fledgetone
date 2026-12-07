@@ -3,7 +3,8 @@ import { SONG_CAPS } from './songCaps';
 import { clipHasConditions } from './noteChance';
 import type { ProjectSnapshot } from './project';
 import { defaultTrackFx } from './timelineTypes';
-import type { Track, WamPlugin } from './timelineTypes';
+import type { NoteEvent, Track, WamPlugin } from './timelineTypes';
+import { arpSig, liveArp, withoutStaleArp } from './clipArp';
 import { linkUserTable, normalizeUserTable } from '../audio/plugins/userTable';
 import { referencedSoundIds } from './audioClips';
 import { songFileNames, withFileMarks, withNamesRead, withNeutralSoundIds, withoutFileNames, type FileNameOf } from './ownFiles';
@@ -113,6 +114,27 @@ function shortIds(project: ProjectSnapshot): ProjectSnapshot {
 
 /** Ticks per bar in a link's note positions (192 per quarter): every grid line, triplets included, is a whole number. */
 const LINK_TICKS = 768;
+
+/** A note as a link brings it back (pack, unpack): its start on the link's ticks, its velocity in hundredths. */
+const asLinked = (n: NoteEvent): NoteEvent => ({ ...n, startOffset: Math.round(n.startOffset * LINK_TICKS) / LINK_TICKS, velocity: Math.max(0, Math.round(n.velocity * 100)) / 100 });
+
+/**
+ * Editable arpeggios (clipArp.ts) as a link carries them: one whose notes were edited away from
+ * stays out (a file leaves it out too); a live one is signed for its notes as the link brings
+ * them back (on its ticks, in hundredths), so it opens live. Its chords go as bytes (see pack).
+ */
+function linkArps(project: ProjectSnapshot): ProjectSnapshot {
+  if (!project.clips.some((c) => c.arp)) return project;
+  const clips = project.clips.map((c) => {
+    if (!c.arp) return c;
+    const live = liveArp(c);
+    if (!live) return withoutStaleArp(c);
+    // (its notes rounded here as the link rounds them anyway, so the file step finds it live)
+    const notes = c.notes.map(asLinked);
+    return { ...c, notes, arp: { ...live, sig: arpSig(notes) } };
+  });
+  return { ...project, clips };
+}
 
 /** A note in an old link ("#song="): [note, ticks, duration, velocity in hundredths] */
 type PackedNote = [note: string, ticks: number, duration: string, velocity: number];
@@ -227,8 +249,9 @@ function pack(data: Data): Uint8Array<ArrayBuffer> {
     return i >= 0 ? i : list.push(v) - 1;
   };
   const bytes = new Bytes();
-  const lessNotes = <T extends { notes: Note[] }>(owner: T): WithoutNotes<T> => {
-    const notes = owner.notes.map((n) => ({ n, ticks: Math.round(n.startOffset * LINK_TICKS) })).sort((a, b) => a.ticks - b.ticks);
+  /** Notes as bytes, in time order; their curves and chances (by place) for the JSON, and that order. */
+  const writeNotes = (list: readonly Note[]) => {
+    const notes = list.map((n) => ({ n, ticks: Math.round(n.startOffset * LINK_TICKS) })).sort((a, b) => a.ticks - b.ticks);
     bytes.uint(notes.length);
     let last = 0;
     const expr: Array<[number, unknown]> = [];
@@ -242,9 +265,23 @@ function pack(data: Data): Uint8Array<ArrayBuffer> {
       if (n.expr) expr.push([i, n.expr]);
       if (n.chance !== undefined || n.cond) when.push([i, { ...(n.chance !== undefined ? { chance: n.chance } : {}), ...(n.cond ? { cond: n.cond } : {}) }]);
     });
-    return { ...owner, notes: undefined, ...(expr.length ? { x: expr } : {}), ...(when.length ? { y: when } : {}) };
+    return { order: notes.map(({ n }) => n), x: expr, y: when };
   };
-  const clips = data.clips.map(lessNotes);
+  const lessNotes = <T extends { notes: Note[] }>(owner: T): WithoutNotes<T> => {
+    const { x, y } = writeNotes(owner.notes);
+    return { ...owner, notes: undefined, ...(x.length ? { x } : {}), ...(y.length ? { y } : {}) };
+  };
+  // A clip's editable arpeggio (clipArp.ts): its chords as bytes too, just after the clip's
+  // notes (their curves and chances in its own `x` and `y`), and the picked ones (`only`) by place
+  const lessArp = (clip: Data['clips'][number]) => {
+    const packed = lessNotes(clip);
+    if (!clip.arp) return packed;
+    const { order, x, y } = writeNotes(clip.arp.source);
+    const at = new Map(order.map((n, i) => [n.id, i]));
+    const only = clip.arp.only?.flatMap((id) => (at.has(id) ? [at.get(id)!] : []));
+    return { ...packed, arp: { ...clip.arp, source: undefined, ...(only ? { only } : {}), ...(x.length ? { x } : {}), ...(y.length ? { y } : {}) } };
+  };
+  const clips = data.clips.map(lessArp);
   const stingers = data.stingers?.map(lessNotes);
   const fx = defaultTrackFx();
   const tracks = data.tracks.map((t) => ({ ...(lessDefaults({ ...t, fx: undefined }, TRACK_DEFAULTS) as object), ...(t.fx ? { fx: lessDefaults(t.fx, fx) ?? {} } : {}) }));
@@ -269,13 +306,10 @@ function unpack(bytes: Uint8Array): { raw: unknown; leftOut: number } {
   let id = 0;
   let left = MAX_SONG_NOTES;
   let leftOut = 0;
-  const withNotes = (owner: WithoutNotes<{ notes: Note[] }>, kept: boolean) => {
+  /** Notes from the bytes: the first `cap` made, the rest read past (how many is `past`); `x` and `y` their curves and chances by place. */
+  const readNotes = (cap: number, x: unknown, y: unknown): { notes: Note[]; past: number } => {
     const count = read.uint();
-    // The notes past the most a song opens with are read past, not made: a short link can say a
-    // clip has millions (the bytes run out first: then it's cut short). So are the notes of a clip
-    // or stinger past the most a song has of those (parseProject leaves it out, and counts it)
-    const keep = kept ? Math.max(0, Math.min(count, MAX_CLIP_NOTES, left)) : 0;
-    left -= keep;
+    const keep = Math.max(0, Math.min(count, cap));
     let ticks = 0;
     const notes = Array.from({ length: keep }, (): Note => {
       ticks += read.int();
@@ -288,14 +322,31 @@ function unpack(bytes: Uint8Array): { raw: unknown; leftOut: number } {
       read.uint();
       read.uint();
       read.uint();
-      if (kept) leftOut++;
     }
-    for (const [i, expr] of Array.isArray(owner.x) ? owner.x : []) if (notes[i]) notes[i].expr = expr as Note['expr'];
-    for (const [i, when] of Array.isArray(owner.y) ? owner.y : []) if (notes[i] && when && typeof when === 'object') Object.assign(notes[i], { chance: (when as Note).chance, cond: (when as Note).cond });
+    for (const [i, expr] of Array.isArray(x) ? (x as Array<[number, unknown]>) : []) if (notes[i]) notes[i].expr = expr as Note['expr'];
+    for (const [i, when] of Array.isArray(y) ? (y as Array<[number, unknown]>) : []) if (notes[i] && when && typeof when === 'object') Object.assign(notes[i], { chance: (when as Note).chance, cond: (when as Note).cond });
+    return { notes, past: count - keep };
+  };
+  const withNotes = (owner: WithoutNotes<{ notes: Note[] }>, kept: boolean) => {
+    // The notes past the most a song opens with are read past, not made: a short link can say a
+    // clip has millions (the bytes run out first: then it's cut short). So are the notes of a clip
+    // or stinger past the most a song has of those (parseProject leaves it out, and counts it)
+    const { notes, past } = readNotes(kept ? Math.min(MAX_CLIP_NOTES, left) : 0, owner.x, owner.y);
+    left -= notes.length;
+    if (kept) leftOut += past;
     return { ...owner, x: undefined, y: undefined, notes };
   };
+  // A clip's arpeggio's chords follow its notes (see pack); a clip past the most a song has reads past them
+  const withArp = (owner: WithoutNotes<{ notes: Note[] }>, kept: boolean) => {
+    const clip = withNotes(owner, kept);
+    const arp: unknown = (owner as { arp?: unknown }).arp;
+    if (!isPlain(arp)) return clip;
+    const { notes: source } = readNotes(kept ? MAX_CLIP_NOTES : 0, arp.x, arp.y);
+    const only = Array.isArray(arp.only) ? arp.only.flatMap((i) => (typeof i === 'number' && source[i] ? [source[i].id] : [])) : undefined;
+    return { ...clip, arp: { ...arp, x: undefined, y: undefined, source, ...(only ? { only } : {}) } };
+  };
   const list = (v: unknown) => (Array.isArray(v) ? (v as Array<WithoutNotes<{ notes: Note[] }>>) : []);
-  const clips = list(raw.clips).map((c, i) => withNotes(c, i < SONG_CAPS.clips));
+  const clips = list(raw.clips).map((c, i) => withArp(c, i < SONG_CAPS.clips));
   const stingers = list(raw.stingers).map((st, i) => withNotes(st, i < SONG_CAPS.stingers));
   const fx = defaultTrackFx();
   const tracks = (Array.isArray(raw.tracks) ? raw.tracks : []).map((t) => {
@@ -350,7 +401,7 @@ export async function songLink(project: ProjectSnapshot, base: string, fileNameO
   const nameOf = songFileNames(project.sounds, fileNameOf);
   const read = await withNamesRead({ ...project, masterFx, tracks }, nameOf);
   const own = withoutFileNames(withFileMarks(read, nameOf), nameOf);
-  const compact = shortIds(own);
+  const compact = linkArps(shortIds(own));
   // (The receiver's copy is a song of their own: it gets its own id when it opens)
   // The reference video stays out too: it can't travel in a link, and its file name, size and
   // date are the sender's own

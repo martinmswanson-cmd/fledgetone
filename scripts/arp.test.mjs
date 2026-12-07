@@ -2,7 +2,8 @@
 // Harp arpeggios and Fingerpicked guitar accompaniments (smartTools.ts accompany): the notes
 // worked out again are the same every time, ringing notes last until their pitch comes round,
 // swing and unevenness, the order played, a hand edit lets the arpeggio go, linked clips keep it
-// in step, and project files keep it (or drop it, keeping the notes). Run with `npm test`.
+// in step, project files and share links keep it (or drop it, keeping the notes), and the agent's
+// edits let it go without a warning. Run with `npm test`.
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,6 +25,8 @@ const A = await import('../src/store/clipArp.ts');
 const S = await import('../src/store/smartTools.ts');
 const { syncPatterns, shareLinkedContent } = await import('../src/store/patterns.ts');
 const { serializeProject, parseProject } = await import('../src/store/project.ts');
+const { songLink, projectFromHash } = await import('../src/store/shareLink.ts');
+const { applyOps } = await import('../src/agent/ops.ts');
 const { defaultTrackFx, durationToBars } = await import('../src/store/timelineTypes.ts');
 const { midiOf } = await import('../src/store/noteTools.ts');
 const src = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -199,6 +202,98 @@ test('project files keep a live arpeggio, drop a stale or broken one (keeping th
   const [old] = roundTrip([plain]);
   assert.deepEqual(old, plain);
   assert.equal('arp' in old, false);
+});
+
+const arpTrack = { id: 't1', name: 'Harp', color: '#fff', isMuted: false, isSoloed: false, isArmed: false, volume: 0, pan: 0, eq: { low: 0, mid: 0, high: 0 }, fx: defaultTrackFx(), reverbSend: 0, delaySend: 0, instrumentKey: 'realHarp' };
+const arpSong = (clips) => ({ name: 'Arps', bpm: 90, swing: 0, loopRegion: { inBar: 1, outBar: 5, enabled: false }, tracks: [arpTrack], clips, markers: [] });
+/** A clip of `source` arpeggiated (live) */
+const arpClip = (source, sets = settings(), only = undefined, id = 'c1') => {
+  const notes = T.arpNotes(source, only, sets, counter(`${id}-`));
+  return { id, trackId: 't1', name: 'Arp', startBar: 1, lengthBars: 2, notes, isSelected: false, arp: A.makeClipArp(sets, source, only, notes) };
+};
+
+test('a file keeps a live arpeggio whose untouched notes the reading tidies, and never writes a stale one', () => {
+  const roundTrip = (clips) => parseProject(JSON.parse(JSON.stringify(serializeProject(arpSong(clips))))).clips;
+  // A single note (not arpeggiated, so passed through) the file check tidies without changing how it plays
+  const singles = [
+    { ...N('A4', 1.5, '4n', 's1'), expr: { pressure: [{ at: 0, value: 0.5 }], bend: [{ at: 0, value: 1 }] } },
+    { ...N('A4', 1.5, '8n', 's2'), expr: { bend: [{ at: 0, value: 0 }, { at: 0.5, value: 2 }] } },
+    N('A4', 1.5, '0.25m', 's3'),
+    { ...N('A4', 1.5, '4n', 's4'), chance: 1 },
+  ];
+  for (const single of singles) {
+    const clip = arpClip([...chords(), single]);
+    assert.ok(A.liveArp(clip));
+    const [back] = roundTrip([clip]);
+    assert.ok(back.arp && A.liveArp(back), JSON.stringify(single));
+    assert.deepEqual(A.arpSettingsOf(back.arp), A.arpSettingsOf(clip.arp));
+  }
+  // The curves' lanes in either order sign the same
+  const a = { ...N('A4', 0, '4n'), expr: { bend: [{ at: 0, value: 1 }], pressure: [{ at: 0, value: 0.5 }] } };
+  const b = { ...N('A4', 0, '4n'), expr: { pressure: [{ at: 0, value: 0.5 }], bend: [{ at: 0, value: 1 }] } };
+  assert.equal(A.arpSig([a]), A.arpSig([b]));
+  // A stale arpeggio stays in memory (an undo of the edit brings it back) but is never written
+  const clip = arpClip(chords());
+  const stale = { ...clip, notes: clip.notes.slice(1) };
+  const written = serializeProject(arpSong([stale, { ...clip, id: 'c2' }])).clips;
+  assert.equal('arp' in written[0], false);
+  assert.equal(written[0].notes.length, clip.notes.length - 1);
+  assert.deepEqual(written[1].arp, clip.arp);
+  assert.ok(A.withoutStaleArp(clip) === clip);
+});
+
+test('a share link keeps a live arpeggio live, its chords packed as notes are, and leaves a stale one out', async () => {
+  // Recorded velocities (not in hundredths) and a note off the link's ticks: the link rounds both
+  const source = [...chords().map((n, i) => ({ ...n, velocity: 0.787 + i / 1000 })), { ...N('C5', 1.5001, '8n', 'solo'), velocity: 0.613 }, N('E5', 2, '1m', 'e'), N('G5', 2, '1m', 'g')];
+  const only = ['C4@0', 'E4@0', 'G4@0', 'e', 'g'];
+  const sets = settings({ ring: true, human: 0.5, swing: 0.25 });
+  const clip = arpClip(source, sets, only);
+  const plain = { ...clip, id: 'c2', arp: undefined };
+  const linkOf = async (clips) => {
+    const link = await songLink(arpSong(clips), 'https://example.com/app');
+    return { link, back: await projectFromHash(link.slice(link.indexOf('#'))) };
+  };
+  const { link, back } = await linkOf([clip]);
+  const [opened] = back.clips;
+  assert.ok(opened.arp && A.liveArp(opened));
+  assert.equal(opened.notes.length, clip.notes.length);
+  assert.deepEqual(A.arpSettingsOf(opened.arp), A.arpSettingsOf(clip.arp));
+  assert.equal(opened.arp.source.length, source.length);
+  // The picked chords are still the ones picked, so working it out again changes only those
+  const at = (id) => opened.arp.source.find((n) => n.id === id);
+  assert.deepEqual(opened.arp.only.map((id) => `${at(id).note}@${at(id).startOffset}`).sort(), ['C4@0', 'E4@0', 'E5@2', 'G4@0', 'G5@2']);
+  const again = T.arpNotes(opened.arp.source, opened.arp.only, A.arpSettingsOf(opened.arp), counter('z'));
+  assert.equal(again.length, clip.notes.length);
+  // The chords cost a few bytes each, as notes do
+  const { link: plainLink } = await linkOf([plain]);
+  assert.ok(link.length < plainLink.length * 1.25, `${link.length} vs ${plainLink.length}`);
+  // A stale one stays out; the notes travel as they are
+  const { back: staleBack } = await linkOf([{ ...clip, notes: clip.notes.slice(1) }]);
+  assert.equal(staleBack.clips[0].arp, undefined);
+  assert.equal(staleBack.clips[0].notes.length, clip.notes.length - 1);
+});
+
+test("the agent's edits let an arpeggio go without a warning; a live one it only moves keeps it", () => {
+  const clip = arpClip(chords());
+  const live = arpSong([clip]);
+  const edit = applyOps(live, { opsVersion: 1, ops: [{ op: 'change_notes', clipId: 'c1', notes: [{ id: clip.notes[0].id, velocity: 0.5 }] }] }, { idBase: 'sg-a' });
+  assert.ok(edit.ok, JSON.stringify(edit.errors));
+  assert.deepEqual(edit.warnings, []);
+  assert.equal(edit.song.clips[0].arp, undefined);
+  const moved = applyOps(live, { opsVersion: 1, ops: [{ op: 'move_clip', clipId: 'c1', toBar: 9 }] }, { idBase: 'sg-b' });
+  assert.ok(moved.ok, JSON.stringify(moved.errors));
+  assert.deepEqual(moved.warnings, []);
+  assert.ok(A.liveArp(moved.song.clips[0]));
+  // A clip a hand edit left stale: moving it gives no warning, and its arpeggio goes
+  const stale = arpSong([{ ...clip, notes: clip.notes.slice(1) }]);
+  const movedStale = applyOps(stale, { opsVersion: 1, ops: [{ op: 'move_clip', clipId: 'c1', toBar: 9 }] }, { idBase: 'sg-c' });
+  assert.ok(movedStale.ok, JSON.stringify(movedStale.errors));
+  assert.deepEqual(movedStale.warnings, []);
+  assert.equal(movedStale.song.clips[0].arp, undefined);
+  // A clip the ops didn't touch keeps it as it was (an undo of the hand edit can still bring it back)
+  const other = applyOps(stale, { opsVersion: 1, ops: [{ op: 'set_tempo', bpm: 100 }] }, { idBase: 'sg-d' });
+  assert.ok(other.ok, JSON.stringify(other.errors));
+  assert.deepEqual(other.song.clips[0].arp, clip.arp);
 });
 
 test('the store keeps an arpeggio in one undo step, and the agent hears it only through its notes', () => {

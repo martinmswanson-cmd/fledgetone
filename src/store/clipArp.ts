@@ -30,8 +30,20 @@ function fnv(text: string, basis: number): string {
   return h.toString(16).padStart(8, '0');
 }
 
+/** A value as JSON with every object's keys in order (so a note's curves read the same whichever lane was drawn first). */
+const sortedJson = (v: unknown): string =>
+  Array.isArray(v)
+    ? `[${v.map(sortedJson).join(',')}]`
+    : isObj(v)
+      ? `{${Object.keys(v)
+          .filter((k) => v[k] !== undefined)
+          .sort()
+          .map((k) => `${JSON.stringify(k)}:${sortedJson(v[k])}`)
+          .join(',')}}`
+      : (JSON.stringify(v) ?? '');
+
 /** One note's content as text: everything but its id. */
-const noteText = (n: NoteEvent): string => `${n.note}|${n.startOffset}|${n.duration}|${n.velocity}|${n.chance ?? ''}|${n.cond ? `${n.cond.n}/${n.cond.of}` : ''}|${n.expr ? JSON.stringify(n.expr) : ''}`;
+const noteText = (n: NoteEvent): string => `${n.note}|${n.startOffset}|${n.duration}|${n.velocity}|${n.chance ?? ''}|${n.cond ? `${n.cond.n}/${n.cond.of}` : ''}|${n.expr ? sortedJson(n.expr) : ''}`;
 
 const sigMemo = new WeakMap<readonly NoteEvent[], string>();
 /**
@@ -50,6 +62,13 @@ export function arpSig(notes: readonly NoteEvent[]): string {
 /** The clip's arpeggio while it's live (its notes are the ones it wrote), else null. */
 export function liveArp(clip: Pick<Clip, 'notes' | 'arp'>): ClipArp | null {
   return clip.arp && clip.arp.sig === arpSig(clip.notes) ? clip.arp : null;
+}
+
+/** The clip without an arpeggio that's no longer live (a saved file, the agent's edits and a link don't carry one). */
+export function withoutStaleArp<C extends Pick<Clip, 'notes' | 'arp'>>(clip: C): C {
+  if (!clip.arp || liveArp(clip)) return clip;
+  const { arp: _arp, ...rest } = clip;
+  return rest as C;
 }
 
 /** Settings as the app keeps them: in range, the optional ones only when they do something. */
@@ -80,12 +99,19 @@ export function makeClipArp(settings: ArpSettings, source: NoteEvent[], only: re
 }
 
 /**
- * A clip's arpeggio from a file: kept only when it's whole and still matches the clip's `notes`
- * (else it's dropped, and the notes play as they are). `readNote` reads one source note, or null.
+ * A clip's arpeggio from a file: kept only when it's whole and still matches the clip's notes
+ * (else it's dropped, and the notes play as they are). `notes` are the notes as read; `rawNotes`
+ * as the file wrote them, when every one could be read: the file check tidies some notes (a
+ * chance of 1 left out, a length written another way, a curve cut at the note's end) without
+ * changing what plays, so a match against the notes as written counts too, and the arpeggio is
+ * signed again for the notes as read. `readNote` reads one source note, or null.
  */
-export function normalizeClipArp(raw: unknown, notes: readonly NoteEvent[], readNote: (n: unknown) => NoteEvent | null): ClipArp | undefined {
+export function normalizeClipArp(raw: unknown, notes: readonly NoteEvent[], readNote: (n: unknown) => NoteEvent | null, rawNotes?: readonly unknown[]): ClipArp | undefined {
   if (!isObj(raw) || !STYLES.includes(raw.style as ArpStyle) || !isNum(raw.octaves) || !isNum(raw.rateBars) || !isNum(raw.gate) || !isNum(raw.seed)) return undefined;
-  if (typeof raw.sig !== 'string' || raw.sig.length > 40 || raw.sig !== arpSig(notes)) return undefined;
+  if (typeof raw.sig !== 'string' || raw.sig.length > 40) return undefined;
+  const sig = arpSig(notes);
+  const written = () => !!rawNotes && rawNotes.length === notes.length && rawNotes.every(isObj) && raw.sig === arpSig(rawNotes as unknown as readonly NoteEvent[]);
+  if (raw.sig !== sig && !written()) return undefined;
   if (!Array.isArray(raw.source) || !raw.source.length || raw.source.length > SOURCE_MAX) return undefined;
   const source: NoteEvent[] = [];
   for (const n of raw.source) {
@@ -104,5 +130,5 @@ export function normalizeClipArp(raw: unknown, notes: readonly NoteEvent[], read
     ...(isNum(raw.human) ? { human: raw.human } : {}),
     seed: raw.seed,
   });
-  return { ...settings, source, ...(only ? { only } : {}), sig: raw.sig };
+  return { ...settings, source, ...(only ? { only } : {}), sig };
 }
