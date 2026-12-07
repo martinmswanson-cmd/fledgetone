@@ -26,7 +26,7 @@
 //   Default: every insert, and the Reverb in each of its rooms; "none"
 //   for none. LONG_FX: inserts (or "all") the same way under LONG's notes. Default: none.
 // - STARTERS: starter songs, their first STARTER_BARS bars (default 8). Default:
-//   lofi,latin,celtic,plaza,eastern,lofi+eq ("+eq": with a master EQ on); "none" for none.
+//   lofi,latin,celtic,plaza,eastern,lofi+eq,artcoreBreaks ("+eq": with a master EQ on); "none" for none.
 //   "lofi:lush" plays the starter through the Lush master reverb; "lofi:shimmer" through the
 //   Lush reverb with its shimmer at 0.6 (and "lofi:lush+eq" both).
 // THREADS sets how many parts a mix may render in at once (1: in one piece; default: the
@@ -203,7 +203,7 @@ const LONG = { bars: Number(process.env.LONG_BARS || 40), every: Math.max(1, Num
     ...(process.env.LONG === undefined ? keys : expand(list(process.env.LONG, []))).map((key) => ({ kind: 'long', key, ...LONG, label: `long:${key}` })),
     ...list(process.env.FX, INSERTS).map((fx) => ({ kind: 'insert', key: fxKey, fx, label: `${fxKey}+${fx}` })),
     ...list(process.env.LONG_FX, []).flatMap((fx) => (fx === 'all' ? INSERTS : [fx])).map((fx) => ({ kind: 'insert', key: fxKey, fx, ...LONG, label: `long:${fxKey}+${fx}` })),
-    ...list(process.env.STARTERS, ['lofi', 'latin', 'celtic', 'plaza', 'eastern', 'lofi+eq']).map((id) => ({ kind: 'starter', id, bars: Number(process.env.STARTER_BARS || 8), label: `starter:${id}` })),
+    ...list(process.env.STARTERS, ['lofi', 'latin', 'celtic', 'plaza', 'eastern', 'lofi+eq', 'artcoreBreaks']).map((id) => ({ kind: 'starter', id, bars: Number(process.env.STARTER_BARS || 8), label: `starter:${id}` })),
   ];
   const threads = process.env.THREADS ? Number(process.env.THREADS) : undefined;
   const results = new Map();

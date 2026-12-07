@@ -120,6 +120,9 @@ Each recipe lists the files to touch. The checks below catch most mistakes; run 
 1. Write a function that returns the project, in `src/store/starters.ts` or a file of its own
    beside it (as `startersWorld.ts`), using the helpers in `starterKit.ts`: `track`, `clip`,
    `progression`, `master`, `project`... Steps are 16th notes: step 4 is beat 2 of the first bar.
+   A starter in another time signature, or with tempo changes, passes `{ meter, tempoPoints }`
+   to `project` (see `startersFilm.ts`: a 3/4 measure is 0.75 bars, 12 steps); work out the tempo
+   points first (`breathe()`, say), as `project` places the section markers by them.
 2. Add its entry to `STARTERS` in `starters.ts` (id, group, name, a one-line description with its
    tempo and key), its group to `STARTER_GROUPS` if it's a new one, and its builder to `BUILDERS`.
 3. Mark its sections (they become the game states), and mix it: no track should poke out of the

@@ -5,6 +5,7 @@ import type { AutomationLane, Clip, InstrumentKey, MasterSettings, Track, TrackF
 import { DEFAULT_MASTER_FX, defaultMasterSettings, defaultTrackFx, uid } from './timelineTypes';
 import { createMarker } from './markers';
 import { everyBar, toNotes } from './demoSong';
+import type { Meter, TempoPoint } from '../audio/tempoMap';
 import type { Step } from './demoSong';
 
 /**
@@ -65,7 +66,14 @@ export function master(ott: Partial<MasterSettings['ott']>, width: Partial<Maste
   return { ...d, glue, ott: { ...d.ott, ...ott }, width: { ...d.width, ...width } };
 }
 
-export function project(name: string, bpm: number, swing: number, loop: [number, number], tracks: Track[], clips: Clip[], sections: Array<[number, string]>, m: MasterSettings): ProjectSnapshot {
+/**
+ * The project around a starter's tracks and clips, its sections marked. `opts` can set a time
+ * signature and tempo points (from breathe(), say): the markers are placed by that tempo, so write
+ * the tempo points before the markers.
+ */
+export function project(name: string, bpm: number, swing: number, loop: [number, number], tracks: Track[], clips: Clip[], sections: Array<[number, string]>, m: MasterSettings, opts: { meter?: Meter; tempoPoints?: TempoPoint[] } = {}): ProjectSnapshot {
+  const tempoPoints = opts.tempoPoints?.length ? opts.tempoPoints : undefined;
+  const tempo = tempoPoints ? { bpm, points: tempoPoints } : bpm;
   return {
     name,
     bpm,
@@ -75,7 +83,9 @@ export function project(name: string, bpm: number, swing: number, loop: [number,
     master: m,
     tracks,
     clips,
-    markers: sections.map(([bar, label]) => createMarker(bar, bpm, label)),
+    markers: sections.map(([bar, label]) => createMarker(bar, tempo, label)),
+    ...(opts.meter && (opts.meter.num !== 4 || opts.meter.den !== 4) ? { meter: opts.meter } : {}),
+    ...(tempoPoints ? { tempoPoints } : {}),
   };
 }
 

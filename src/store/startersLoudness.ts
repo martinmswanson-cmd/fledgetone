@@ -27,13 +27,14 @@ import { defaultMasterSettings, LEVEL_MAX, LEVEL_MIN } from './timelineTypes';
  */
 export const GROUP_LOUDNESS: Readonly<Record<string, number>> = {
   'Chill & World': -15,
+  'Film & Game': -14,
 };
 
 /** The gentle pieces (ambient and the like) sit lower, at this. */
 export const GENTLE_LOUDNESS = -19;
 
 /** The starters meant to be gentle, whatever their group. */
-export const GENTLE_STARTERS: ReadonlySet<string> = new Set(['ambient']);
+export const GENTLE_STARTERS: ReadonlySet<string> = new Set(['ambient', 'musicBoxWaltz']);
 
 /** The highest loudness any starter may aim for (LUFS). */
 export const MAX_STARTER_LOUDNESS = -11;
@@ -59,6 +60,8 @@ export const STARTER_LEVELS: Readonly<Record<string, { trim: number; lufs: numbe
   plaza: { trim: 6.5, lufs: -15 },
   mbiraMorning: { trim: 8.5, lufs: -15.3 },
   eastern: { trim: 4, lufs: -15.4 }, // -14.8
+  musicBoxWaltz: { trim: 4, lufs: -19 },
+  artcoreBreaks: { trim: 2.5, lufs: -14.2 },
 };
 
 /** A starter's trim (dB); 0 for one not measured yet. */
