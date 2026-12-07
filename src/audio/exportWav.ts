@@ -185,9 +185,9 @@ export interface RenderOptions {
    */
   recordingsSong?: string;
   /**
-   * (Set by the render itself: every track an export of several renders side by side plays, the
-   * parts of a mix or its stems, so the first to start plans every instrument's recordings at once,
-   * as one render of them all would: see songSampleLoads.)
+   * (Set by the render itself: every track an export of several renders plays, the parts of a mix,
+   * or for stems and a game's layers every track the mix plays, so the first to start plans every
+   * instrument's recordings at once, as one render of the mix would: see songSampleLoads.)
    */
   planTracks?: Track[];
 }
@@ -587,6 +587,7 @@ export async function renderStems(
 ): Promise<Array<{ track: Track; wav: Blob; frames: number }>> {
   const tracks = stemTracks(opts);
   if (!tracks.length) throw new Error('no audible track has clips in this range');
+  const mixTracks = audibleTracks(opts.tracks);
   const sampleRate = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
   const parked: Array<{ track: Track; samples: Blob; length: number; frames?: number }> = [];
   let reverbImpulse = opts.reverbImpulse;
@@ -600,7 +601,9 @@ export async function renderStems(
       done[i] = f;
       onProgress?.(done.reduce((a, b) => a + b, 0) / tracks.length, stem);
     };
-    const result = await renderTracks({ ...opts, reverbImpulse, threads, planTracks: opts.planTracks ?? tracks }, [track], progress);
+    // (planned from every track the mix plays, silent in the range or not, so stems alone use the
+    // same recordings as the mix, and as stems exported straight after it)
+    const result = await renderTracks({ ...opts, reverbImpulse, threads, planTracks: opts.planTracks ?? mixTracks }, [track], progress);
     // Every stem gets the first one's reverb, so the stems' reverb tails add up to exactly
     // what the mix's one shared reverb would make of them
     reverbImpulse ??= result.reverbImpulse;
@@ -770,8 +773,11 @@ export async function renderGroupStems(
   let sampleRate: number = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
   let peak = 0;
   const stems: Array<{ name: string; channels: Float32Array[] }> = [];
+  // (every group planned from the tracks the mix plays, as stems are: so the layers use the mix's
+  // recordings and add up to it, whether or not the mix was exported first)
+  const planTracks = opts.planTracks ?? audibleTracks(opts.tracks);
   for (const [i, group] of groups.entries()) {
-    const r = await renderTracks({ ...opts, ending: 'seamless', markers: [], reverbImpulse }, group.tracks, (f) => onProgress?.((i + f) / groups.length, group.name));
+    const r = await renderTracks({ ...opts, ending: 'seamless', markers: [], reverbImpulse, planTracks }, group.tracks, (f) => onProgress?.((i + f) / groups.length, group.name));
     reverbImpulse ??= r.reverbImpulse;
     sampleRate = r.sampleRate;
     peak = Math.max(peak, peakOf(r.channels));
