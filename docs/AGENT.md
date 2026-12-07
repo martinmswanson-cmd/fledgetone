@@ -369,8 +369,8 @@ one, any other leaves it as it was). Two tracks with the same name are told apar
 ("Keys" (track 3)), in what changes and in every warning and note alike, and a figure a warning
 gives is rounded as the change line and the mixer round it. **Values out of range** are brought into range with a warning
 (a volume of +12 dB becomes +6 dB). **Big jumps in level** are warnings too: a track up by more
-than 6 dB (by its fader, its EQ, its compressor's makeup, a parametric EQ or multiband band, a
-parametric EQ cut eased or taken away, a parametric EQ or multiband compressor that held it down
+than 6 dB (by its fader, its EQ, its compressor's makeup, its Utility's gain, a parametric EQ or multiband band, a
+parametric EQ cut eased or taken away, a parametric EQ, multiband compressor or Utility that held it down
 switched off, or its fader, buses and the master together, a volume lane counted where there is
 one; a fader, EQ band or makeup that a lane plays over isn't counted, nor a fader rise that its
 buses or the master take back), a Filter, compressor or Gate that held it down switched off,
@@ -381,7 +381,7 @@ how far they hold the track down, their lanes too), its notes played much harder
 raised, the same notes stacked, copies of a clip piled on one bar: by how hard its notes play at
 once, bar by bar), a send pushed over full level (the reverb send goes up to 300%), a track
 unmuted (one that sits 12 dB or more under the rest of the mix, or that a solo or a
-muted bus still keeps silent, is only a note), a track heard again because a solo was cleared or moved, a
+muted bus still keeps silent, is only a note; so is a Utility put in mono with one side flipped, which can cancel the track), a track heard again because a solo was cleared or moved, a
 Distortion or Saturation driven much harder, a Delay fed back at 80% or more, automation of any of
 those drawn high, a lane of one of them redrawn so that it is louder (or driven or fed back
 harder) anywhere along the song than it was there (the warning says from which bar; a lane on an

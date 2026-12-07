@@ -22,12 +22,15 @@
  * in and out (sin^2, so the two always add up to 1) so its jump back is never heard. The grain is
  * in seconds, and the shifted sound is first softened above 4 kHz (fewer harsh fold-backs) and
  * kept clear of anything under 80 Hz (a steady offset would shift to itself for ever), so it
- * sounds the same at any sample rate. What the shifting takes from each pass is made up in the
- * middle's and highs' damping, so the tail lasts about as long as asked, but never by more than
- * twice the decay: every line still loses something on every pass, so the loop never gains
- * energy. Frozen, the shimmer bows out (a held tail climbing for ever would end as a whistle). At
- * 0 the shifting isn't run at all: the reverb is exactly, sample for sample, what it was before
- * there was a shimmer.
+ * sounds the same at any sample rate. The octave is mixed in at a constant power (the line's own
+ * sound turned down as its octave comes up), and only as much as makes the tail climb about three
+ * octaves over the decay at full shimmer: a long tail climbs slowly and a short one fast, so the
+ * octave doesn't drain the sound it comes from (a pure tone keeps about 90% of its RT60, noise
+ * more; scripts/shimmer.test.mjs). The little the shifting loses on each pass (its faded taps)
+ * is made up in the damping, but never by more than twice the decay: every line still loses
+ * something on every pass, so the loop never gains energy. Frozen, the shimmer bows out (a held
+ * tail climbing for ever would end as a whistle). At 0 the shifting isn't run at all: the reverb
+ * is exactly, sample for sample, what it was before there was a shimmer.
  *
  * The room runs at half the sample rate (halfband filters down and back up): what reaches the
  * reverb is already damped above 5.5 kHz (busEffects.ts), so the top octave would only cost time.
@@ -109,6 +112,8 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
   // Interleave short and long, so neighbours in the matrix differ
   const order = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];
   const lineBase = new Float64Array(order.map((k) => base[k]));
+  // (their mean length, for the shimmer: how often the tail goes round)
+  const lineMean = lineBase.reduce((a, b) => a + b, 0) / N;
   // The drift: about a quarter of a millisecond each way, each line at its own slow rate
   const modDepth = 0.00025 * fs;
   const maxSize = 2;
@@ -186,7 +191,11 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
   let shimmerNow = 0;
   let shimmerLive = false;
   const SHIFT_KEEP = 0.75;
+  // The most of each of the four lines that is its octave (in amplitude; the rest is its own sound)
   const SHIMMER_MAX = 0.6;
+  // How far the tail climbs, all the way up: on average this many octaves (energy-weighted) over
+  // the decay the room is set to, so a long tail climbs slowly and a short one fast
+  const CLIMB = 3;
 
   // Hadamard rows: the sound goes in along two (one per side), and the sides hear two others, so
   // all four are orthogonal; the sides' rows come free out of the mixing below
@@ -370,8 +379,15 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
     const shimmerTarget = shimmer > 0 ? Math.min(1, shimmer) : 0;
     shimmerNow += (shimmerTarget - shimmerNow) * k;
     if (Math.abs(shimmerNow - shimmerTarget) < 1e-4) shimmerNow = shimmerTarget;
-    // (All the way up, the four lines are 60% their octave: more, and the tail climbs away too fast)
-    const lift = SHIMMER_MAX * shimmerNow * (1 - freezeNow);
+    // How much of the four lines is their octave (`lift`, in amplitude; the rest, `own`, is their
+    // own sound, so the two together keep the energy): enough that the tail climbs CLIMB octaves
+    // over the decay at full shimmer. Each trip round, SH / N of the lines pass SHIFT_KEEP x lift^2
+    // of their energy up an octave, so a long decay needs only a little, a short one more; never
+    // more than SHIMMER_MAX (more, and the octave drowns the sound it comes from)
+    const pass = (lineMean * sizeNow) / fs;
+    const wanted = (shimmerNow * CLIMB * pass) / ((SH / N) * SHIFT_KEEP * Math.min(rtNow, 12));
+    const lift = Math.sqrt(Math.min(SHIMMER_MAX * SHIMMER_MAX, wanted)) * (1 - freezeNow);
+    const own = Math.sqrt(1 - lift * lift);
     if (lift > 0 && !shimmerLive) {
       // Waking: nothing left over from the last time it ran
       shMem.fill(0);
@@ -380,11 +396,10 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
     }
     shimmerLive = lift > 0;
     // What a pass round the loop loses to the shimmer, made up in the lines' damping so the tail
-    // lasts about as long as asked: the four lines mix their sound with its octave (two faded
-    // taps: on average SHIFT_KEEP of the energy, and none of it in step with the sound), and the
-    // matrix shares that loss among all sixteen
-    const kept = (1 - lift) * (1 - lift) + SHIFT_KEEP * lift * lift;
-    const shimmerLoss = lift > 0 ? 0.5 * Math.log(1 - (SH / N) * (1 - kept)) : 0;
+    // lasts as long as asked: the octave's two faded taps keep on average SHIFT_KEEP of its energy
+    // (and none of it is in step with the sound, so own^2 + lift^2 is the whole), and the matrix
+    // shares that loss among all sixteen
+    const shimmerLoss = lift > 0 ? 0.5 * Math.log(1 - (SH / N) * (1 - SHIFT_KEEP) * lift * lift) : 0;
     const gainTarget = setGains(rtNow, highNow, sizeNow, freezeNow, shimmerLoss);
     const gainStart = gainNow === 0 ? gainTarget : gainNow;
     const gainStep = (gainTarget - gainStart) / M;
@@ -539,7 +554,7 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
           // shrinks a sample a sample, from a grain to one, then jumps back while faded out
           const step2 = step < shHalf ? step + shHalf : step - shHalf;
           const up = shWin[step] * shMem[so + ((w - 1 - shGrain + step) & shMask)] + shWin[step2] * shMem[so + ((w - 1 - shGrain + step2) & shMask)];
-          mem[o + ((pos + t) & m)] = y + lift * (up - y) + bl * xL[t] + br * xR[t];
+          mem[o + ((pos + t) & m)] = own * y + lift * up + bl * xL[t] + br * xR[t];
           w++;
           if (++step === shGrain) step = 0;
         }

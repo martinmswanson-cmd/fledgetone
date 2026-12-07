@@ -10,8 +10,10 @@
 //   own matrix in plain JavaScript (the strip after it is linear, so they must agree to rounding);
 // - stats: level per side, how alike the sides are (correlation) and side against middle, for the
 //   export without and with the Utility and for live playback without and with it, over the same
-//   2.5 s of the held chord. Live and export should give the same numbers, to a fraction of a dB.
-// arg.live === false skips the live part; arg.settings overrides the Utility's settings.
+//   2.5 s of the held chord. Live and export should give the same numbers, to a fraction of a dB;
+// - kits: a beat on Drums and the Designed Kit with the right side flipped, against the matrix
+//   (the Utility comes after the kits' fold to mono, so it must agree to rounding, at full level).
+// arg.live === false skips the live part; arg.settings overrides the Utility's settings, arg.kits the kits.
 const T = await import('/src/store/timelineTypes.ts');
 const ex = await import('/src/audio/exportWav.ts');
 const { utilityMatrix } = await import('/src/audio/effects/utility.ts');
@@ -54,6 +56,27 @@ out.neutral = worstDiff(off, await render([pad({ ...T.DEFAULT_UTILITY, on: true 
 out.matrix = worstDiff(on, byMatrix);
 out.again = worstDiff(on, await render([pad(settings)]));
 out.export = { off: stats(off, sr), on: stats(on, sr) };
+// The drum kits: the strip folds them to mono (Drums), or under 1 kHz (the Designed Kit), and the
+// Utility comes after that fold, so the right side flipped is the kit with its right side upside
+// down (the matrix, as above), never a kit that cancels itself
+const beat = ['C2', 'D2', 'F#2', 'C2', 'D2', 'F#2', 'A#2', 'C#3'].map((note, i) => ({ note, startOffset: i * 0.25, duration: '8n', velocity: 0.9 }));
+const levelDb = (x) => r2(10 * Math.log10(x.reduce((a, v) => a + v * v, 0) / x.length + 1e-30));
+out.kits = {};
+for (const key of arg.kits ?? ['drums', 'designedKit']) {
+  const kit = async (utility) => {
+    const buf = await ex.renderArrangement({ ...base, clips: [mkClip('k', 'kit', 1, 2, beat)], tracks: [mkTrack('kit', key, { ...T.defaultTrackFx(), ...(utility ? { utility } : {}) }, { volume: -6 })] });
+    return [buf.getChannelData(0).slice(), buf.getChannelData(1).slice()];
+  };
+  const flip = { ...T.DEFAULT_UTILITY, on: true, flipR: true };
+  const plain = await kit(null);
+  const flipped = await kit(flip);
+  const k = utilityMatrix(flip);
+  out.kits[key] = {
+    off: { L: levelDb(plain[0]), R: levelDb(plain[1]) },
+    flipR: { L: levelDb(flipped[0]), R: levelDb(flipped[1]) },
+    matrix: worstDiff(flipped, [plain[0].map((l, i) => k.ll * l + k.rl * plain[1][i]), plain[0].map((l, i) => k.lr * l + k.rr * plain[1][i])]),
+  };
+}
 if (arg.live === false) return out;
 
 // Live: the song in the store, played, the bus before the master recorded (both sides)

@@ -84,6 +84,23 @@ test('insert gains, drives and feedback pushed up are warnings', () => {
   assert.equal(warningsFor([{ op: 'set_eq', trackId: t, low: 2 }, { op: 'set_insert', trackId: t, insert: 'echo', settings: { on: true, feedback: 0.5 } }]), '');
 });
 
+test("the Utility's gain turned up, or switched off where it held a track down, is a warning; mono with one side flipped is a note", () => {
+  const a = base();
+  const t = a.tracks[0].id;
+  assert.match(warningsFor([{ op: 'set_insert', trackId: t, insert: 'utility', settings: { on: true, gain: 24 } }]), /On "Keys", the Utility's gain goes up by 24 dB\. Turn your speakers down/);
+  assert.equal(warningsFor([{ op: 'set_insert', trackId: t, insert: 'utility', settings: { on: true, gain: 5 } }]), '');
+  const quiet = applyOps(a, { opsVersion: 1, ops: [{ op: 'set_insert', trackId: t, insert: 'utility', settings: { on: true, gain: -18 } }] }, { idBase: 'sg' });
+  assert.ok(quiet.ok);
+  assert.match(warningsFor([{ op: 'set_insert', trackId: t, insert: 'utility', settings: { on: false } }], quiet.song), /This switches off the Utility on "Keys": its gain held it down, and it comes up by 18 dB/);
+  const flipped = applyOps(a, { opsVersion: 1, ops: [{ op: 'set_insert', trackId: t, insert: 'utility', settings: { on: true, mono: true, flipR: true } }] }, { idBase: 'sg' });
+  assert.ok(flipped.ok);
+  assert.equal(flipped.warnings.join(''), '');
+  assert.match(flipped.notes.join(' '), /On "Keys", the Utility puts the sides together with one of them flipped/);
+  // (both flipped, or not in mono: nothing cancels)
+  const both = applyOps(a, { opsVersion: 1, ops: [{ op: 'set_insert', trackId: t, insert: 'utility', settings: { on: true, mono: true, flipL: true, flipR: true } }] }, { idBase: 'sg' });
+  assert.doesNotMatch(both.notes.join(' '), /flipped/);
+});
+
 test('automation of a gain, a drive or a feedback drawn high is a warning', () => {
   const t = base().tracks[0].id;
   const high = [{ bar: 1, value: 1 }, { bar: 9, value: 1 }];

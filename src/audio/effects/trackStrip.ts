@@ -74,9 +74,9 @@ import {
  * Tone.Channel gave a mono source (-3 dB at the centre), sample for sample, ramps included. So a
  * mono source (spread to both sides first) pans exactly as before, and a stereo one keeps its
  * width while the pan turns down the side it moves away from. The synthesized drum kits are
- * folded to mono at the end of the inserts, where that panner used to fold them: their noise is
- * stereo, but they were voiced hearing it folded, and their inserts heard it in stereo. The
- * Designed Kit and the kits built on it (whose only stereo is the hats', cymbals' and shakers'
+ * folded to mono at the end of the inserts (only a Utility comes after), where that panner used
+ * to fold them: their noise is stereo, but they were voiced hearing it folded, and their inserts
+ * heard it in stereo. The Designed Kit and the kits built on it (whose only stereo is the hats', cymbals' and shakers'
  * noise, spread on purpose: see drumSynth.ts renderDrumStereo) are folded only under
  * KIT_WIDTH_FROM_HZ, so that width reaches the mix and the kick, snare and toms stay in the middle.
  *
@@ -475,6 +475,9 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   /**
    * The Utility (utility.ts): after the Volume lane, so its width also takes in the reverb's tail
    * and the pumped sound, and before Mono bass, so the lows go to the middle after any widening.
+   * On a drum kit that's folded to mono (`fold`), after the fold instead: folded after it, its
+   * width and swap would do nothing and a flipped side would cancel the kit (the Designed Kit's
+   * kick, snare and toms). It only moves when the instrument changes to or from a kit.
    */
   let utility: UtilityUnit | null = null;
   let compressor: Tone.Compressor | null = null;
@@ -650,9 +653,11 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     if (gateUnit) next.push(gateUnit);
     if (pump) next.push(pump);
     if (laneGain) next.push({ input: laneGain.node, output: laneGain.node });
-    if (utility) next.push(utility);
+    // (On a drum kit the Utility comes after the kit's fold, or the fold would undo it: see `utility`)
+    if (utility && !fold) next.push(utility);
     if (monoLow) next.push(monoLow);
     if (fold) next.push(fold);
+    if (utility && fold) next.push(utility);
     if (tailDelay) next.push(tailDelay);
     const unchanged = next.length === chain.length && next.every((ins, i) => ins.input === chain[i].input && ins.output === chain[i].output);
     const before = linksOf(chain);

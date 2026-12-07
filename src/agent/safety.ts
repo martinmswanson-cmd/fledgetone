@@ -1,8 +1,8 @@
 /**
  * Cautions about a suggestion's levels, so nothing an agent suggests can jump out of the speakers
  * unannounced: a track turned up by more than TRACK_JUMP_DB, by its fader, its EQ, its inserts'
- * gains (compressor makeup, parametric EQ and multiband bands, a cut eased or taken away, an insert
- * that held it down switched off: the Filter by its response, the compressor and the Gate by how
+ * gains (compressor makeup, the Utility's gain, parametric EQ and multiband bands, a cut eased or
+ * taken away, an insert that held it down switched off: the Filter by its response, the compressor and the Gate by how
  * far they hold it down, their lanes read along the song), its notes played harder or stacked, a
  * send over full level, or along its whole path (its buses and the master together, a volume lane
  * counted where there is one; a setting a lane plays over isn't counted, nor a fader rise the path
@@ -166,6 +166,11 @@ function mbcRise(was: Track | undefined, t: Track): number {
   for (let i = 0; i < Math.max(then.length, now.length); i++) rise = Math.max(rise, (now[i] ?? 0) - (then[i] ?? 0));
   return rise;
 }
+/** The Utility is on, in mono (or at no width) with one side's polarity flipped: only what differs between the sides is left. */
+const utilityCancels = (t: Track | undefined): boolean => {
+  const u = fxOf(t).utility;
+  return !!u?.on && (u.mono === true || u.width === 0) && !!u.flipL !== !!u.flipR;
+};
 /** The insert was on and is off now. */
 const switchedOff = (was: Track | undefined, t: Track, insert: string) => !!fxOf(was)[insert]?.on && !fxOf(t)[insert]?.on;
 
@@ -640,6 +645,14 @@ export function safetyCautions(before: ProjectSnapshot, after: ProjectSnapshot, 
     const makeup = onValue(t, 'compressor', 'makeup') - onValue(was, 'compressor', 'makeup');
     const makeupJumps = makeup > TRACK_JUMP_DB + 1e-9 && !laneOwns('fx:compressor.makeup');
     if (makeupJumps) out.push(lv(`On ${n}, the compressor makes up ${r1(makeup)} dB more.`, makeup));
+    // The Utility's trim (up to +24 dB), or one that held it down switched off; and its mono with
+    // one side flipped, which cancels whatever is the same on both sides
+    const trim = onValue(t, 'utility', 'gain') - onValue(was, 'utility', 'gain');
+    if (trim > TRACK_JUMP_DB + 1e-9) {
+      if (switchedOff(was, t, 'utility')) out.push(lv(`This switches off the Utility on ${n}: its gain held it down, and it comes up by ${r1(trim)} dB. Turn your speakers down before you listen.`, trim));
+      else out.push(lv(`On ${n}, the Utility's gain goes up by ${r1(trim)} dB. Turn your speakers down before you listen.`, trim));
+    }
+    if (utilityCancels(t) && !utilityCancels(was)) notes?.push(`On ${n}, the Utility puts the sides together with one of them flipped: whatever is the same on both sides cancels, so it may go almost silent.`);
     const peq = peqRise(was, t);
     if (peq.rise > TRACK_JUMP_DB + 1e-9) {
       if (switchedOff(was, t, 'peq')) out.push(lv(`This switches off the parametric EQ on ${n}: it held it down, and around ${formatHz(peq.hz)} it comes up by ${r1(peq.rise)} dB. Turn your speakers down before you listen.`, peq.rise));

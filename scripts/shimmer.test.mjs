@@ -1,7 +1,8 @@
 // The Lush room's shimmer (src/audio/effects/lushReverb.ts): at 0 the kernel is sample for sample
-// what it was before there was a shimmer; turned up, the tail climbs an octave, stays finite and
-// dies away, and bows out while frozen. And the setting's way through an export (lushAfter.ts)
-// and a project file (project.ts). Run with `npm test`.
+// what it was before there was a shimmer; turned up, the tail climbs an octave, lasts about as long
+// as the decay asks, stays finite and dies away, and bows out while frozen. And the setting's way
+// through an export (lushAfter.ts, the Export dialog) and a project file (project.ts). Run with
+// `npm test`.
 import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -108,6 +109,54 @@ test('shimmer lifts the tail an octave and more, at every rate', () => {
   }
 });
 
+/**
+ * The room's RT60 (seconds) after half a second of a 440 Hz tone or of noise, by Schroeder's
+ * backward integration of both sides: the fall from -5 to -35 dB, twice.
+ */
+function rt60(sr, source, decay, shimmer) {
+  const k = createLushKernel(sr, { low: 1.3, preDelay: 0.01 });
+  const n = Math.round((decay * 1.8 + 1.5) * sr);
+  const inp = new Float32Array(n);
+  let s = 1;
+  for (let i = 0; i < Math.round(0.5 * sr); i++) {
+    s = (s * 1103515245 + 12345) >>> 0;
+    inp[i] = source === 'noise' ? (s / 2 ** 32 - 0.5) * 0.5 : 0.3 * Math.sin((2 * Math.PI * 440 * i) / sr);
+  }
+  const L = new Float32Array(n);
+  const R = new Float32Array(n);
+  for (let i = 0; i < n; i += 128) k.process(inp.subarray(i, i + 128), inp.subarray(i, i + 128), L.subarray(i, i + 128), R.subarray(i, i + 128), 128, decay, 0.5, 1, 0, shimmer);
+  const a = Math.round(0.5 * sr);
+  const e = new Float64Array(n - a);
+  let acc = 0;
+  for (let i = n - 1; i >= a; i--) {
+    acc += L[i] * L[i] + R[i] * R[i];
+    e[i - a] = acc;
+  }
+  let t5 = -1;
+  for (let i = 0; i < e.length; i++) {
+    const d = 10 * Math.log10(e[i] / e[0]);
+    if (t5 < 0 && d <= -5) t5 = i;
+    if (d <= -35) return ((i - t5) / sr) * 2;
+  }
+  return Infinity;
+}
+
+test('the shimmer keeps the tail about as long as the decay asks, tones and noise, short and long', () => {
+  // (What climbs is made up for, and a long tail climbs slowly: a pure tone, the worst case, keeps
+  // 85% of its RT60 up to 60% shimmer, and 80% all the way up)
+  for (const sr of [44100, 48000]) {
+    for (const source of ['tone', 'noise']) {
+      for (const decay of [2.4, 5, 11]) {
+        const plain = rt60(sr, source, decay, 0);
+        for (const [shimmer, least] of [[0.3, 0.85], [0.6, 0.85], [1, 0.8]]) {
+          const rt = rt60(sr, source, decay, shimmer);
+          assert.ok(rt >= least * plain && rt <= 1.1 * plain, `${sr} ${source} decay ${decay}, shimmer ${shimmer}: RT60 ${rt.toFixed(2)} s against ${plain.toFixed(2)} s`);
+        }
+      }
+    }
+  }
+});
+
 test('with the shimmer all the way up the tail stays finite and dies away, at the longest decay too', () => {
   const sr = 44100;
   const x = tone(sr, 1, 12, 20);
@@ -157,6 +206,20 @@ test('the export passes the shimmer on, and odd values are none', () => {
   one[0] = 1;
   for (let i = 0; i < 40; i++) node.process([[i ? new Float32Array(128) : one]], [out], { decay: [2.4], high: [0.5], size: [1], freeze: [0], shimmer: [0.8] });
   assert.ok(out[0].some((v) => v !== 0) && out[0].every(Number.isFinite));
+});
+
+test("the Export dialog's renders take the master's effects as playback does (masterFxOf), the shimmer included", async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const dialog = readFileSync(new URL('../src/components/timeline/ExportDialog.tsx', import.meta.url), 'utf8');
+  assert.match(dialog, /masterFxOf\(\{[^}]*masterShimmer: shimmer/);
+  assert.match(dialog, /s\.masterShimmer/);
+  // No render anywhere builds the master's effects by hand from the store's settings (it would
+  // leave the shimmer out). (The store makes songs, the starters' rooms among them: not renders)
+  const src = new URL('../src/', import.meta.url).pathname;
+  const files = readdirSync(src, { recursive: true }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('store'));
+  const byHand = files.filter((f) => /\{\s*reverbDecay\s*,\s*delayTime\b/.test(readFileSync(join(src, f), 'utf8')));
+  assert.deepEqual(byHand, []);
 });
 
 test('a project keeps its shimmer; one without it opens without it', async () => {

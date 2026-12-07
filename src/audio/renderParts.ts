@@ -63,7 +63,7 @@ const NOTE_COST = 2;
 /** Every bar of the range, for the track's strip and instrument, which run throughout. */
 const TRACK_COST = 60;
 /** Every bar, for each insert that's on (the ones not listed: 4). */
-const INSERT_COST: Record<string, number> = { distortion: 30, compressor: 10, mbc: 40, reverb: 60, echo: 10, chorus: 10, lofi: 20, saturate: 20, monoLow: 5 };
+const INSERT_COST: Record<string, number> = { distortion: 30, compressor: 10, mbc: 40, reverb: 60, echo: 10, chorus: 10, lofi: 20, saturate: 20, monoLow: 5, utility: 2 };
 /** Every bar, for what each part renders whatever its tracks: the shared reverb and delay, the schedule. */
 const PART_COST = 50;
 

@@ -8,6 +8,9 @@
  * The order it works in: each side's polarity, then the swap, then the width (by mid and side, as
  * the master's width: the side is scaled, the middle kept; mono is a width of 0), then the trim.
  * At its defaults the matrix is the identity, which passes the sound through sample for sample.
+ *
+ * Where it sits (trackStrip.ts): after the Pump and the Volume lane and before Mono bass; on a drum
+ * kit the strip folds to mono, after that fold, so its width, swap and flips act on what is heard.
  */
 import { smoothSet } from './smoothParam';
 import type { UtilityFx } from '../../store/timelineTypes';
