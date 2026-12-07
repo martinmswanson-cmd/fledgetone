@@ -25,7 +25,7 @@ import { humanVelocities, takesFollowPlaces, takesKind, trackTakes, type GroupTa
 import { pitchCents, pitchEvents, sustainNotes, type PitchEvent } from '../store/expression';
 import { chainSound, chordGlideSupport, glideChains, type GlideChain } from '../store/chordGlide';
 import { isExpressive, noteStepper, type NoteStepper } from '../store/noteExpression';
-import { durationToBars } from '../store/timelineTypes';
+import { durationToBars, playableDuration } from '../store/timelineTypes';
 import { feelVelocity } from '../store/drumGroove';
 import { drumRoleOf, feelNote, feelOf, feelPos, melodicRoleOf, type GrooveRole } from '../store/grooveFeels';
 import { isPlainMeter, secondsBetween, type MeterMap } from './tempoMap';
@@ -286,8 +286,10 @@ function groupClipNotes(clip: Clip, role?: FeelPart, meter?: MeterMap): ClipEntr
     const fx = amount > 0 ? feelNote(measured, amount, partOf(note.note), posOf(own)) : null;
     const shift = (feel?.shift ?? 0) + (fx?.shift ?? 0);
     const key = `${tick}|${note.duration}${feel ? `|${note.note}` : ''}${fx?.shift ? `|${fx.shift}` : ''}`;
-    // The clip's wobble rate travels with each note to the instrument (the ones that wobble use it)
-    let playable: PlayableNote = clip.wobble ? { ...note, wobble: clip.wobble } : note;
+    // The clip's wobble rate travels with each note to the instrument (the ones that wobble use it);
+    // a part of a bar written "0.5m" plays as long as it reads, not that many seconds (playableDuration)
+    const duration = playableDuration(note.duration);
+    let playable: PlayableNote = clip.wobble || duration !== note.duration ? { ...note, duration, ...(clip.wobble ? { wobble: clip.wobble } : {}) } : note;
     if (feel && (feel.vel !== undefined || feel.offbeat !== undefined)) playable = { ...playable, velocity: feelVelocity(feel, note.velocity, own, liveTransport.PPQ) };
     if (fx && fx.vel !== 1) playable = { ...playable, velocity: Math.max(0.05, Math.min(1, playable.velocity * fx.vel)) };
     // (A held-over note's clip: its own clip's seed, see ownClipId)

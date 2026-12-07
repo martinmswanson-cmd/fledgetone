@@ -29,6 +29,8 @@ export const FLEDGE_PRESETS = [
   'Bass/Crunch Formant', 'Bass/Resample Chop', 'Bass/Clipped Square', 'Bass/Hard Clip Stab', 'Lead/Chip Crunch',
   'Bass/Driven Legato',
   'Lead/Soaring Saw', 'Chords/Silk Stack', 'Pad/Silk Wash', 'Bass/Round Root', 'Keys/Vowel Chop', 'Keys/Glass Pluck', 'FX/Reverse Swell',
+  'Bass/Melodic Growl', 'Chords/Wobble Chord', 'Lead/Portamento Saw', 'Lead/Square Lead', 'Keys/Saw Piano', 'Keys/Harp Pluck',
+  'Pad/Choir', 'Pad/Evolving', 'Chords/Synth Brass', 'FX/Impact',
 ];
 
 /** The preset a new Fledge Synth track starts on in Pocket. */
@@ -93,6 +95,16 @@ export const FLEDGE_MACRO_NAMES: Record<string, string[]> = {
   'Keys/Vowel Chop': ['Vowel', 'Space'],
   'Keys/Glass Pluck': ['Morph', 'Space'],
   'FX/Reverse Swell': ['Bright', 'Space'],
+  'Bass/Melodic Growl': ['Open', 'Vowel', 'Grit'],
+  'Chords/Wobble Chord': ['Bright', 'Speed up', 'Space'],
+  'Lead/Portamento Saw': ['Bright', 'Scream', 'Space'],
+  'Lead/Square Lead': ['Narrow', 'Echo'],
+  'Keys/Saw Piano': ['Bright', 'Space'],
+  'Keys/Harp Pluck': ['Bright', 'Space'],
+  'Pad/Choir': ['Vowel', 'Space'],
+  'Pad/Evolving': ['Bright', 'Morph', 'Space'],
+  'Chords/Synth Brass': ['Bright', 'Grit', 'Space'],
+  'FX/Impact': ['Burst', 'Grit', 'Space'],
 };
 
 /** A parameter's stored 0..1 by its name. */

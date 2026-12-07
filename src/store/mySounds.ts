@@ -48,6 +48,9 @@ const SOUND_FIELDS = [
   'glide',
   'ring',
   'breathe',
+  'pianoMic',
+  'mechanics',
+  'softPedal',
   'subLayer',
 ] as const satisfies ReadonlyArray<keyof Track>;
 

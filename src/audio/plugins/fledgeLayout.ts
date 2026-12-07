@@ -51,11 +51,13 @@ export const FLEDGE_RANDOM_CYCLES = ['Never', '1 bar', '2 bars', '4 bars'];
 /** How many matrix slots there are */
 export const FLEDGE_SLOTS = 16;
 export const FLEDGE_MODES = ['Poly', 'Mono', 'Legato'];
+/** How many notes can sound at once in Poly ("Polyphony"; older sounds have 8) */
+export const FLEDGE_POLYPHONIES = ['8 notes', '12 notes', '16 notes'];
 export const FLEDGE_SUB_OCTAVES = ['−1 octave', '−2 octaves'];
 export const FLEDGE_PHASER_MODES = ['Phaser', 'Flanger'];
 
 /** How many places each list keeps (as params.rs) */
-const CAP = { table: 64, filter: 32, shaper: 16, warp: 32, stack: 16, route: 8, lfo: 32, lfoMode: 8, sync: 32, dest: 64, source: 32, mode: 8, sub: 4, phaser: 8, retrig: 8, curve: 8, subPath: 4, glide: 8, cycle: 8 };
+const CAP = { table: 64, filter: 32, shaper: 16, warp: 32, stack: 16, route: 8, lfo: 32, lfoMode: 8, sync: 32, dest: 64, source: 32, mode: 8, polyphony: 8, sub: 4, phaser: 8, retrig: 8, curve: 8, subPath: 4, glide: 8, cycle: 8 };
 
 const knob = (p: string, label: string, bipolar = false): FledgeControl => ({ p, label, kind: 'knob', bipolar });
 const choice = (p: string, label: string, options: string[], cap: number, exact?: number): FledgeControl => ({ p, label, kind: 'choice', options, cap, ...(exact !== undefined ? { exact } : {}) });
@@ -136,7 +138,7 @@ export const FLEDGE_SECTIONS = {
   },
   chaos: { rate: choice('Chaos rate (sync)', 'Chaos rate', FLEDGE_SYNC, CAP.sync), smooth: knob('Chaos smooth', 'Smooth'), cycle: choice('Random repeat', 'Repeats every', FLEDGE_RANDOM_CYCLES, CAP.cycle), byStep: toggle('Random by step', 'By step, not pitch') },
   macros: [1, 2, 3, 4].map((n) => knob(`Macro ${n}`, `Macro ${n}`)),
-  play: { mode: choice('Voices', 'Voices', FLEDGE_MODES, CAP.mode), knobs: [knob('Glide', 'Glide'), knob('Bend range', 'Bend'), knob('Velocity', 'Velocity')] },
+  play: { mode: choice('Voices', 'Voices', FLEDGE_MODES, CAP.mode), polyphony: choice('Polyphony', 'Notes at once', FLEDGE_POLYPHONIES, CAP.polyphony), knobs: [knob('Glide', 'Glide'), knob('Bend range', 'Bend'), knob('Velocity', 'Velocity')] },
   /** Mono and legato: a note that doesn't join the last starts afresh (so a repeating riff repeats) */
   monoRestart: toggle('Mono restart', 'Restart each note'),
   /** The same sound up the whole keyboard: no step where the wavetable changes octave, a note's

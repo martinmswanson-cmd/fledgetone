@@ -12,7 +12,7 @@ import { nameOf } from '../store/noteTools';
 import { SYNTH_PRESETS } from '../store/synthPatch';
 import { STARTERS } from '../store/starters';
 import { AUTOMATION_PARAMS, ECHO_TIMES, FILTER_SLOPES, FILTER_TYPES, FX_AUTOMATION_KEYS, GATE_RATES, LOUD_TARGET_IDS, normalizeMasterSettings, normalizeTrackFx, PUMP_TRIGGERS } from '../store/timelineTypes';
-import { INSERT_NAMES, insertDefaults, opInstrumentAllowed } from './ops';
+import { INSERT_NAMES, insertDefaults, opInstrumentAllowed, REVERB_CHOICES } from './ops';
 
 const matches = (query: string | undefined, ...texts: string[]) => !query || texts.some((t) => t.toLowerCase().includes(query.toLowerCase()));
 
@@ -73,6 +73,8 @@ export function listInserts(query?: string) {
       if (choices) info.choices = choices;
       settings[k] = info;
     }
+    // (The Reverb's room and pre-delay in time, which it starts without)
+    if (insert === 'reverb') for (const [k, { choices, start }] of Object.entries(REVERB_CHOICES)) settings[k] = { default: start, choices };
     return { insert, settings };
   });
 }

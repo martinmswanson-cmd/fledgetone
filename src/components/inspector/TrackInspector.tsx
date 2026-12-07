@@ -24,7 +24,7 @@ import { useTimelineStore } from '../../store/timelineStore';
 import { useUiStore } from '../../store/uiStore';
 import { useAudioStore } from '../../store/audioStore';
 import { EqCurvePreview } from './EqCurvePreview';
-import { DistortionPanel, DuckProxyPanel, DynamicsAndChorusPanels, FilterAndPumpPanels, HumanPanel } from './InsertFx';
+import { DistortionPanel, DuckProxyPanel, DynamicsAndChorusPanels, FilterAndPumpPanels, HumanPanel, UtilityPanel } from './InsertFx';
 import { SampleLoader } from './SampleLoader';
 import { SlicerPanel } from './SlicerPanel';
 import { MultiPanel, RackPanel } from './SampleKitPanels';
@@ -36,6 +36,7 @@ import { BusFxPanels, BusPresetPanel } from './BusFxPanels';
 import { SynthPanel } from './SynthPanel';
 import { Bass808Panel, BassDrivePanel, GlidePanel, KickClashPanel, SubLayerPanel } from './BassPanels';
 import { RingPanel } from './RingPanel';
+import { PianoFeelPanel } from './PianoFeelPanel';
 import { AudioTrackPanel } from './AudioTrackPanel';
 import { MasterPanels } from './MasterPanels';
 import { RecordedRoom, RoomStylePicker } from './RecordedRoom';
@@ -371,6 +372,7 @@ export const TrackInspector: React.FC = () => {
             {currentTrack.instrumentKey === 'multiSampler' && <MultiPanel track={currentTrack} />}
             {currentTrack.instrumentKey === 'synthDesigner' && <SynthPanel track={currentTrack} />}
             {currentTrack.instrumentKey === 'bass808' && <Bass808Panel track={currentTrack} />}
+            <PianoFeelPanel track={currentTrack} />
             <RingPanel track={currentTrack} />
             <GlidePanel track={currentTrack} />
             <SubLayerPanel track={currentTrack} />
@@ -392,7 +394,7 @@ export const TrackInspector: React.FC = () => {
             {!isAudioKind(currentTrack.instrumentKey) && !isMixTrack(currentTrack) && <HumanPanel track={currentTrack} />}
             {!isMixTrack(currentTrack) && <DuckProxyPanel track={currentTrack} />}
 
-            {/* Insert chain, in signal order: Distortion -> Bass Drive -> EQ -> Pro EQ -> Compressor -> Multiband -> Chorus -> Lo-fi -> Filter -> Gate -> Pump */}
+            {/* Insert chain, in signal order: Distortion -> Bass Drive -> EQ -> Pro EQ -> Compressor -> Multiband -> Chorus -> Lo-fi -> Filter -> Gate -> Pump -> Utility */}
             <DistortionPanel track={currentTrack} />
             {!isMixTrack(currentTrack) && <BassDrivePanel track={currentTrack} />}
 
@@ -503,6 +505,7 @@ export const TrackInspector: React.FC = () => {
             <MbcPanel track={currentTrack} />
             <BusFxPanels track={currentTrack} />
             <FilterAndPumpPanels track={currentTrack} />
+            <UtilityPanel track={currentTrack} />
 
             {/* Aux FX Sends Section */}
             <div data-search="sends" className="flex flex-col gap-3 bg-forge-bg p-2.5 rounded-lg border border-forge-border shadow-md">

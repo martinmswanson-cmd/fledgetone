@@ -36,7 +36,7 @@ import { carriesState, swingReadsClip, type NoteMemory } from '../audio/noteMemo
 import { clipHasConditions } from '../store/noteChance';
 import { feelPartOf } from '../audio/mixCheck';
 import { stableJson } from './fingerprint';
-import { insertLabel, settingWord, valueWord } from './settingWords';
+import { insertLabel, settingWord, unsetWord, valueWord } from './settingWords';
 import { nm, plainNames } from './names';
 import { maxOf, minOf } from '../support/minMax';
 import { fitNoteCurves, fitNotesCurves } from '../store/noteExpression';
@@ -781,6 +781,7 @@ function diffMaster(a: MasterSettings | undefined, b: MasterSettings | undefined
   part('stereo width', a.width, b.width);
   part('Loud', a.loud, b.loud, (v) => ({ crunch: 0, split: false, ...defaultLoud(), ...(v as MasterSettings['loud']) }));
   part('clipper', a.clipper, b.clipper, (v) => v ?? defaultClipper());
+  part('EQ', a.eq, b.eq, (v) => v ?? { on: false, bands: [] });
   if (!!a.monoLow !== !!b.monoLow) add({ text: `${b.monoLow ? 'Keeps' : 'Stops keeping'} the master's low end in the middle.` });
 }
 
@@ -822,10 +823,15 @@ function settingChanges(x: unknown, y: unknown, trackName?: (id: string) => stri
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (k === 'on' || same(a[k], b[k])) continue;
     // (only the app's own words and numbers: a text an agent could have written is "changed", never shown)
-    const show = (v: unknown) => (v === undefined ? 'none' : k === 'source' && typeof v === 'string' && trackName ? trackName(v) : valueWord(k, v));
+    const show = (v: unknown) => (v === undefined ? unsetWord(k) : k === 'source' && typeof v === 'string' && trackName ? trackName(v) : valueWord(k, v));
     // (by its plain name: "low crossover", never the song file's "lowFreq")
     const name = settingWord(k);
     if (!name) continue;
+    // (a recorded room by what it is, never its sound's id)
+    if (k === 'room') {
+      out.push(`${name} ${b[k] === undefined ? 'set aside' : a[k] === undefined ? 'chosen' : 'changed'}`);
+      continue;
+    }
     const from = show(a[k]);
     const to = show(b[k]);
     // (a setting there wasn't before, an insert new to the track: its value alone, never "none to 300")
@@ -979,8 +985,9 @@ function diffClip(a: Clip, b: Clip, trackName: (id: string) => string, add: (c: 
     add({ text: b.pattern ? `Links the clip ${n} to its copies.` : `Unlinks the clip ${n} from its copies.`, ...at, ...(passes ? { fromBar: Math.min(a.startBar, b.startBar), toBar: Math.max(clipSoundEnd(a), clipSoundEnd(b)) } : { hear: 'silent' as HearWhere }) });
   }
   for (const k of ['expression', 'groove', 'wobble', 'stepLanes', 'glide'] as const) if (!same(a[k], b[k])) add({ text: k === 'glide' ? glideWords(a.glide, b.glide, n) : `Changes the ${k === 'stepLanes' ? 'step lanes' : k} of the clip ${n}.`, ...at, fromBar: b.startBar, toBar: Math.max(clipSoundEnd(a), clipSoundEnd(b)) });
-  // (anything else about a clip, not known here: heard anywhere, for all that's known)
-  const known = new Set(['id', 'trackId', 'startBar', 'lengthBars', 'name', 'notes', 'pattern', 'expression', 'groove', 'wobble', 'stepLanes', 'glide', 'isSelected']);
+  // (anything else about a clip, not known here: heard anywhere, for all that's known; an editable
+  // arpeggio's settings are heard only through the notes they wrote)
+  const known = new Set(['id', 'trackId', 'startBar', 'lengthBars', 'name', 'notes', 'pattern', 'expression', 'groove', 'wobble', 'stepLanes', 'glide', 'isSelected', 'arp']);
   const other = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !known.has(k) && !same((a as unknown as Record<string, unknown>)[k], (b as unknown as Record<string, unknown>)[k]));
   if (other.length) add({ text: `Changes other settings of the clip ${n}${settingList(other)}.`, trackId: b.trackId, clipId: b.id, hear: 'song' });
 }

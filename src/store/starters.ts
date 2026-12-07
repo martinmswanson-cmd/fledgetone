@@ -2,22 +2,23 @@ import type { ProjectSnapshot } from './project';
 import { everyBar } from './demoSong';
 import { clip, D, master, progression, project, track } from './starterKit';
 import { WORLD_BUILDERS } from './startersWorld';
+import { FILM_BUILDERS } from './startersFilm';
 import { starterTrimDb, trimMix } from './startersLoudness';
 import { INSTRUMENTS, seatOf } from '../audio/instrumentCatalog';
 import type { InstrumentKey } from '../audio/instrumentCatalog';
 import { swellLane } from './swell';
 import { midiOf, nameOf } from './noteTools';
 import { presetPatch } from './synthPatch';
-import { DEFAULT_MASTER_FX, durationToBars, withStableIds } from './timelineTypes';
+import { DEFAULT_MASTER_FX, defaultMasterSettings, durationToBars, withStableIds } from './timelineTypes';
 import type { Clip, ClipExpression, MasterFx, MasterSettings, PeqBand, Track } from './timelineTypes';
 import type { Step } from './demoSong';
 import { maxOf } from '../support/minMax';
 
 /**
- * Song starters for the New dialog: a 16-bar arrangement in each style, with its tempo, a mixed
- * set of tracks, sections marked, the loop on the whole song and the master set up for the style.
- * Built from data, so they are ordinary projects once opened. Steps are 16th notes: offset =
- * step / 16 bars.
+ * Song starters for the New dialog: a short arrangement in each style (16 bars, a little more for
+ * the Film & Game pieces), with its tempo, a mixed set of tracks, sections marked, the loop on the
+ * whole song and the master set up for the style. Built from data, so they are ordinary projects
+ * once opened. Steps are 16th notes: offset = step / 16 bars.
  */
 export const STARTERS = [
   { id: 'lofi', group: 'Chill & World', name: 'Lo-Fi', detail: '82 BPM, D minor, swung. Electric piano ninths through tape, a dusty breakbeat, upright bass, a flute line and rain: calm levels and menus.' },
@@ -28,9 +29,11 @@ export const STARTERS = [
   { id: 'plaza', group: 'Chill & World', name: 'Plaza', detail: '104 BPM, A minor. Congas, bongos, claves and shaker in son clave, a nylon guitar montuno, an upright bass tumbao and a trumpet theme.' },
   { id: 'mbiraMorning', group: 'Chill & World', name: 'Mbira Morning', detail: '96 BPM, D major pentatonic. Two interlocking mbira lines over a didgeridoo drone, folk harp, a balafon answering and hand chimes.' },
   { id: 'eastern', group: 'Chill & World', name: 'Eastern', detail: '84 BPM, D in-scale. Koto, shakuhachi, taiko and shamisen over a glass drone: temples and gardens.' },
+  { id: 'musicBoxWaltz', group: 'Film & Game', name: 'Music Box Waltz', detail: '138 BPM in 3/4, D major. A wind-up music box tune over a felt piano\'s two hands, strings that swell in, ringing harp arpeggios and a breath at every phrase end: title screens, dreams, a toy shop.' },
+  { id: 'artcoreBreaks', group: 'Film & Game', name: 'Artcore Breaks', detail: '174 BPM, F# minor. A felt piano intro, then harpsichord arpeggios and a short-bowed cello over a chopped breakbeat, a solo cello line, a cymbal swell and a tempo dip into the drop, a music box hook and one big drum.' },
 ] as const;
 export type StarterId = (typeof STARTERS)[number]['id'];
-export const STARTER_GROUPS = ['Chill & World'] as const;
+export const STARTER_GROUPS = ['Chill & World', 'Film & Game'] as const;
 
 export const isStarterId = (v: unknown): v is StarterId => STARTERS.some((s) => s.id === v);
 
@@ -318,17 +321,30 @@ function eastern(): ProjectSnapshot {
 const BUILDERS: Record<StarterId, () => ProjectSnapshot> = {
   lofi, ambient, celtic, latin, tavern, eastern,
   ...WORLD_BUILDERS,
+  ...FILM_BUILDERS,
 };
 
 /**
- * A fresh copy of a starter. Its ids are the same every time (withStableIds), so every copy plays
- * and exports exactly alike: the Human insert's drift, and the recordings it picks, follow them.
+ * How a new song plays (File › New…, blank or from a starter, and Pocket's start screen): every
+ * track expressive, and the master keeping its lows in the middle (Mono below 120 Hz), as a club
+ * or a phone needs. Older projects opened later keep their own sound.
+ */
+export function asNewSong(p: ProjectSnapshot): ProjectSnapshot {
+  return { ...p, tracks: p.tracks.map((t) => ({ ...t, expressive: true })), master: { ...(p.master ?? defaultMasterSettings()), monoLow: true } };
+}
+
+/**
+ * A fresh copy of a starter, as New… opens it (asNewSong: expressive, mono lows), so what is
+ * measured and checked here is what's heard. Its ids are the same every time (withStableIds), so
+ * every copy plays and exports exactly alike: the Human insert's drift, and the recordings it
+ * picks, follow them.
  */
 export function createStarter(id: StarterId): ProjectSnapshot {
   return withStableIds(`starter_${id}`, () => {
     const p = withGlue(id, wholeSong(withSwells(inRange(withSeats(recorded(BUILDERS[id]()))))));
-    // Last, the level: each starter brought to its group's loudness (see startersLoudness.ts)
-    return trimMix(ownVibrato(p), starterTrimDb(id));
+    // Last, the level: each starter brought to its group's loudness (see startersLoudness.ts),
+    // measured as it plays once opened
+    return trimMix(asNewSong(ownVibrato(p)), starterTrimDb(id));
   });
 }
 
@@ -352,7 +368,7 @@ const RECORDED: Record<string, { to: InstrumentKey; db: number; short?: Instrume
   tremolo: { to: 'realTremolo', db: 2 },
   uprightBass: { to: 'realUprightBass', db: 1.5 },
   cleanGuitar: { to: 'realGuitar', db: -1.0 },
-  harp: { to: 'realHarp', db: -2 },
+  harp: { to: 'realConcertHarp', db: -2 },
   flute: { to: 'realFlute', db: 0.0, short: 'realFluteShort', shortDb: -3.0 },
   frenchHorn: { to: 'realHorn', db: 3.0, short: 'realHornShort', shortDb: -2.5, high: 'realBrass', highDb: -4 },
   pizzicato: { to: 'realPizzicato', db: -3.5 },
@@ -444,6 +460,7 @@ function recorded(p: ProjectSnapshot): ProjectSnapshot {
 /** The master compressor's style each group of starters suits (see GLUE_STYLES). */
 const GROUP_GLUE: Partial<Record<(typeof STARTER_GROUPS)[number], MasterSettings['glue']>> = {
   'Chill & World': 'gentle',
+  'Film & Game': 'standard',
 };
 
 /**

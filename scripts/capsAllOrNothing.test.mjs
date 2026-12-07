@@ -79,6 +79,8 @@ test('every "checkpoint, then edit" action is all or nothing against the caps', 
     'src/store/reverseActions.ts': ['now plays backwards'],
     'src/store/vocalActions.ts': ['function doubleClipNow'],
     'src/store/speedUpActions.ts': ['function speedUpIntoDrop'],
+    'src/store/splitHandsActions.ts': ['function splitHandsToTrack'],
+    'src/store/orchestrateActions.ts': ['function orchestrateClip'],
     'src/store/flipActions.ts': ['function chopToRack', 'function newFlipIdea'],
     'src/store/voiceChopActions.ts': ['function chopVoiceToKeysNow'],
     'src/store/resampleActions.ts': ["req.target === 'audio'", "addTrack('slicer'"],
@@ -100,7 +102,7 @@ test('every "checkpoint, then edit" action is all or nothing against the caps', 
     }
   }
   // A new track whose adding was refused is never filled in (no clip on a missing track, no `undefined` in the tracks)
-  for (const file of ['src/store/smartActions.ts', 'src/store/freezeActions.ts', 'src/store/flipActions.ts', 'src/store/voiceChopActions.ts', 'src/store/arrangeActions.ts']) {
+  for (const file of ['src/store/smartActions.ts', 'src/store/freezeActions.ts', 'src/store/flipActions.ts', 'src/store/voiceChopActions.ts', 'src/store/arrangeActions.ts', 'src/store/splitHandsActions.ts', 'src/store/orchestrateActions.ts']) {
     const text = src(file);
     for (const m of text.matchAll(/addTrack\(/g)) {
       const after = text.slice(m.index, m.index + 400);

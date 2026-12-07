@@ -92,7 +92,7 @@ export interface AgentSong {
   sections: Array<{ name: string; fromBar: number; toBar: number }>;
   tracks: AgentTrack[];
   clips: AgentClip[];
-  master: { levelDb: number; glue: string; ott: Record<string, unknown>; width: Record<string, unknown>; loud?: Record<string, unknown>; clipper?: Record<string, unknown>; monoLow: boolean };
+  master: { levelDb: number; glue: string; ott: Record<string, unknown>; width: Record<string, unknown>; loud?: Record<string, unknown>; clipper?: Record<string, unknown>; monoLow: boolean; eq?: { on: boolean; bands?: Array<Record<string, unknown>> } };
   /** What was left out to keep it small, in plain words (get_notes and get_automation give everything). */
   omitted: string[];
 }
@@ -228,6 +228,8 @@ export function toAgentSong(p: ProjectSnapshot, opts: { revision?: number; appVe
       ...(master.loud ? { loud: { ...master.loud } } : {}),
       ...(master.clipper ? { clipper: { ...master.clipper } } : {}),
       monoLow: master.monoLow === true,
+      // The master EQ, to see only (set_master doesn't change it): its bands while it's on
+      ...(master.eq ? { eq: master.eq.on ? { on: true, bands: master.eq.bands.map((b) => ({ ...b, freq: r(b.freq), gain: r(b.gain), q: r(b.q) })) } : { on: false } } : {}),
     },
     omitted: [],
   };

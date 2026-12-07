@@ -26,18 +26,22 @@ export const INSTRUMENT_KEYS = [
   'drums', 'bass', 'keys', 'brass', 'piano', 'violin', 'cello', 'guitar',
   // real recordings at several loudnesses, hosted with the app
   'realCello', 'realCelloShort', 'realGuitar', 'realCrunchGuitar', 'realLeadGuitar', 'realHollowGuitar',
-  'realViolins', 'realViolinsShort', 'realViolas', 'realViolasShort', 'realPizzicato', 'realTremolo', 'realSoloViolin', 'realDoubleBass', 'realHarp',
+  'realViolins', 'realViolinsShort', 'realViolas', 'realViolasShort', 'realPizzicato', 'realTremolo', 'realSoloViolin', 'realDoubleBass', 'realHarp', 'realConcertHarp',
   'realFlute', 'realFluteShort', 'realOboe', 'realClarinet', 'realBassoon',
   'realHorn', 'realHornShort', 'realTrumpet', 'realTrumpetShort', 'realTrombone', 'realTromboneShort', 'realTuba',
-  'realGrandPiano', 'realUprightPiano', 'realPipeOrgan', 'realChapelOrgan', 'realMarimba', 'realXylophone', 'realGlockenspiel',
-  'realAltoSax', 'realBariSax', 'realUprightBass', 'realElectricBass', 'realFlatwoundGuitar',
-  'realTimpani', 'realTubularBells', 'realVibraphone', 'realHarpsichord', 'realKalimba', 'realTenorSax', 'realStrings', 'realBrass',
+  'realGrandPiano', 'realUprightPiano', 'realFeltPiano', 'realSoftGrand', 'realFeltGrand', 'realPipeOrgan', 'realChapelOrgan', 'realMarimba', 'realXylophone', 'realGlockenspiel',
+  'realAltoSax', 'realBariSax', 'realUprightBass', 'realElectricBass', 'realFingeredBass', 'realFlatwoundGuitar',
+  'realTimpani', 'realTubularBells', 'realVibraphone', 'realBowedVibraphone', 'realHarpsichord', 'realKalimba', 'realTenorSax', 'realStrings', 'realBrass',
   'realSteelDrums', 'realElectricPiano', 'realBanjo', 'realHarmonica', 'realOcarina', 'realZither', 'realChoir', 'realChoirOoh', 'realSoloVoice', 'realChopsAiry', 'realChopsSoul', 'realChopsShout', 'realBassDrum', 'studioKit', 'sessionKit', 'brushKit', 'latinPercussion', 'percussionExtras',
   'realCelesta', 'realRecorder', 'realMutedTrumpet',
-  'realViolin', 'realViola', 'realSoloCello', 'realContrabass',
-  'realNylonGuitar',
+  // a music box, synthesized
+  'musicBoxTine',
+  'realViolin', 'realViola', 'realSoloCello', 'realSoloCelloShort', 'realContrabass',
+  'realNylonGuitar', 'realArchtopGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
-  'realFolkHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
+  'realFolkHarp', 'realLeverHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
+  'orchestralPercussion', 'realPercussionRolls', 'realTimpaniRolls', 'realSwells', 'realCrotales',
+  'realBigDrums',
   // phase 3 additions
   'drumMachine', 'taiko',
   'subBass', 'bass808', 'bassGuitar',
@@ -111,8 +115,8 @@ export const CATEGORIES = [
   'Sound Effects',
   'Chiptune',
   'Your Sounds',
-  /** The 1990s General MIDI soundfonts and early sample sets (instrumentCatalogRetro.ts): optional, hidden from the lists until shown, and kept so older songs play as they were */
-  'Retro (1990s soundfonts)',
+  /** The 1990s General MIDI soundfonts and early sample sets (instrumentCatalogRetro.ts), and recordings a better one replaced: optional, hidden from the lists until shown, and kept so older songs play as they were */
+  'Retro',
 ] as const;
 export type InstrumentCategory = (typeof CATEGORIES)[number];
 
@@ -129,6 +133,11 @@ export interface ReleaseSounds {
   samples: Record<string, string>;
   db: number;
   decay?: number;
+  /**
+   * Played only for the notes recorded with one (a roll's last stroke ringing on: a bass drum's
+   * isn't a snare's), not borrowed from the nearest note as a piano's dampers are.
+   */
+  exact?: boolean;
 }
 
 export interface SampleSource {
@@ -178,6 +187,13 @@ export interface SampleSource {
   fallbackUrl?: string;
   /** Changes when the files at these addresses do, so a kept copy is downloaded afresh (see recordingStore.ts) */
   version?: string;
+  /**
+   * A big set (samplerManager.ts BIG_SET_DECODED) whose other recordings live playback still loads
+   * in the background, as the smaller sets do, though at the live rate: the harps, whose every
+   * string an arpeggio or a run on the keys reaches, and which then take no more memory than the
+   * harps they replaced did at twice the rate.
+   */
+  fillLive?: boolean;
 }
 
 export interface InstrumentDef {
@@ -187,7 +203,11 @@ export interface InstrumentDef {
   blurb: string;
   color: string;
   category: InstrumentCategory;
-  /** One of the optional retro instruments (instrumentCatalogRetro.ts): listed under the Retro heading, and only when retro instruments are shown */
+  /**
+   * One of the optional retro instruments (instrumentCatalogRetro.ts, and recordings a better one
+   * replaced, such as the one-loudness harp): listed under the Retro heading, and only when retro
+   * instruments are shown, while songs that use it play it as they always did
+   */
   retro?: true;
   kind: InstrumentKind;
   /** Playable MIDI range (piano roll rows, browser keyboard) */
@@ -210,6 +230,18 @@ export interface InstrumentDef {
    */
   tone?: { presence?: number; presenceHz?: number; mud?: number };
   /**
+   * Seconds its softest notes take to come in (a few milliseconds unless set): harder notes come in
+   * quicker, at full velocity as quickly as any (see noteAttack in velocityTone.ts). The felt
+   * pianos' rounded strike.
+   */
+  attack?: number;
+  /**
+   * How it plays expressively, where its category's way doesn't suit (see expressiveFor in
+   * samplerManager.ts): `depth` octaves of darkening at the softest, `rangeDb` from the softest to
+   * full, and the `floor` (Hz) soft notes darken down to (velocityTone.ts).
+   */
+  expressive?: { depth?: number; rangeDb?: number; floor?: number };
+  /**
    * A bowed string, played as a string player would (see samplerManager.ts): a short note starts
    * `skip` seconds into its recording, past the bow's slow start, so fast passages speak; a note
    * starting while the one before still sounds is a legato change, crossfading from it without a
@@ -219,6 +251,12 @@ export interface InstrumentDef {
    * bowed note swells in rather than starting at full level.
    */
   bowed?: { skip: number; solo?: boolean; attack?: number };
+  /**
+   * One string player whose notes aren't `bowed` (its short strokes are recorded whole, attack and
+   * all): it plays at most two notes of a chord at once (a double stop), the outer two, as a `solo`
+   * bowed string does.
+   */
+  doubleStops?: boolean;
   /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see
@@ -251,6 +289,16 @@ export interface InstrumentDef {
   dynamics?: boolean;
   /** A drum kit's own names for its rows, by the row's note (a percussion kit plays congas on the kick and snare rows) */
   rowLabels?: Readonly<Record<string, string>>;
+  /**
+   * A recorded kit whose hat rows play something else that rings (an orchestral kit's triangles):
+   * they play as recorded, not shortened (the closed hat) or a little lower (the open hat).
+   */
+  hatsAsRecorded?: boolean;
+  /**
+   * Its notes swell in over a second or more (a bow on a vibraphone's bar, a cymbal swell), so a
+   * quick run of short notes can't be heard: the Glissando tool won't write one on it.
+   */
+  swellsIn?: true;
   /** Its notes wobble at their clip's wobble rate (Clip.wobble), chosen in the piano roll */
   wobble?: boolean;
   /**
@@ -464,9 +512,9 @@ const BLACK_LAYERS = [0.4, 0.88, 1];
  * Extra processing that turns a recording into the instrument: the erhu's nasal, vibrato-laden
  * bowing, an amp for the electric guitar's dull direct recording, a brighter acoustic guitar, the
  * mandolin's doubled strings, a string player's EQ on the violins, and a hall's softening of a
- * close, dead-room solo string ('hall'). See samplerManager.ts.
+ * close, dead-room solo string ('hall'), and felt on a piano's hammers ('felt'). See samplerManager.ts.
  */
-export type Shaping = 'erhu' | 'amp' | 'acoustic' | 'mandolin' | 'violin' | 'hall' | AmpModel;
+export type Shaping = 'erhu' | 'amp' | 'acoustic' | 'mandolin' | 'violin' | 'hall' | 'felt' | AmpModel;
 /** Guitar amps for the real electric guitar recordings (direct from the pickup): see samplerManager.ts. */
 export type AmpModel = 'cleanAmp' | 'crunchAmp' | 'leadAmp' | 'jazzAmp';
 /**
@@ -475,6 +523,19 @@ export type AmpModel = 'cleanAmp' | 'crunchAmp' | 'leadAmp' | 'jazzAmp';
  * Keep in step with shapingChain.
  */
 export const COMPRESSED_SHAPINGS: ReadonlySet<Shaping> = new Set<Shaping>(['amp', 'cleanAmp', 'jazzAmp']);
+
+/**
+ * The felt pianos' loudnesses (SampleSource.layers): the sets' softest recording up to velocity
+ * 0.6, their middle one above it. Their loudest is never played.
+ */
+const FELT_LAYERS = [0.6, 1];
+/** How long a felt piano's softest notes take to come in, seconds (InstrumentDef.attack) */
+const FELT_ATTACK = 0.014;
+/**
+ * The felt pianos played expressively (InstrumentDef.expressive): soft notes darken a long way,
+ * down to about 1.8 kHz (a felt hammer's dull thud), against the 7 kHz other instruments stop at.
+ */
+const FELT_EXPRESSIVE = { depth: 3.5, floor: 1800 };
 
 /** The solo violin set, every file it has (so no note is stretched more than a few semitones). */
 const VIOLIN_FILES = ['A3', 'C4', 'E4', 'G4', 'A4', 'C5', 'E5', 'G5', 'A5', 'C6', 'E6', 'G6', 'A6', 'C7'];
@@ -494,15 +555,76 @@ function realKit(folder: string, rows: Record<string, number>): SampleSource {
   return { baseUrl: `fledgetone-samples/${folder}/`, fallbackUrl: `${SITE_SAMPLES}${folder}/`, samples, release: 0.2, layers: LAYER_TOPS[set.layers], version: set.hash };
 }
 
-/** A kit's row (every loudness and take of it) `db` louder or softer (SampleSource.gains). */
+/**
+ * A recorded kit (`own`, its set) with rows from another hosted kit set (`rows`: row -> that set's
+ * MIDI note), for rows it has no recording of: its own files then addressed under
+ * fledgetone-samples/ with their set's folder, as an ensemble's are. The two sets must be recorded
+ * at the same loudnesses and takes.
+ */
+function withRowsFrom(source: SampleSource, own: string, folder: string, rows: Record<string, number>): SampleSource {
+  const set = HOSTED_SETS[folder];
+  const samples: Record<string, string> = Object.fromEntries(Object.entries(source.samples).map(([k, f]) => [k, `${own}/${f}`]));
+  for (const [row, m] of Object.entries(rows))
+    for (let l = 0; l < set.layers; l++) for (let t = 0; t < set.takes; t++) samples[`${row}|${l}|${t}`] = `${folder}/${noteName(m).replace('#', 's')}_${l}_${t}.mp3`;
+  return { ...source, baseUrl: 'fledgetone-samples/', fallbackUrl: SITE_SAMPLES, samples, version: `${source.version ?? ''}${set.hash}` };
+}
+
+/**
+ * A kit's row or a set's note (every loudness and take of it) `db` louder or softer
+ * (SampleSource.gains); or one recording, named in full ('A3|0|1': note, loudness, take).
+ */
 function withRowGain(source: SampleSource, row: string, db: number): SampleSource {
   const gains: Record<string, number> = { ...source.gains };
-  for (const name of Object.keys(source.samples)) if (name.startsWith(`${row}|`)) gains[name] = Math.round(((gains[name] ?? 0) + db) * 100) / 100;
+  for (const name of Object.keys(source.samples)) if (name === row || name.startsWith(`${row}|`)) gains[name] = Math.round(((gains[name] ?? 0) + db) * 100) / 100;
   return { ...source, gains };
 }
 
 /** How much the Brush Kit's closed hat is raised (dB): to the Session and Studio Kits' hats, against the rest of their kits */
 export const BRUSH_HAT_DB = 4;
+
+/** Several rows (or notes) of a set louder or softer, by dB (see withRowGain) */
+const withRowGains = (source: SampleSource, rows: Record<string, number>): SampleSource =>
+  Object.entries(rows).reduce((s, [row, db]) => withRowGain(s, row, db), source);
+
+/**
+ * The Orchestral Percussion kit's rows raised or lowered (dB) to sit with the Session Kit's, as its
+ * kick and snare do at the kit's gain (by their loudest hits' energy over their first half second):
+ * the triangles were recorded far quieter than the Latin Percussion's, the toms, field drum and
+ * rimshot a little quieter than the drum kits' (the triangles still sit under their hats; the
+ * rimshot as loud as the Session Kit's at medium-loud and loud velocities by their loudest 100 ms,
+ * within 1 dB soft, and 2 to 3 dB under at a medium velocity, where its library's softer stroke plays),
+ * the clash and suspended cymbals far louder (they still ring out over the crashes, as an
+ * orchestra's do) and the mark tree a little quieter than their cowbells.
+ */
+const ORCHESTRAL_ROWS_DB: Record<string, number> = { 'D#1': 8.3, F1: 4, B1: 4, D2: 6, 'F#1': 12, 'A#1': 14, 'C#2': -9, 'D#2': -9.5, 'G#2': 2 };
+
+/**
+ * The percussion rolls by note (dB): each held about 4 dB under its drum's own hit at the same
+ * velocity (its loudest 100 ms: the Concert Bass Drum's, the Orchestral Percussion kit's snare and
+ * toms, the drum kits' crash for the suspended cymbal), measured over the roll's body, as played
+ * in the app; the triangle's about as loud as its hit, as a roll rings on where a stroke dies away.
+ */
+const ROLLS_DB: Record<string, number> = { C2: -9, 'C#2': 4.5, D2: 1, 'D#2': 5.5, E2: -11.5, F2: -1, 'F#2': -4.5 };
+
+/**
+ * The Big Drums' rows raised or lowered (dB) to sit with the Orchestral Percussion's, as its kick
+ * does at the kit's gain with the concert bass drum (by their loudest 100 ms at the same velocity):
+ * its three mallet drums within 0.5 dB of the concert toms and the field drum (at the kit's gain the
+ * 22-inch drum, as the overheads heard it, came out 2 dB under the low concert tom), its rim click
+ * (a stick on a drum's rim, quieter than a rimshot) about 5 dB under the drums, and its hoop and
+ * shell clicks within 1 dB of the Session Kit's closed and open hats. Its crash and ride rows play
+ * the Orchestral Percussion's clash and suspended cymbals as loud as that kit plays them (their
+ * rows' dB there, less the 2.1 dB more of this kit's gain).
+ */
+const BIG_DRUMS_ROWS_DB: Record<string, number> = { D1: 6, 'F#1': 3, F1: 2, B1: 1, D2: -1.5, 'C#2': -11.1, 'D#2': -11.6 };
+
+/**
+ * Cello Short's recordings of A3 (the open A string, which G#3 to A#3 play) lowered (dB) to sit
+ * with the notes either side, by their loudest 100 ms: evened by A-weighted loudness, which hardly
+ * hears the open string's strong fundamental, they came out 6 to 9 dB over F#3 and C4 (and its
+ * second mf take 3.4 dB over its first, so a repeated A3 went loud, soft, loud).
+ */
+const CELLO_SHORT_DB: Record<string, number> = { 'A3|0|0': -5.6, 'A3|0|1': -9, 'A3|1|0': -7.4, 'A3|1|1': -7.4 };
 
 // ---------- the catalog ----------
 
@@ -580,6 +702,14 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realNylonGuitar', name: 'Classical Guitar (Real)', blurb: 'A recorded nylon-string guitar, every note soft, medium and hard: Spanish, bossa nova, fingerpicking', color: '#c2884a', category: 'Guitars & Strings', kind: 'sampled', range: realRange('nylon-guitar'),
     samples: real('nylon-guitar', 0.8), studio: -13, taper: [71, 2], gain: 5.1,
   },
+  // An archtop with steel strings, recorded through a microphone: its strings damped as a note is
+  // let go (the library's own release recordings, as loud against the notes as recorded, 16 dB
+  // under them, fading the longer it rang as the library's own 7 dB a second does). As loud as the
+  // Classical Guitar at mf over the notes both play (measured through the export)
+  realArchtopGuitar: {
+    key: 'realArchtopGuitar', name: 'Archtop Guitar (Real)', blurb: 'A recorded archtop guitar with steel strings, soft, medium and hard: jazz chords, folk, film', color: '#a8692e', category: 'Guitars & Strings', kind: 'sampled', range: realRange('guitar-archtop'),
+    samples: { ...real('guitar-archtop', 0.4), releases: releasesOf('guitar-archtop-release', -16, 1.2) }, gain: 6.5,
+  },
   realViolins: {
     key: 'realViolins', name: 'Violins (Real)', blurb: 'A recorded violin section, bowed with vibrato: soft and loud takes', color: '#ef4444', category: 'Orchestra', kind: 'sampled', range: realRange('violins-sustain'),
     samples: real('violins-sustain', 0.7), shaping: 'violin', gain: 14.9, taper: [70, 2.5], bowed: { skip: 0.12, attack: 0.15 }, dynamics: true,
@@ -625,6 +755,13 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realSoloCello', name: 'Cello (Real)', blurb: 'One recorded cello, every note at three loudnesses, with a player\'s vibrato: singing lines', color: '#fb923c', category: 'Orchestra', kind: 'sampled', range: realRange('cello', 0),
     samples: real('cello', 0.6), gain: 4.2, tone: { presence: -3 }, taper: [65, 3], bowed: { skip: 0.05, solo: true, attack: 0.35 }, vibrato: { cents: 13, hz: 5.2, body: bodyOf(BODY_SCALE.cello) }, room: -9, dynamics: true,
   },
+  realSoloCelloShort: {
+    key: 'realSoloCelloShort', name: 'Cello Short (Real)', blurb: 'One recorded cello, short detached strokes at two loudnesses, two takes each: fast lines, ostinatos, over breakbeats', color: '#ea580c', category: 'Orchestra', kind: 'sampled', range: realRange('solo-cello-staccato'),
+    // (Every minor third, each note stretched up to a semitone either way, as a short stroke can
+    // be. Within 1.5 dB of the Cello (Real) and the Cellos Short at the same velocity, by their
+    // notes' loudest 100 ms in a phrase of short notes across the range)
+    samples: withRowGains(real('solo-cello-staccato', 0.25), CELLO_SHORT_DB), gain: 5.4, tone: { presence: -3 }, taper: [65, 3], room: -9, doubleStops: true,
+  },
   realContrabass: {
     key: 'realContrabass', name: 'Contrabass (Real)', blurb: 'One recorded double bass, every note at three loudnesses, bowed: deep held lines', color: '#9a3412', category: 'Orchestra', kind: 'sampled', range: realRange('contrabass', 0),
     samples: real('contrabass', 0.6), gain: 10.1, taper: [51, 1.5], bowed: { skip: 0.06, attack: 0.4 }, vibrato: { cents: 10, hz: 5, body: bodyOf(BODY_SCALE.contrabass) }, room: -9, dynamics: true,
@@ -633,9 +770,17 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realDoubleBass', name: 'Double Bass (Real)', blurb: 'A recorded double bass, bowed: the floor of the orchestra', color: '#7c2d12', category: 'Orchestra', kind: 'sampled', range: realRange('double-bass'),
     samples: real('double-bass', 0.5), gain: 18.2, taper: [51, 1.5], bowed: { skip: 0.1, attack: 0.2 }, dynamics: true,
   },
+  // The concert harp at one loudness: retro since the Concert Harp (Real) plays it at two (songs
+  // made with it play it as they always did)
   realHarp: {
-    key: 'realHarp', name: 'Harp (Real)', blurb: 'A recorded concert harp: arpeggios, glissandos, magic', color: '#fbbf24', category: 'Orchestra', kind: 'sampled', range: realRange('harp'),
+    key: 'realHarp', name: 'Harp (Real)', blurb: 'A recorded concert harp: arpeggios, glissandos, magic', color: '#fbbf24', category: 'Orchestra', retro: true, kind: 'sampled', range: realRange('harp'),
     samples: real('harp', 1.5), gain: 7,
+  },
+  realConcertHarp: {
+    key: 'realConcertHarp', name: 'Concert Harp (Real)', blurb: 'A recorded concert harp, soft and loud, every string left to ring: arpeggios, glissandos, magic', color: '#fbbf24', category: 'Orchestra', kind: 'sampled', range: realRange('concert-harp'),
+    // (As loud as the Harp (Real) on average, by each note's loudest 100 ms across the range and
+    // velocity, played expressively: its loud notes about 0.5 dB over it, its soft ones 0.4 under)
+    samples: { ...real('concert-harp', 1.5), fillLive: true }, gain: 7.4,
   },
   realFlute: {
     key: 'realFlute', name: 'Flute (Real)', blurb: 'A recorded flute with vibrato: soaring melodies', color: '#7dd3fc', category: 'Orchestra', kind: 'sampled', range: realRange('flute'),
@@ -694,6 +839,30 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realUprightPiano', name: 'Upright Piano (Real)', blurb: 'A recorded upright piano, three loudnesses: intimate, homely', color: '#e7e5e4', category: 'Keys & Synths', kind: 'sampled', range: realRange('upright-piano'),
     samples: { ...real('upright-piano', 0.5), releases: releasesOf('piano-release', -19, 6) }, gain: -6.8,
   },
+  // The felt pianos play the Upright's and the Studio Grand's own files, so nothing more is
+  // downloaded: only their two softer loudnesses (a felt hammer never strikes hard), the softer up
+  // to velocity 0.6, through felt's dark top and warm body (shaping), with a strike that comes in
+  // rounded when played softly (attack) and soft notes much darker (expressive). The upright's soft
+  // recordings are already dark (about 20 dB less above 2.5 kHz than its loud ones), so the Felt
+  // Piano has no presence cut on top, which left it muffled; the Studio Grand's are bright and get one.
+  realFeltPiano: {
+    key: 'realFeltPiano', name: 'Felt Piano (Real)', blurb: 'The recorded upright, played soft and voiced dark like a felt piano: hushed and woolly, for quiet film and ambient keys', color: '#d6c7b0', category: 'Keys & Synths', kind: 'sampled', range: realRange('upright-piano'),
+    samples: { ...hosted('upright-piano', HOSTED_SETS['upright-piano'].notes, FELT_LAYERS, 1, 0.5), releases: releasesOf('piano-release', -22, 6) },
+    shaping: 'felt', tone: { mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -8.6,
+  },
+  realSoftGrand: {
+    key: 'realSoftGrand', name: 'Soft Grand (Real)', blurb: 'The recorded studio grand played softly, close and dark: intimate ballads, film, lullabies', color: '#cbd5e1', category: 'Keys & Synths', kind: 'sampled', range: realRange('studio-grand'),
+    samples: { ...hosted('studio-grand', HOSTED_SETS['studio-grand'].notes, FELT_LAYERS, 1, 0.6), releases: releasesOf('piano-release', -22, 6) },
+    shaping: 'felt', tone: { presence: -4, presenceHz: 3000, mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -6,
+  },
+  // A concert grand's softer recordings (its own set, downloaded apart from the others), through
+  // the felt pianos' shaping, rounded soft strike and darker soft notes, voiced as the Soft Grand
+  // is, and as loud as it at mf
+  realFeltGrand: {
+    key: 'realFeltGrand', name: 'Felt Grand (Real)', blurb: 'A recorded concert grand, played soft and voiced dark like a felt piano, three loudnesses: quiet film, ambient, lullabies', color: '#e7dcc8', category: 'Keys & Synths', kind: 'sampled', range: realRange('felt-grand', 3),
+    samples: { ...real('felt-grand', 0.6), releases: releasesOf('piano-release', -22, 6) },
+    shaping: 'felt', tone: { presence: -4, presenceHz: 3000, mud: 1 }, attack: FELT_ATTACK, expressive: FELT_EXPRESSIVE, gain: -8.1,
+  },
   realStudioGrand: {
     key: 'realStudioGrand', name: 'Studio Grand (Real)', blurb: 'A recorded grand piano, close and clear, three loudnesses: pop, ballads, film', color: '#f1f5f9', category: 'Keys & Synths', kind: 'sampled', range: realRange('studio-grand'),
     samples: { ...real('studio-grand', 0.6), releases: releasesOf('piano-release', -19, 6) }, gain: -5.3,
@@ -712,7 +881,9 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realAltoFlute: {
     key: 'realAltoFlute', name: 'Alto Flute (Real)', blurb: 'A recorded alto flute, every note at three loudnesses: dark, breathy, film', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('alto-flute'),
-    samples: real('alto-flute', 0.35), gain: 8.3, room: -10, dynamics: true,
+    // (Its loudnesses rebuilt matched over each note's body, which left the files 4.8 dB louder:
+    // the gain keeps its loud notes as loud as before, on average over the range at velocity 0.9)
+    samples: real('alto-flute', 0.35), gain: 3.6, room: -10, dynamics: true,
   },
   realBassFlute: {
     key: 'realBassFlute', name: 'Bass Flute (Real)', blurb: 'A recorded bass flute, low, airy and hushed: ambient, film', color: '#0ea5e9', category: 'Orchestra', kind: 'sampled', range: realRange('bass-flute'),
@@ -720,15 +891,21 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realBassClarinet: {
     key: 'realBassClarinet', name: 'Bass Clarinet (Real)', blurb: 'A recorded bass clarinet, every note at three loudnesses: dark, woody, suspense', color: '#16a34a', category: 'Orchestra', kind: 'sampled', range: realRange('bass-clarinet'),
-    samples: real('bass-clarinet', 0.3), gain: 6.8, room: -10, dynamics: true,
+    samples: real('bass-clarinet', 0.3), gain: 0.4, room: -10, dynamics: true,
   },
   realBassTrombone: {
     key: 'realBassTrombone', name: 'Bass Trombone (Real)', blurb: 'A recorded bass trombone, every note at three loudnesses: deep, heavy brass', color: '#b45309', category: 'Orchestra', kind: 'sampled', range: realRange('bass-trombone'),
     samples: real('bass-trombone', 0.4), gain: 5, room: -10, dynamics: true,
   },
+  // The lever harp on every other semitone: retro since the Lever Harp (Real) plays every one
   realFolkHarp: {
-    key: 'realFolkHarp', name: 'Folk Harp (Real)', blurb: 'A recorded lever harp, warm and close, soft and loud: Celtic, folk, fantasy taverns', color: '#f59e0b', category: 'World', kind: 'sampled', range: realRange('folk-harp'),
+    key: 'realFolkHarp', name: 'Folk Harp (Real)', blurb: 'A recorded lever harp, warm and close, soft and loud: Celtic, folk, fantasy taverns', color: '#f59e0b', category: 'World', retro: true, kind: 'sampled', range: realRange('folk-harp'),
     samples: real('folk-harp', 1.5), gain: 8.5, room: -9,
+  },
+  realLeverHarp: {
+    key: 'realLeverHarp', name: 'Lever Harp (Real)', blurb: 'A recorded lever harp, every semitone, soft and loud, warm and close: Celtic, folk, fantasy, dreamy arpeggios', color: '#f59e0b', category: 'World', kind: 'sampled', range: realRange('lever-harp'),
+    // (As loud as the Folk Harp (Real) on average, the same way: its own conversion came out 0.5 dB quieter)
+    samples: { ...real('lever-harp', 1.5), fillLive: true }, gain: 9, room: -9,
   },
   realGlassHarp: {
     key: 'realGlassHarp', name: 'Glass Harp (Real)', blurb: 'Recorded wine glasses sung with a wet finger: eerie, crystalline, dreams', color: '#a5f3fc', category: 'Mallets & Bells', kind: 'sampled', range: realRange('glass-harp', 3),
@@ -753,6 +930,35 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realGong: {
     key: 'realGong', name: 'Gong (Real)', blurb: 'A recorded gong, four loudnesses from a shimmer to a crash: endings, temples, drama', color: '#b45309', category: 'Orchestra', kind: 'sampled', range: [33, 39],
     samples: real('gong', 3), gain: 2,
+  },
+  realPercussionRolls: {
+    key: 'realPercussionRolls', name: 'Percussion Rolls (Real)', blurb: 'Recorded drum and cymbal rolls held as long as the note, four loudnesses: tension, swells, build-ups', color: '#9a3412', category: 'Orchestra', kind: 'sampled', range: [36, 42],
+    // (A bass drum's and a cymbal's roll ring on when let go, as recorded; the rest stop)
+    samples: { ...withRowGains(real('percussion-rolls', 0.5), ROLLS_DB), releases: { ...releasesOf('percussion-rolls-release', -5), exact: true } }, gain: 6, dynamics: true,
+  },
+  realTimpaniRolls: {
+    key: 'realTimpaniRolls', name: 'Timpani Rolls (Real)', blurb: 'Five recorded kettle drums rolled, held as long as the note, two loudnesses: rumbles, build-ups', color: '#713f12', category: 'Orchestra', kind: 'sampled', range: [39, 58],
+    samples: real('timpani-rolls', 1.5), gain: 6, dynamics: true,
+  },
+  realSwells: {
+    key: 'realSwells', name: 'Swells & Tam-tams (Real)', blurb: 'Recorded cymbal swells, bass drum crescendos, bowed cymbals, tam-tams and bell tree strokes, one on each key: risers, hits, trailers, sparkle', color: '#a16207', category: 'Orchestra', kind: 'sampled', range: [48, 68],
+    // (The struck tam-tams as loud as the Gong at the same velocity, by their loudest 100 ms; the
+    // cymbals' swells, bowed cymbals and the bowed tam-tam peak about 2 dB under them, the bass
+    // drum's crescendos as loud as the Concert Bass Drum's hits, the bell tree's strokes as the
+    // Crotales: between the two ways of hearing a wide stereo sound against one microphone's, the
+    // bell tree 1.5 dB under them by the sum of its channels and 1 dB over by their power)
+    samples: ensemble([
+      { folder: 'cymbal-swells', from: 48, gain: 16 }, { folder: 'cymbal-swells', from: 55, gain: -5 }, { folder: 'cymbal-swells', from: 57, gain: 16 },
+      { folder: 'tam-tams', from: 60, gain: 0 }, { folder: 'tam-tams', from: 62, gain: 6 }, { folder: 'tam-tams', from: 63, gain: 0 },
+      { folder: 'bell-tree', from: 64, gain: 0.7 },
+    ], 4), gain: 1.5, swellsIn: true,
+  },
+  realCrotales: {
+    key: 'realCrotales', name: 'Crotales (Real)', blurb: 'Recorded antique cymbals, two octaves of small, piercing bells: sparkle, magic, ice', color: '#f1f5f9', category: 'Mallets & Bells', kind: 'sampled', range: realRange('crotales', 0),
+    // (As loud as the Glockenspiel from C6 to C7 at the same velocity, by their loudest 100 ms
+    // measured without the export's peak ceiling; tapered over the top octave, which pierces, to sit
+    // within about 3 dB of the Glockenspiel's quieter top)
+    samples: real('crotales', 2), gain: 4.5, taper: [96, 9],
   },
   realDidgeridoo: {
     key: 'realDidgeridoo', name: 'Didgeridoo (Real)', blurb: 'A recorded didgeridoo drone, held as long as the note: earthy, hypnotic', color: '#92400e', category: 'World', kind: 'sampled', range: [34, 40],
@@ -780,7 +986,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realAltoSax: {
     key: 'realAltoSax', name: 'Alto Sax (Real)', blurb: 'A recorded alto saxophone with vibrato, every note at three loudnesses: jazz, pop, soul', color: '#f59e0b', category: 'Winds & Brass', kind: 'sampled', range: realRange('alto-sax-vib'),
-    samples: real('alto-sax-vib', 0.25), gain: 3, room: -10, dynamics: true,
+    samples: real('alto-sax-vib', 0.25), gain: 0, room: -10, dynamics: true,
   },
   realBariSax: {
     key: 'realBariSax', name: 'Baritone Sax (Real)', blurb: 'A recorded 1920s baritone saxophone: big, buzzing low end', color: '#b45309', category: 'Winds & Brass', kind: 'sampled', range: realRange('baritone-sax'),
@@ -793,6 +999,15 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realElectricBass: {
     key: 'realElectricBass', name: 'Electric Bass (Real)', blurb: 'A recorded fingered electric bass at four loudnesses', color: '#0e7490', category: 'Bass', kind: 'sampled', range: realRange('electric-bass'),
     samples: real('electric-bass', 0.25), gain: 7.8, taper: [46, 5],
+  },
+  // A five-string bass played with the fingers, from its low B: its strings damped as a note is
+  // let go (the library's own release recordings: the library plays them only when asked, at up to
+  // their recorded level, 4 dB under the notes; here halfway, 10 dB under, fading as the library's
+  // own 4 dB a second does). As loud as the Electric Bass at mf over the notes both play; its upper
+  // notes, recorded 7 dB louder than its middle, taper back to it
+  realFingeredBass: {
+    key: 'realFingeredBass', name: 'Fingered Bass (Real)', blurb: 'A recorded five-string bass played with the fingers, dark and round, four loudnesses: soul, pop, film', color: '#155e75', category: 'Bass', kind: 'sampled', range: realRange('bass-darkblack'),
+    samples: { ...real('bass-darkblack', 0.25), releases: releasesOf('bass-darkblack-release', -10, 2.2) }, gain: 5.5, taper: [46, 4],
   },
   realStrings: {
     key: 'realStrings', name: 'String Section (Real)', blurb: 'Recorded cellos, violas and violins as one section, low to high: pads, swells, film chords', color: '#f43f5e', category: 'Orchestra', kind: 'sampled', range: [36, 88],
@@ -813,6 +1028,13 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realVibraphone: {
     key: 'realVibraphone', name: 'Vibraphone (Real)', blurb: 'A recorded vibraphone with soft mallets: jazz, lounge, dreamy', color: '#93c5fd', category: 'Mallets & Bells', kind: 'sampled', range: realRange('vibraphone'),
     samples: real('vibraphone', 1.2), gain: -2.5, taper: [76, 5],
+  },
+  // A vibraphone's bars sung with a bow: each swells in over a second or two and is held as long as
+  // the note (looped where the bow holds it near its loudest). As loud at mf as the Vibraphone's
+  // strike is at its loudest, so its held notes sit with the Glass Harp's
+  realBowedVibraphone: {
+    key: 'realBowedVibraphone', name: 'Bowed Vibraphone (Real)', blurb: 'A recorded vibraphone played with a bow: pure, glassy tones that swell in and hold, for ambient pads and film', color: '#a5b4fc', category: 'Mallets & Bells', kind: 'sampled', range: realRange('bowed-vibraphone'),
+    samples: real('bowed-vibraphone', 1.5), gain: -10, swellsIn: true,
   },
   realHarpsichord: {
     key: 'realHarpsichord', name: 'Harpsichord (Real)', blurb: 'A recorded Flemish harpsichord: baroque, spooky, bright', color: '#d4a373', category: 'Keys & Synths', kind: 'sampled', range: realRange('harpsichord'),
@@ -886,6 +1108,9 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'realCelesta', name: 'Celesta (Real)', blurb: 'A recorded celesta, every key: little hammers on steel bars, sweet and twinkling', color: '#fef08a', category: 'Mallets & Bells', kind: 'sampled', range: realRange('celesta'),
     samples: real('celesta', 1.5), gain: 5.3,
   },
+  musicBoxTine: {
+    key: 'musicBoxTine', name: 'Wind-up Music Box', blurb: 'Steel tines plucked by pins, in a tiny wooden box. Lullabies, dreams, toy shops', color: '#fbcfe8', category: 'Mallets & Bells', kind: 'synth', range: [53, 96], gain: 2.4,
+  },
   realRecorder: {
     key: 'realRecorder', name: 'Recorder (Real)', blurb: 'Recorded wooden recorders (tenor, alto and soprano) played straight: pure, medieval, folk', color: '#d9f99d', category: 'Orchestra', kind: 'sampled', range: [60, 96],
     samples: real('recorder', 0.3), gain: 8.4, taper: [80, 6], dynamics: true,
@@ -940,6 +1165,22 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     key: 'percussionExtras', name: 'Percussion Extras (Real)', blurb: 'Recorded guiro, cabasa, sleigh bells, vibraslap, woodblocks, bell tree and whistle: to layer with Latin Percussion', color: '#c2410c', category: 'Drums & Percussion', kind: 'drums', range: [36, 48],
     samples: realKit('percussion-extras', { C1: 36, D1: 38, 'D#1': 39, F1: 41, 'F#1': 42, B1: 45, 'A#1': 46, D2: 48, 'C#2': 49, 'D#2': 51, 'G#2': 56 }), gain: 1,
     rowLabels: { C1: 'Timbale Low', D1: 'Woodblock Low', 'D#1': 'Woodblock High', F1: 'Guiro Slow', 'F#1': 'Cabasa', B1: 'Guiro Fast', 'A#1': 'Sleigh Bells', D2: 'Vibraslap', 'C#2': 'Bell Tree', 'D#2': 'Whistle', 'G#2': 'Agogo Low' },
+  },
+  orchestralPercussion: {
+    key: 'orchestralPercussion', name: 'Orchestral Percussion (Real)', blurb: 'A recorded concert bass drum, snare, field drum, toms, triangles, cymbals and mark tree: film scores, marches', color: '#7c2d12', category: 'Drums & Percussion', kind: 'drums', range: [36, 48],
+    samples: withRowGains(realKit('orchestral-percussion', { C1: 36, D1: 38, 'D#1': 39, F1: 41, 'F#1': 42, B1: 45, 'A#1': 46, D2: 48, 'C#2': 49, 'D#2': 51, 'G#2': 56 }), ORCHESTRAL_ROWS_DB), gain: 5.5,
+    rowLabels: { 'D#1': 'Rimshot', F1: 'Concert Tom Low', 'F#1': 'Triangle Muted', B1: 'Concert Tom High', 'A#1': 'Triangle', D2: 'Field Drum', 'C#2': 'Clash Cymbals', 'D#2': 'Suspended Cymbal', 'G#2': 'Mark Tree' },
+    hatsAsRecorded: true,
+  },
+  realBigDrums: {
+    key: 'realBigDrums', name: 'Big Drums (Real)', blurb: 'Recorded big drums struck with soft mallets, a deep kick and a rim click, four loudnesses, two takes each: trailers, battles, tribal builds', color: '#78350f', category: 'Drums & Percussion', kind: 'drums', range: [36, 48],
+    // (The kick on its own row, so a Pump still follows it; clicks on the kick's hoop and shell keep
+    // time on the hat rows, played as recorded; the crash and ride rows the orchestra's clash and
+    // suspended cymbals, so the Drummer's crashes aren't synthesized; the other rows play the
+    // synthesized hits, as on the other recorded kits)
+    samples: withRowGains(withRowsFrom(realKit('big-drums', { C1: 36, D1: 37, 'F#1': 42, 'A#1': 46, F1: 41, B1: 45, D2: 48 }), 'big-drums', 'orchestral-percussion', { 'C#2': 49, 'D#2': 51 }), BIG_DRUMS_ROWS_DB), gain: 7.6,
+    rowLabels: { D1: 'Rim Click', 'F#1': 'Hoop Click', 'A#1': 'Shell Click', F1: 'Big Drum Low', B1: 'Big Drum Mid', D2: 'Big Drum High', 'C#2': 'Clash Cymbals', 'D#2': 'Suspended Cymbal' },
+    hatsAsRecorded: true,
   },
 
 
@@ -1088,7 +1329,7 @@ export function canMoveClipBetween(source: InstrumentKey, target: InstrumentKey)
 
 /** Instruments grouped by category, in menu order. */
 /** The heading the retro instruments are listed under (see InstrumentDef.retro). */
-export const RETRO_CATEGORY: InstrumentCategory = 'Retro (1990s soundfonts)';
+export const RETRO_CATEGORY: InstrumentCategory = 'Retro';
 
 /** The group an instrument is listed under: its own, or Retro for the retro ones. */
 export const listedCategory = (def: InstrumentDef): InstrumentCategory => (def.retro ? RETRO_CATEGORY : def.category);
@@ -1144,8 +1385,10 @@ const SEATS: Partial<Record<InstrumentKey, Seat>> = {
   realViolin: { pan: -0.1, distance: 0.05 },
   realViola: { pan: 0.05, distance: 0.08 },
   realSoloCello: { pan: 0.2, distance: 0.1 },
+  realSoloCelloShort: { pan: 0.2, distance: 0.1 },
   realContrabass: { pan: 0.4, distance: 0.15 },
   realHarp: { pan: -0.55, distance: 0.35 },
+  realConcertHarp: { pan: -0.55, distance: 0.35 },
   realFlute: { pan: -0.15, distance: 0.45 },
   realFluteShort: { pan: -0.15, distance: 0.45 },
   realOboe: { pan: 0.1, distance: 0.45 },
@@ -1163,6 +1406,13 @@ const SEATS: Partial<Record<InstrumentKey, Seat>> = {
   realTubularBells: { pan: 0.3, distance: 0.75 },
   realGlockenspiel: { pan: 0.25, distance: 0.7 },
   realXylophone: { pan: 0.25, distance: 0.7 },
+  realCrotales: { pan: 0.25, distance: 0.7 },
+  realBowedVibraphone: { pan: 0.3, distance: 0.7 },
+  realTimpaniRolls: { pan: 0, distance: 0.75 },
+  realPercussionRolls: { pan: 0.1, distance: 0.75 },
+  realSwells: { pan: -0.1, distance: 0.75 },
+  orchestralPercussion: { pan: 0.05, distance: 0.75 },
+  realBigDrums: { pan: 0, distance: 0.75 },
   taiko: { pan: 0, distance: 0.6 },
   choir: { pan: 0, distance: 0.7 },
   realChoir: { pan: 0, distance: 0.7 },

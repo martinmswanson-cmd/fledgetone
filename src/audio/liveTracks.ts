@@ -12,7 +12,7 @@ import { INSTRUMENTS, isDrumKind } from './instrumentCatalog';
 import { barToTicks, getLiveTempo } from './transport';
 import type { PlayableNote, TrackInstrument } from './instruments';
 import type { NativeBus } from './presets/native';
-import type { AutomationPoint, DrumHit, Track, WamPlugin } from '../store/timelineTypes';
+import type { AutomationPoint, DrumHit, PeqBand, Track, WamPlugin } from '../store/timelineTypes';
 import { trackIntensityLevel, type IntensityCurve } from '../store/intensity';
 import { bounceStandIns, type LiveTrackView } from '../store/freeze';
 import { withSidechains } from '../store/sidechain';
@@ -22,10 +22,12 @@ import { TOTAL_BARS } from '../store/timelineTypes';
 import { audibleIds, busChain, busOf, liveSends, soloLit } from '../store/buses';
 import { compensateTracks } from './delayCompensation';
 import { roomsMaking } from './effects/roomIR';
+import { insertTailSeconds, movingFx } from './effectTails';
 import { compressorLatencyNow, measureCompressorLatency } from './compressorLatency';
 import { setMixDelay } from './latency';
 import { bendStamp } from './bendWindow';
 import { DELETE_FADE, mayBeHeard, retirePlan } from './letGoQuietly';
+import { pianoFeelOf } from './samplers/pianoFeel';
 
 /**
  * Live playback graph: one effects strip + one instrument per timeline track, kept in step
@@ -221,6 +223,7 @@ export function syncLiveTracks(tracks: Track[]): void {
       live.delete(id);
       intensityLevels.delete(id);
       awakeUntil.delete(id);
+      if (peqListen?.trackId === id) setPeqListen(null);
     }
   }
 
@@ -249,6 +252,8 @@ export function syncLiveTracks(tracks: Track[]): void {
       live.set(track.id, lt);
     } else if (lt.instrumentKey !== track.instrumentKey || lt.sampleUrl !== sampleKey(track)) {
       const hadBus = !!lt.instrument.clipBus;
+      // A band listened to was for the sound before: everything heard again
+      if (peqListen?.trackId === track.id) stopPeqListen();
       retireInstrument(track.id, lt);
       lt.instrument = liveInstrument(track.instrumentKey, lt.feed, trackInstrumentOptions(track));
       lt.instrumentKey = track.instrumentKey;
@@ -266,7 +271,7 @@ export function syncLiveTracks(tracks: Track[]): void {
       lt.instrument.setBass808?.(track.bass808);
       lt.instrument.setGlide?.(track.glide);
       lt.instrument.setSubLayer?.(track.subLayer);
-      lt.instrument.setFeel?.(track.ring, track.breathe);
+      lt.instrument.setFeel?.(track.ring, track.breathe, pianoFeelOf(track));
       lt.instrument.setRack?.(track.rack);
       lt.instrument.setMulti?.(track.multi);
       lt.instrument.setDrumDesign?.(track.drumDesign);
@@ -372,6 +377,47 @@ export function liveTrackSpectrum(trackId: string, out: Float32Array): number {
   return live.get(trackId)?.strip.spectrum(out) ?? 0;
 }
 
+/** A track's spectrum as its sound comes in, before its effects (the Pro EQ's Pre view); like liveTrackSpectrum. */
+export function liveTrackInputSpectrum(trackId: string, out: Float32Array): number {
+  return live.get(trackId)?.strip.inputSpectrum(out) ?? 0;
+}
+
+/**
+ * The Pro EQ's band listen (see the strip's listenPeq): which track's band is heard alone now,
+ * live only and never saved. It stops on Stop or Pause, when the band is let go in the editor or
+ * the editor closes, and when the track goes or changes instrument.
+ */
+let peqListen: { trackId: string; index: number } | null = null;
+const peqListenWatchers = new Set<() => void>();
+const setPeqListen = (next: { trackId: string; index: number } | null) => {
+  if (peqListen?.trackId === next?.trackId && peqListen?.index === next?.index) return;
+  peqListen = next;
+  peqListenWatchers.forEach((w) => w());
+};
+
+/** Hear only band `index` (`band`, as it's set now) of a track's Pro EQ; `band` null: the whole track again. */
+export function listenPeqBand(trackId: string, band: PeqBand | null, index = -1): void {
+  if (peqListen && peqListen.trackId !== trackId) live.get(peqListen.trackId)?.strip.listenPeq(null);
+  live.get(trackId)?.strip.listenPeq(band);
+  setPeqListen(band ? { trackId, index } : peqListen?.trackId === trackId ? null : peqListen);
+}
+
+/** Stop any band listen. */
+export function stopPeqListen(): void {
+  if (!peqListen) return;
+  live.get(peqListen.trackId)?.strip.listenPeq(null);
+  setPeqListen(null);
+}
+
+/** The band heard alone now (track and band index), or null. */
+export const peqListening = (): { trackId: string; index: number } | null => peqListen;
+
+/** Hear of band listen starting, moving or stopping; returns a function that stops listening. */
+export function onPeqListen(watcher: () => void): () => void {
+  peqListenWatchers.add(watcher);
+  return () => peqListenWatchers.delete(watcher);
+}
+
 /** A track's sound now (its last samples, after its fader) into `out`; how many, or 0 if the track isn't live or is resting. */
 export function liveTrackWaveform(trackId: string, out: Float32Array): number {
   return live.get(trackId)?.strip.waveform(out) ?? 0;
@@ -418,11 +464,15 @@ const awakeUntil = new Map<string, number>();
 const HELD_SECONDS = 30;
 /**
  * Seconds a track is kept awake after its last note ends: for its release, and longer for its
- * echoes, or a plugin's own (a bell model rings on, a synth may have its own delay)
+ * echoes, or a plugin's own (a bell model rings on, a synth may have its own delay). A Reverb's
+ * room longer than that (a hall or a church at a long decay, a pre-delay in time with a slow
+ * song) is waited out as the export waits for it (effectTails.ts), with a little more for the release.
  */
 const tailOf = (lt: LiveTrack) => {
-  const fx = lt.applied?.fx;
-  return fx?.reverb.on || fx?.echo.on || fx?.chorus.on || lt.applied?.plugin || lt.applied?.pluginFx?.length ? 14 : 6;
+  const t = lt.applied;
+  const fx = t?.fx;
+  const tail = fx?.reverb.on || fx?.echo.on || fx?.chorus.on || t?.plugin || t?.pluginFx?.length ? 14 : 6;
+  return t && fx?.reverb.on ? Math.max(tail, insertTailSeconds({ reverb: fx.reverb }, stripTempo, 60, movingFx(t)) + 2) : tail;
 };
 let sleepTimer = 0;
 

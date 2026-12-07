@@ -1,5 +1,13 @@
 import guideMarkdown from '../../GUIDE.md?raw';
 import { openArrange } from '../components/timeline/arrangeDialogStore';
+import { openSplitHands } from '../components/timeline/splitHandsDialogStore';
+import { splitHandsBlocked } from '../store/splitHandsActions';
+import { openOrchestrate } from '../components/timeline/orchestrateDialogStore';
+import { orchestrateBlocked } from '../store/orchestrateActions';
+import { openBreathe } from '../components/timeline/breatheDialogStore';
+import { openGlissando } from '../components/timeline/glissandoDialogStore';
+import { glissBlocked } from '../store/glissandoActions';
+import { isPitched } from '../store/keyChange';
 import { suggestBlock } from '../store/speedUpActions';
 import { INSTRUMENTS, INSTRUMENT_KEYS, isAudioKind, isDropKind, isMixKind } from '../audio/instrumentCatalog';
 import type { InstrumentKey } from '../audio/instrumentCatalog';
@@ -118,6 +126,22 @@ const TOOLS: Item[] = [
     if (!clip) return 'Record or drop a vocal onto the timeline first: then right-click it, Tune vocal…';
     ui().setTuneClip(clip.id);
   } },
+  { title: 'Split hands', keywords: 'split hands left hand right hand lh rh piano keys two tracks separate bass treble', detail: "A piano part's left hand onto its own track, with the same sound (right-click a clip: Split hands…).", run: () => {
+    const selected = timeline().clips.filter((c) => c.isSelected && !c.audio);
+    const clip = selected.find((c) => !splitHandsBlocked(c.id)) ?? selected[0];
+    if (!clip) return 'Select a piano or keys clip first (or right-click one and choose Split hands…).';
+    const blocked = splitHandsBlocked(clip.id);
+    if (blocked) return blocked;
+    openSplitHands(clip.id);
+  } },
+  { title: 'Orchestrate', keywords: 'orchestrate orchestra orchestration arrange strings brass woodwinds horn flute violins cellos sections voices piano sketch film score', detail: 'A piano sketch spread across string, brass or woodwind sections on new tracks (right-click a clip: Orchestrate…).', run: () => {
+    const selected = timeline().clips.filter((c) => c.isSelected && !c.audio);
+    const clip = selected.find((c) => !orchestrateBlocked(c.id)) ?? selected[0];
+    if (!clip) return 'Select a piano or keys clip first (or right-click one and choose Orchestrate…).';
+    const blocked = orchestrateBlocked(clip.id);
+    if (blocked) return blocked;
+    openOrchestrate(clip.id);
+  } },
   { title: 'Versions', keywords: 'versions history go back earlier restore undo lost work recover autosave backup previous ago', detail: 'Go back to how a song was earlier: this browser keeps versions as you work (File › Versions…).', run: () => ui().setDialog('versions') },
   { title: 'FMOD / Wwise package', keywords: 'fmod wwise middleware audio engine export package studio waapi event switch container rtpc unreal', detail: 'The game music laid out for FMOD Studio or Wwise, with scripts that build it there.', run: () => ui().setDialog('engines') },
   { title: 'Transition matrix', keywords: 'transition transitions matrix fill riser impact crossfade stinger bridge state switch from to', detail: 'How each game state hands over to each other one (Game preview).', run: () => ui().setDialog('game') },
@@ -216,6 +240,7 @@ const SETTINGS: Item[] = [
     if (await press('button[title^="Fit to time"]')) await press('[aria-label="What to fit"] button:last-child');
   } },
   { title: 'Fit tempo to a time', keywords: 'fit duration seconds length video tempo', detail: 'Set the tempo so the loop, the song or some bars last a given time.', run: async () => void (await press('button[title^="Fit to time"]')) },
+  { title: 'Breathe', keywords: 'breathe rubato tempo phrase ritardando rit slow down push pull expressive piano cinematic felt v dip ease', detail: 'The tempo eases into each phrase end and picks up after, as a pianist playing rubato does. One undo step.', run: openBreathe },
   { title: 'Swing', keywords: 'swing shuffle groove triplet feel', run: show('[aria-label="Swing"]') },
   { title: 'Listening volume', keywords: 'master volume listening output level loud quiet speakers headphones', detail: 'How loud you hear the song. It never changes an export.', run: show('[aria-label="Listening volume"]') },
   { title: 'Loudness meter', keywords: 'loudness lufs true peak meter level streaming', run: masterPanel('loudness') },
@@ -234,7 +259,7 @@ const SETTINGS: Item[] = [
   { title: 'Filter', keywords: 'filter lowpass highpass bandpass cutoff resonance sweep', run: trackPanel('Filter') },
   { title: 'Lo-fi', keywords: 'lofi lo fi bitcrusher bit crush crusher 8 bit tape wow vinyl dusty grit', run: trackPanel('Lo-fi') },
   { title: 'Delay (insert)', keywords: 'delay echo ping pong pingpong repeat dotted eighth slapback tape echo insert', detail: "Echoes in time with the song, on the track itself (or on a return).", run: trackPanel('Delay') },
-  { title: 'Reverb (insert)', keywords: 'reverb room hall plate space ambience tail decay predelay insert', detail: 'A room of the track’s own (or a return’s), apart from the shared master reverb.', run: trackPanel('Reverb') },
+  { title: 'Reverb (insert)', keywords: 'reverb room hall plate chamber church studio space ambience tail decay predelay sync tempo insert', detail: 'A room of the track’s own (or a return’s), apart from the shared master reverb.', run: trackPanel('Reverb') },
   { title: 'Gate (stutter)', keywords: 'gate trance gate stutter chop chopper tremolo rhythmic', run: trackPanel('Gate') },
   { title: 'Pump (sidechain)', keywords: 'pump sidechain ducking kick duck', run: trackPanel('Pump') },
   { title: 'Reverb and delay sends', keywords: 'reverb delay echo send space wet', run: trackPanel('sends') },
@@ -275,6 +300,16 @@ const SETTINGS: Item[] = [
   { title: 'Step sequencer', keywords: 'steps step sequencer grid drum pattern piano roll', run: pianoRoll('steps') },
   { title: 'Ghost notes', keywords: 'ghost notes other tracks piano roll', run: pianoRoll('ghosts') },
   { title: 'Wobble rate', keywords: 'wobble dubstep lfo rate piano roll', run: pianoRoll('wobble') },
+  { title: 'Glissando (harp, piano, bells)', keywords: 'glissando gliss sweep harp piano bells run scale chord white keys flourish piano roll', detail: 'A quick sweep of notes into a note, in key, landing on the beat. Opens on the clip in the piano roll, or the selected clip.', run: () => {
+    const s = timeline();
+    const clip = s.clips.find((c) => c.id === s.editingClipId) ?? s.clips.find((c) => c.isSelected && !c.audio);
+    if (!clip || clip.audio) return 'Open a clip of notes in the piano roll (or select one) first, then search again.';
+    const key = s.tracks.find((t) => t.id === clip.trackId)?.instrumentKey;
+    if (!key || isMixKind(key) || !isPitched(key)) return 'A glissando needs a pitched instrument (a harp, piano, bells...): pick a clip on one.';
+    const blocked = glissBlocked(key);
+    if (blocked) return blocked;
+    openGlissando(clip.id);
+  } },
 ];
 
 function instrumentEntry(key: InstrumentKey): PaletteEntry {

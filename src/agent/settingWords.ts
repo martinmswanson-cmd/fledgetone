@@ -21,6 +21,7 @@ export const INSERT_LABELS: Readonly<Record<string, string>> = {
   mbc: 'Multiband compressor',
   saturate: 'Saturation',
   monoLow: 'Mono bass',
+  utility: 'Utility',
   bassDrive: 'Bass Drive',
 };
 
@@ -60,6 +61,10 @@ const SETTING_WORDS: Readonly<Record<string, string>> = {
   pingPong: 'ping-pong',
   decay: 'decay',
   preDelay: 'pre-delay',
+  preSync: 'pre-delay in time',
+  roomStyle: 'room',
+  // (the Reverb's recording of a real room, not its designed one: two settings, two names)
+  room: 'recorded room',
   timing: 'timing',
   dynamics: 'dynamics',
   pitch: 'pitch',
@@ -80,6 +85,12 @@ const SETTING_WORDS: Readonly<Record<string, string>> = {
   monoBass: 'mono bass',
   softness: 'softness',
   ceiling: 'ceiling',
+  gain: 'gain',
+  width: 'width',
+  mono: 'mono',
+  flipL: 'left polarity flip',
+  flipR: 'right polarity flip',
+  swap: 'left and right swap',
 };
 
 /**
@@ -96,6 +107,8 @@ const CHOICE_WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> =
   character: { tube: 'warm tube', hard: 'hard clip', fold: 'fold', crush: 'bitcrush' },
   target: { streaming: 'streaming (-14 LUFS)', loud: 'loud (-9 LUFS)', club: 'club (-6 LUFS)' },
   glue: { standard: 'standard', gentle: 'gentle', punchy: 'punchy', tight: 'tight', off: 'off' },
+  roomStyle: { chamber: 'Chamber', hall: 'Hall', plate: 'Plate', church: 'Church', studio: 'Studio' },
+  preSync: { '1/64': '1/64', '1/32': '1/32', '1/16': '1/16', '1/8': '1/8' },
 };
 
 /** `table`'s own entry for `key` (never a name every object has: "toString", "constructor"). */
@@ -111,6 +124,15 @@ export function valueWord(key: string, value: unknown): string | null {
   const word = typeof value === 'string' || (typeof value === 'number' && key === 'slope') ? own(own(CHOICE_WORDS, key), String(value)) : undefined;
   return word ?? plainToken(value);
 }
+
+/** A setting left unset, as the inserts show it (the Reverb's room is a chamber, its pre-delay in milliseconds). */
+const UNSET_WORDS: Readonly<Record<string, string>> = {
+  roomStyle: 'Chamber',
+  preSync: 'off',
+};
+
+/** A setting with no value in words: what the insert shows for it ("Chamber" for an unset room), else "none". */
+export const unsetWord = (key: string): string => own(UNSET_WORDS, key) ?? 'none';
 
 /** An insert's name: "Delay" for echo, "Mono bass" for monoLow. */
 export const insertLabel = (key: string): string => own(INSERT_LABELS, key) ?? plainKey(key) ?? 'insert';

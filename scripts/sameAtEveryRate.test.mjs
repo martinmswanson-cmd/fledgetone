@@ -238,9 +238,11 @@ test('a room lasts as long and is as loud at every rate: its energy below 16 kHz
     ['hall 2.4', (rate) => R.roomChannels('hall', 2.4, rate), R.roomSeconds('hall', 2.4)],
     ['stage', (rate) => R.stageChannels(rate), 0.9],
     ['Reverb insert 2.2', (rate) => R.insertRoomChannels(2.2, rate), R.roomSeconds(R.INSERT_ROOM, 2.2)],
+    ['Reverb insert church 4.5', (rate) => R.insertRoomChannels(4.5, rate, 'church'), R.roomSeconds('church', 4.5)],
+    ['Reverb insert plate 1.2', (rate) => R.insertRoomChannels(1.2, rate, 'plate'), R.roomSeconds('plate', 1.2)],
   ]) {
     const ref = below(at(44100), 44100);
-    if (name !== 'stage' && name !== 'Reverb insert 2.2') assert.ok(Math.abs(energy(at(44100)) - 1) < 1e-4, name);
+    if (name !== 'stage' && !name.startsWith('Reverb insert')) assert.ok(Math.abs(energy(at(44100)) - 1) < 1e-4, name);
     for (const rate of RATES) {
       const room = at(rate);
       assert.equal(room[0].length, Math.round(seconds * rate), `${name} at ${rate}: length`);
@@ -498,7 +500,7 @@ test('live, no room is made at once: the song reverb, a Reverb insert and the fi
   const space = source('effects/spaceFx.ts');
   // (A designed room at once in an export, a little at a time live; a recorded one, decoded before
   // an export builds its graph: prepareRecordedRooms)
-  assert.match(space, /if \(offline\) play\(reverbImpulse\(raw, d\), false\);\s*else\s*void reverbImpulseSoon\(raw, d\)/);
+  assert.match(space, /if \(offline\) play\(reverbImpulse\(raw, d, st\), false\);\s*else\s*void reverbImpulseSoon\(raw, d, st\)/);
   assert.match(space, /const source = recordedReady\.get\(/);
   assert.ok(source('exportWav.ts').indexOf('await prepareRecordedRooms(') < source('exportWav.ts').indexOf('graph = await withContext(context, () => buildGraph(context));'));
   // ...and its first tail comes in through a gate, not all at once

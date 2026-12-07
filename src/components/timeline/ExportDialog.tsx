@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { countedRender } from '../../audio/renderBusy';
 import { useVideoStore } from '../../store/videoStore';
 import { Download, Loader2 } from 'lucide-react';
-import { songMeterOf, useSongMeter, useTimelineStore } from '../../store/timelineStore';
+import { masterFxOf, songMeterOf, useSongMeter, useTimelineStore } from '../../store/timelineStore';
 import { safeFileName } from '../../store/project';
 import {
   audibleTracks,
@@ -378,9 +378,11 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const roomStyle = useTimelineStore((s) => s.masterRoomStyle);
   // (A recorded room's length, once it's known, sets the reverb's ring-out)
   const roomLength = useSoundLibrary((s) => (room ? s.metas[room]?.seconds : undefined));
+  const shimmer = useTimelineStore((s) => s.masterShimmer);
+  // (masterFxOf, as live playback and every other render build it: the Lush room's shimmer too)
   const masterFx = useMemo(
-    () => ({ reverbDecay, delayTime, delayFeedback, ...(room ? { room } : {}), ...(roomStyle !== 'hall' ? { roomStyle } : {}) }),
-    [reverbDecay, delayTime, delayFeedback, room, roomStyle]
+    () => masterFxOf({ masterReverbDecay: reverbDecay, masterDelayTime: delayTime, masterDelayFeedback: delayFeedback, masterReverbRoom: room, masterRoomStyle: roomStyle, masterShimmer: shimmer }),
+    [reverbDecay, delayTime, delayFeedback, room, roomStyle, shimmer]
   );
   const startBar = range === 'song' ? 1 : loop.inBar;
   const endBar = range === 'song' ? songEnd : loop.outBar;

@@ -108,6 +108,9 @@ pub const RANDOM_CYCLE_BEATS: &[f64] = &[0.0, 4.0, 8.0, 16.0];
 pub const MODES: &[&str] = &["Poly", "Mono", "Legato"];
 pub const SUB_OCTAVES: &[&str] = &["−1 octave", "−2 octaves"];
 pub const PHASER_MODES: &[&str] = &["Phaser", "Flanger"];
+/// How many notes can sound at once in Poly ("Polyphony"), and the count each option means
+pub const POLYPHONIES: &[&str] = &["8 notes", "12 notes", "16 notes"];
+pub const POLYPHONY_NOTES: &[usize] = &[8, 12, 16];
 
 /// How many places each list keeps (its room to grow)
 const fn choice(names: &'static [&'static str], cap: usize) -> Kind {
@@ -136,6 +139,7 @@ const GLIDE_RATE_K: Kind = choice(GLIDE_RATES, 8);
 const GLIDE_CURVE_K: Kind = choice(GLIDE_CURVES, 8);
 const PENV_CURVE_K: Kind = choice(PENV_CURVES, 8);
 const RANDOM_CYCLE_K: Kind = choice(RANDOM_CYCLES, 8);
+const POLYPHONY_K: Kind = choice(POLYPHONIES, 8);
 const SECONDS: Kind = Kind::Log { min: 0.005, max: 10.0, unit: " s" };
 
 const fn pr(name: &'static str, kind: Kind, default: f32) -> Param {
@@ -400,6 +404,12 @@ const RANGE_P: [Param; 2] = [
     // 100 % as slow as at middle C
     pr("Detune key tracking", Kind::Percent, 0.5),
 ];
+// ---------- added for more voices (after "Detune key tracking") ----------
+const VOICES_P: [Param; 1] = [
+    // How many notes can sound at once in Poly: a long pad or a harp's arpeggio with a long
+    // release rings on under the next notes, and at 8 the oldest ones were cut short to make room
+    pr("Polyphony", POLYPHONY_K, 2.0),
+];
 
 /// What a parameter added later is set to when an older saved sound (one with fewer values)
 /// loads, where that differs from its default: the old sound, exactly. (The sub went through the
@@ -408,7 +418,11 @@ const RANGE_P: [Param; 2] = [
 /// note's random values came from its step and its pitch before "Random by step".)
 /// (Before the keyboard-range work, a wavetable stepped from one octave level to the next, a
 /// note's random start followed its pitch and the detune was the same in cents on every note.)
-const LEGACY: &[(&str, f32)] = &[("Sub path", 0.0), ("Mono restart", 0.0), ("Mono below", 120.0), ("Random by step", 0.0), ("Even keyboard", 0.0), ("Detune key tracking", 0.0)];
+/// (Before "Polyphony", eight notes sounded at once at most.)
+const LEGACY: &[(&str, f32)] = &[
+    ("Sub path", 0.0), ("Mono restart", 0.0), ("Mono below", 120.0), ("Random by step", 0.0), ("Even keyboard", 0.0), ("Detune key tracking", 0.0),
+    ("Polyphony", 0.0),
+];
 
 /// Every group, in order: its place in the list is where it starts
 const GROUPS: &[&[Param]] = &[
@@ -420,7 +434,7 @@ const GROUPS: &[&[Param]] = &[
     &MATRIX2[0], &MATRIX2[1], &MATRIX2[2], &MATRIX2[3], &MATRIX2[4], &MATRIX2[5], &MATRIX2[6], &MATRIX2[7],
     &SLOT_MORE[0], &SLOT_MORE[1], &SLOT_MORE[2], &SLOT_MORE[3], &SLOT_MORE[4], &SLOT_MORE[5], &SLOT_MORE[6], &SLOT_MORE[7],
     &SLOT_MORE[8], &SLOT_MORE[9], &SLOT_MORE[10], &SLOT_MORE[11], &SLOT_MORE[12], &SLOT_MORE[13], &SLOT_MORE[14], &SLOT_MORE[15],
-    &DRIVE_MORE, &PLAY_MORE, &RANGE_P,
+    &DRIVE_MORE, &PLAY_MORE, &RANGE_P, &VOICES_P,
 ];
 
 /// Where each group starts in the full list (tests::indices_name_their_parameters checks them)
@@ -519,7 +533,11 @@ pub const RANDOM_BY_STEP: usize = SUB_PATH + 7;
 pub const COUNT_V2: usize = RANDOM_BY_STEP + 1;
 pub const EVEN_KEYS: usize = COUNT_V2;
 pub const DETUNE_KEY: usize = COUNT_V2 + 1;
-pub const COUNT: usize = DETUNE_KEY + 1;
+/// How many parameters there were before "Polyphony" (saved sounds with this many values play
+/// eight notes at once at most: see `legacy`)
+pub const COUNT_V3: usize = DETUNE_KEY + 1;
+pub const POLYPHONY: usize = COUNT_V3;
+pub const COUNT: usize = POLYPHONY + 1;
 
 /// Matrix slot `n`'s (0 to 15) source, target and amount; and its curve and via
 pub const fn slot_base(n: usize) -> usize {
@@ -769,7 +787,7 @@ mod tests {
             (PRE_SHAPER, "Pre drive type"), (DRIVE_TONE, "Drive tone"), (BAND_SHAPER, "Band drive type"), (BAND_HIGH_AMT, "Band high amount"),
             (SUB_PATH, "Sub path"), (GLIDE_MODE, "Glide mode"), (PENV_CURVE, "Pitch envelope curve"),
             (MONO_RESTART, "Mono restart"), (MONO_BELOW, "Mono below"), (RANDOM_BY_STEP, "Random by step"),
-            (EVEN_KEYS, "Even keyboard"), (DETUNE_KEY, "Detune key tracking"),
+            (EVEN_KEYS, "Even keyboard"), (DETUNE_KEY, "Detune key tracking"), (POLYPHONY, "Polyphony"),
         ];
         assert_eq!(COUNT_V1, 215, "the first version's parameters");
         for (i, name) in check {
@@ -805,5 +823,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn older_sounds_play_eight_notes_and_new_ones_sixteen() {
+        let k = param(POLYPHONY).kind;
+        assert_eq!(POLYPHONIES.len(), POLYPHONY_NOTES.len());
+        assert_eq!(POLYPHONY_NOTES[k.value(defaults()[POLYPHONY]) as usize], 16, "a new sound");
+        for count in [COUNT_V1, COUNT_V2, COUNT_V3] {
+            let mut v = defaults();
+            legacy(&mut v, count);
+            assert_eq!(POLYPHONY_NOTES[k.value(v[POLYPHONY]) as usize], 8, "saved with {count} values");
+        }
+        // (A sound saved with it keeps its own)
+        let mut v = defaults();
+        v[POLYPHONY] = k.normal(1.0);
+        legacy(&mut v, COUNT);
+        assert_eq!(k.display(v[POLYPHONY]), "12 notes");
     }
 }

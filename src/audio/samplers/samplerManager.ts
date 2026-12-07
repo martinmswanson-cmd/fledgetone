@@ -18,12 +18,14 @@ import { alwaysStereo, keepActive, nativeContextOf, nativeInputOf } from '../nat
 import { foldToMono, isDualMono, keptLength, lengthenSustain, levelOutline, OUTLINE_STEP, planRingOn, planSustain, removeDc, RING_MOST, ringOn } from './recordingMaths';
 import { chooseNoteToSteal, noteLevelNow } from './noteStealing';
 import { blendFor, correlationOf, layerBlend } from './layerBlend';
-import { expressiveCutoff, OPEN_CUTOFF } from './velocityTone';
+import { expressiveCutoff, noteAttack, OPEN_CUTOFF, QUICK_ATTACK } from './velocityTone';
+import { isPlainFeel, isRecordedPiano, mechanicsGain, MIC_STAGES, pianoAttack, pianoLevel, PUNCH_TC, punchAt, softPedalCutoff, type PianoFeel, type PianoMic } from './pianoFeel';
 import { decodedBytes, decodedOf, setDecodedBytes } from './setSizes';
 import { BLEND_ZONE, chooseExportDecodes, COPY_SEMITONES, decodeRateOf, OVERSAMPLE, indexRecordings, layerOf, layersInReach, lowMemoryDevice, neededPitches, neededSamples, quickLayer, quickSamples, songNotesByInstrument, SPARSE_QUICK, STRETCH_SEMITONES } from './songSamples';
 import type { RecordingIndex, SongNotes, TrackPlan } from './songSamples';
 import { clearCopies, copyBytes, copySet, dropCopy, forgetCopiesOf, makeCopy, onCopyMade, setCopyCap, type CopySet, type CopyWish } from './pitchedCopies';
 import { stretchOutline } from './resampler';
+import { holdAction, parkedToLetGo, sharedKey } from './exportSongs';
 import { createBendTimeline } from '../bendTimeline';
 import { maxOf } from '../../support/minMax';
 import { keepOn } from '../keepOn';
@@ -52,8 +54,10 @@ import { blendEdge, loudnessOf, outerTwo, takeOf, wheelLoudness } from '../takeT
  * brighter, for twice the memory. Live playback decodes at its own rate on a device with little
  * memory, and for the big sets (see oversampledLive, which also load only what's asked for); a
  * file export decodes what the song plays at twice its rate within a budget (planExport), and a
- * render the app plays itself (a freeze, a preview) the live recordings. Everything that counts
- * samples uses the buffer's own sampleRate, never the context's.
+ * render the app plays itself (a freeze, a preview) the live recordings. An export's recordings
+ * are its song's alone (exportSongs.ts): one started straight after another song's plans and
+ * spends its budget as it would exported alone. Everything that counts samples uses the buffer's
+ * own sampleRate, never the context's.
  *
  * A note between two recordings (or a release sound, or a recorded kit's open hat) plays a copy
  * of its recording re-pitched ahead with a windowed sinc (pitchedCopies.ts), at a rate of exactly
@@ -108,7 +112,7 @@ const namesOf = (source: SampleSource) => [...Object.keys(source.samples), ...Ob
 function newLoading(key: InstrumentKey, rate: number, live: boolean, oversample = true): Loading {
   const source = INSTRUMENTS[key].samples!;
   const names = namesOf(source);
-  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexRecordings(names, midiOfNote, source.layers ?? [1]), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
+  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexRecordings(names, midiOfNote, source.layers ?? [1], !!source.releases?.exact), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
 }
 
 /** The instrument's loading state for live playback (made empty the first time). */
@@ -157,9 +161,13 @@ const LOW_MEMORY_EXPORT_COPY_BYTES = 64e6;
  * while an export at that rate holds them (holdRecordingsAt), with how it plays each instrument
  * (`plans`, chosen once in songSampleLoads) and how many of its holds are files'. Only what the
  * export's songs need is decoded, from the kept compressed files; nothing here updates the
- * loading badges or fills in the background.
+ * loading badges or fills in the background. They belong to one song (`song`, see
+ * exportSongs.ts): another song's export puts them aside and starts its own, so what one song
+ * left held never changes how another plans or spends its budget.
  */
 interface RateEntry {
+  /** The song they're for (songKey) */
+  song: string;
   loadings: Partial<Record<InstrumentKey, Loading>>;
   plans: Map<InstrumentKey, RatePlan>;
   holds: number;
@@ -170,19 +178,39 @@ interface RateEntry {
   copied: WeakMap<AudioBuffer, Set<string>>;
   made: Array<[AudioBuffer, string]>;
 }
+/** The recordings the renders at each rate use now (or last used): the song rendering there. */
 const atRate = new Map<number, RateEntry>();
-/** How long an export's recordings stay after its last render lets go (the next stem or take uses them again). */
+/**
+ * Other songs' recordings at each rate, put aside when a different song's export started (oldest
+ * first): kept for that song's next export within RATE_KEEP_MS, only while they and the song
+ * rendering fit in EXPORT_DECODE_BYTES together (see makeRoom). Never counted in the rendering
+ * song's own budget, and never played by it.
+ */
+const parked = new Map<number, RateEntry[]>();
+/** How long an export's recordings stay after its last render lets go (the next stem or take, or the same song exported again, uses them again). */
 const RATE_KEEP_MS = 10000;
+/** Renders that say no song (each a song of its own). */
+let unnamedSongs = 0;
 
 /**
- * A render at `rate` is rendering: until the returned function is called, its instruments play
- * recordings decoded for its rate (where the live ones aren't), so no note is resampled on the
- * way, at twice it for a file (`recordings`, see RenderRecordings). Holds overlap (the parts of a
- * mix, stems); the recordings go a little after the last.
+ * A render at `rate` of song `song` (songKey: its tracks, clips and tempo) is rendering: until the
+ * returned function is called, its instruments play recordings decoded for its rate (where the
+ * live ones aren't), so no note is resampled on the way, at twice it for a file (`recordings`, see
+ * RenderRecordings). Holds of the same song overlap or follow each other (the parts of a mix,
+ * stems, the same song exported again) and share them; the recordings go a little after the last.
+ * Another song's render starts from its own (see exportSongs.ts holdAction): the ones held are put
+ * aside, kept while there's room, so its export comes out exactly as it would exported alone.
  */
-export function holdRecordingsAt(rate: number, recordings: RenderRecordings = 'file'): () => void {
+export function holdRecordingsAt(rate: number, recordings: RenderRecordings = 'file', song = `unnamed:${++unnamedSongs}`): () => void {
   let entry = atRate.get(rate);
-  if (!entry) atRate.set(rate, (entry = { loadings: {}, plans: new Map(), holds: 0, files: 0, copyBytes: 0, copied: new WeakMap(), made: [] }));
+  const action = holdAction(entry, song);
+  // (two songs' renders at once: they share, and the recordings are neither's afterwards)
+  if (entry && action === 'share') entry.song = sharedKey(entry.song, song);
+  if (!entry || action === 'switch') {
+    if (entry) park(rate, entry);
+    entry = unpark(rate, song) ?? { song, loadings: {}, plans: new Map(), holds: 0, files: 0, copyBytes: 0, copied: new WeakMap(), made: [] };
+    atRate.set(rate, entry);
+  }
   const held = entry;
   held.holds++;
   const file = recordings === 'file';
@@ -195,14 +223,69 @@ export function holdRecordingsAt(rate: number, recordings: RenderRecordings = 'f
     if (file) held.files--;
     if (--held.holds > 0) return;
     held.timer = setTimeout(() => {
-      if (held.holds > 0 || atRate.get(rate) !== held) return;
-      atRate.delete(rate);
-      // ...and the re-pitched copies its renders made (live playback makes its own as it needs them)
-      // (a copy of a recording live playback has is kept for it, unless it's only the start of one: live playback never asks for those)
-      for (const [source, key] of held.made) if (!liveRecordings.has(source) || isHeadCopy(key)) dropCopy(source, key);
-      for (const [id, ref] of decoded) if (!ref.deref()) decoded.delete(id);
+      if (held.holds === 0) letGo(rate, held);
     }, RATE_KEEP_MS);
   };
+}
+
+/** Let go of a song's recordings at `rate` (whether in use there last, or put aside), and the re-pitched copies its renders made. */
+function letGo(rate: number, entry: RateEntry): void {
+  clearTimeout(entry.timer);
+  if (atRate.get(rate) === entry) atRate.delete(rate);
+  const aside = parked.get(rate);
+  const at = aside?.indexOf(entry) ?? -1;
+  if (at >= 0) aside!.splice(at, 1);
+  // (live playback makes its own copies as it needs them; one of a recording live playback has is
+  // kept for it, unless it's only the start of one: live playback never asks for those)
+  for (const [source, key] of entry.made) if (!liveRecordings.has(source) || isHeadCopy(key)) dropCopy(source, key);
+  entry.made = [];
+  entry.loadings = {};
+  for (const [id, ref] of decoded) if (!ref.deref()) decoded.delete(id);
+}
+
+/**
+ * Put a song's recordings at `rate` aside (another song's export starts there): kept for its next
+ * export while there's room (see makeRoom), never on a device with little memory.
+ */
+function park(rate: number, entry: RateEntry): void {
+  if (atRate.get(rate) === entry) atRate.delete(rate);
+  if (LOW_MEMORY) return letGo(rate, entry);
+  let aside = parked.get(rate);
+  if (!aside) parked.set(rate, (aside = []));
+  aside.push(entry);
+}
+
+/** A song's recordings at `rate`, if they were put aside and are still kept, taken back. */
+function unpark(rate: number, song: string): RateEntry | undefined {
+  const aside = parked.get(rate);
+  const at = aside?.findIndex((e) => e.song === song) ?? -1;
+  if (at < 0) return undefined;
+  const [entry] = aside!.splice(at, 1);
+  return entry;
+}
+
+/** About how many bytes a song's recordings at a rate take: its own decodes and the copies counted to it. */
+function entryBytes(entry: RateEntry): number {
+  const seen = new Set<AudioBuffer>();
+  return Object.values(entry.loadings).reduce((n, l) => n + bytesOf(l, seen), entry.copyBytes);
+}
+
+/**
+ * Let go of the recordings put aside at `rate` (the oldest first) until they and the song
+ * rendering there (with `more` bytes it's about to decode) fit in EXPORT_DECODE_BYTES together.
+ */
+function makeRoom(rate: number, more = 0): void {
+  const aside = parked.get(rate);
+  if (!aside?.length) return;
+  const active = atRate.get(rate);
+  const n = parkedToLetGo((active ? entryBytes(active) : 0) + more, aside.map(entryBytes), EXPORT_DECODE_BYTES);
+  for (const entry of aside.slice(0, n)) letGo(rate, entry);
+}
+
+/** About how many bytes the recordings exports hold at `rate` (the song rendering there's and those put aside): for the checks. */
+export function exportHeldBytes(rate: number): number {
+  const active = atRate.get(rate);
+  return (active ? entryBytes(active) : 0) + (parked.get(rate) ?? []).reduce((n, e) => n + entryBytes(e), 0);
 }
 
 /**
@@ -229,7 +312,7 @@ function loadingAt(key: InstrumentKey, rate: number, offline = true): Loading {
  *   while they fit in EXPORT_DECODE_BYTES with what the export already decodes; at the live rate
  *   the live ones rather than a copy at the same rate; past the budget, the live ones.
  */
-function planExport(entry: RateEntry, rate: number, needs: ReadonlyArray<readonly [InstrumentKey, Iterable<string>, number]>): void {
+function planExport(entry: RateEntry, rate: number, needs: ReadonlyArray<readonly [InstrumentKey, Iterable<string>, number]>): number {
   const atLive = rate === liveRate();
   const file = entry.files > 0;
   const costs: Array<[InstrumentKey, number]> = [];
@@ -245,12 +328,15 @@ function planExport(entry: RateEntry, rate: number, needs: ReadonlyArray<readonl
   let spent = 0;
   for (const [key, l] of Object.entries(entry.loadings) as Array<[InstrumentKey, Loading]>) spent += decodedBytes(l.source, l.have.keys(), entry.plans.get(key) === 'twice' ? decodeRateOf(rate) : rate);
   const times = chooseExportDecodes(costs, Math.max(0, EXPORT_DECODE_BYTES - spent), file ? OVERSAMPLE : 1);
-  for (const [key] of costs) {
+  let planned = 0;
+  for (const [key, cost] of costs) {
     const t = times.get(key) ?? 0;
     // (a playback render at another rate decodes at it, never twice; at the live rate a copy at the same rate is no better than the live ones)
     const plan: RatePlan = t === 2 ? 'twice' : t === 1 && !atLive ? 'once' : 'live';
     entry.plans.set(key, plan);
+    if (plan !== 'live') planned += t * cost;
   }
+  return planned;
 }
 
 /**
@@ -303,6 +389,8 @@ function copyAllowed(rate: number, source: AudioBuffer, key: string, bytes: numb
   entry.made.push([source, key]);
   if (done) done.add(key);
   else entry.copied.set(source, new Set([key]));
+  // (another song's recordings put aside make room for it)
+  makeRoom(rate);
   return true;
 }
 
@@ -421,6 +509,29 @@ export function loadSongSamples(tracks: Parameters<typeof songNotesByInstrument>
 }
 
 /**
+ * Play is pressed: ask now for the recordings these tracks' clips play that live playback doesn't
+ * have yet. Resolves once they're in (or failed: the badge says so), or null when nothing is
+ * missing. A big set loads only what's asked for (see BIG_SET_DECODED), so a part added since the
+ * song opened (an accompaniment, a new track, another instrument) would otherwise play its notes
+ * on stand-ins (a nearby recording stretched) the first time round, unlike its export and every
+ * Play after; a set still filling in the background gets the song's notes first.
+ */
+export function songRecordingsMissing(tracks: Parameters<typeof songNotesByInstrument>[0], clips: Parameters<typeof songNotesByInstrument>[1]): Promise<void> | null {
+  const songs = songsOf(tracks, clips);
+  const waits: Promise<unknown>[] = [];
+  for (const key of new Set(tracks.map((t) => t.instrumentKey))) {
+    if (!hasRecordings(key) || !isSamplerKey(key)) continue; // (a recorded kit loads whole: its track waits for it)
+    const l = loadingOf(key);
+    const song = songs.get(key);
+    if (isComplete(l) || !song) continue;
+    const missing = [...neededFor(key, l, song)].filter((name) => !l.have.has(name));
+    if (!missing.length) continue;
+    waits.push(loadSome(key, l, missing).then(() => liveCopies(key, l, song), () => {}));
+  }
+  return waits.length ? Promise.all(waits).then(() => undefined) : null;
+}
+
+/**
  * Make, in the background, the re-pitched copies `song` plays of an instrument's recordings
  * (live playback's): its notes between two recordings then play a copy at a rate of exactly 1
  * from their first time (see pitchedCopies.ts). A note that comes before its copy plays its
@@ -494,27 +605,34 @@ const heldCopies = new WeakSet<AudioBuffer>();
  * Everything these tracks' clips play, for an export at `rate` (default: the live context's): each
  * recorded instrument's recordings the notes need (a drum kit's every one), by instrument. At the
  * live rate the export plays the same recordings live playback does once every recording is in;
- * at another rate, held by holdRecordingsAt, recordings decoded at that rate.
+ * at another rate, held by holdRecordingsAt, recordings decoded at that rate. An export of the
+ * song's tracks in several renders (the parts of a mix, rendered side by side; its stems) passes
+ * `whole`, every track the export plays: the first render then plans every instrument at once (see
+ * planExport), as a render of the whole song in one piece does, so a part's plan never depends on
+ * how far another part's recordings had loaded when it planned.
  */
-export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>[0], clips: Parameters<typeof songNotesByInstrument>[1], rate = liveRate(), offline = true, barSeconds?: number): Array<[InstrumentKey, Promise<unknown>]> {
+export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>[0], clips: Parameters<typeof songNotesByInstrument>[1], rate = liveRate(), offline = true, barSeconds?: number, whole = tracks): Array<[InstrumentKey, Promise<unknown>]> {
   const songs = songsOf(tracks, clips, barSeconds);
   const keys = [...new Set(tracks.map((t) => t.instrumentKey))].filter(hasRecordings);
-  // An export: how it plays each instrument, from what the song needs of each
+  // An export: how it plays each instrument, from what the whole song needs of each
   const entry = offline ? atRate.get(rate) : undefined;
   if (entry) {
-    planExport(
+    const all = whole === tracks ? songs : songsOf(whole, clips, barSeconds);
+    // (another song's recordings put aside make room for what it's about to decode)
+    const planned = planExport(
       entry,
       rate,
-      keys.map((key) => {
+      [...new Set([...tracks, ...whole].map((t) => t.instrumentKey))].filter(hasRecordings).map((key) => {
         const source = INSTRUMENTS[key].samples!;
         const names = namesOf(source);
         if (!isSamplerKey(key)) return [key, names, 0] as const;
-        const index = indexRecordings(names, midiOfNote, source.layers ?? [1]);
-        const wheel = INSTRUMENTS[key].dynamics ? (songs.get(key)?.wheel ?? null) : null;
-        const notes = songs.get(key)?.notes ?? [];
+        const index = indexRecordings(names, midiOfNote, source.layers ?? [1], !!source.releases?.exact);
+        const wheel = INSTRUMENTS[key].dynamics ? (all.get(key)?.wheel ?? null) : null;
+        const notes = all.get(key)?.notes ?? [];
         return [key, neededSamples(index, notes, wheel), copiesCost(source, neededPitches(index, notes, wheel), rate)] as const;
       })
     );
+    makeRoom(rate, planned);
   }
   return keys.map((key) => {
       const l = loadingAt(key, rate, offline);
@@ -522,7 +640,7 @@ export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>
         // An export's own: what the song needs (a kit's every row), and the instrument starts with those
         const needed = isSamplerKey(key) ? neededFor(key, l, songs.get(key)) : new Set(l.names);
         if (isSamplerKey(key)) l.first = new Set([...(l.first ?? []), ...needed]);
-        return [key, loadNames(l, needed)];
+        return [key, loadNames(l, needed).then(() => makeRoom(rate))];
       }
       if (!isSamplerKey(key)) return [key, loadSamples(key)];
       return [key, isComplete(l) ? Promise.resolve() : loadSome(key, l, neededFor(key, l, songs.get(key)))];
@@ -731,9 +849,12 @@ setCopyCap(LIVE_COPY_BYTES);
  * decodes them at their own rate, not twice it, and loads only the recordings the song and the
  * notes played ask for, never the rest in the background, starting from a few (quickSamples'
  * SPARSE_QUICK). The biggest pianos take over a gigabyte decoded once every recording is in (the
- * grand 1.45 GB at 48 kHz). Over it are the pianos, the double bass (190 MB), the tenor saxophone
- * and the tremolo strings (170 MB); the next, the folk harp, takes 150 MB. (Counted by their
+ * grand 1.45 GB at 48 kHz). Over it are the pianos, the lever harp (290 MB), the double bass (190
+ * MB), the concert harp, the tenor saxophone and the tremolo strings (170 MB); the next, the
+ * retro folk harp, takes 150 MB. (Counted by their
  * files' bytes once; the sets' files grew unevenly when they were encoded at higher quality.)
+ * The two harps fill in the rest in the background all the same (SampleSource.fillLive), at the
+ * live rate: no more than the folk harp and the harp they replaced took at twice it.
  */
 const BIG_SET_DECODED = 160e6;
 
@@ -745,9 +866,10 @@ function oversampledLive(source: SampleSource): boolean {
   return !LOW_MEMORY && !isBigSet(source);
 }
 
-/** Load the rest of an instrument's recordings in the background, one at a time, when nothing more pressing loads (not on a device with little memory, nor for a big set). */
+/** Load the rest of an instrument's recordings in the background, one at a time, when nothing more pressing loads (not on a device with little memory, nor for a big set unless it says to: SampleSource.fillLive). */
 function fillInBackground(key: InstrumentKey): void {
-  if (LOW_MEMORY || isBigSet(INSTRUMENTS[key].samples!)) return;
+  const source = INSTRUMENTS[key].samples!;
+  if (LOW_MEMORY || (isBigSet(source) && !source.fillLive)) return;
   if (!backlog.includes(key)) backlog.push(key);
   fillSoon();
 }
@@ -1099,6 +1221,10 @@ const AMPS: Record<AmpModel, AmpSettings> = {
  *   rumble out below 90 Hz, a broad 9 dB dip centred at 2.4 kHz (the bow's bite and the bridge
  *   hill, which a close microphone hears in full and a hall softens), 2 dB at 4.3 kHz,
  *   and the top above 7 kHz rolled off by 3 dB.
+ * - felt: a piano with felt on its hammers (a practice rail's, or a softly voiced one). Felt keeps
+ *   the hammer from exciting the strings' upper partials, so the top is rolled off well below a
+ *   bare hammer's: a gentle low-pass from 4.5 kHz and a 5 dB shelf down from 2.5 kHz, and 2 dB
+ *   more body at 250 Hz, where the woolly thud is. Rumble below 40 Hz is cut.
  */
 function shapingChain(shape: Shaping | undefined, output: Tone.InputNode): ShapingChain {
   const raw = Tone.getContext().rawContext as unknown as BaseAudioContext;
@@ -1235,6 +1361,15 @@ function shapingChain(shape: Shaping | undefined, output: Tone.InputNode): Shapi
     const edge = biquad('peaking', 4300, 1.2, -2);
     const air = biquad('highshelf', 7000, 0.7, -3);
     return chain([rumble, bite, edge, air]);
+  }
+  if (shape === 'felt') {
+    // (a low-pass or high-pass biquad's Q is its peak in dB: -6 is a gentle slope with no peak,
+    // a textbook Q of 0.5; -3 is the plain Butterworth)
+    const rumble = biquad('highpass', 40, -3);
+    const body = biquad('peaking', 250, 0.8, 2);
+    const top = biquad('lowpass', 4500, -6);
+    const shade = biquad('highshelf', 2500, 0.7, -5);
+    return chain([rumble, body, top, shade]);
   }
   if (shape === 'mandolin') {
     const courses = createLightChorus({ rate: 5, delayMs: 1.8, depth: 0.35, spread: 160, wet: 0.55 });
@@ -1397,6 +1532,8 @@ export function taperGain(taper: InstrumentDef['taper'], note: string): number {
 export interface Expressive {
   depth: number;
   rangeDb: number;
+  /** The lowest cutoff, Hz (velocityTone.ts FLOOR unless the instrument asks for another) */
+  floor?: number;
 }
 
 const EXPRESSIVE_BY_CATEGORY: Partial<Record<InstrumentDef['category'], Expressive>> = {
@@ -1415,13 +1552,15 @@ const EXPRESSIVE_BY_CATEGORY: Partial<Record<InstrumentDef['category'], Expressi
 /**
  * How an instrument plays expressively (null: as recorded, e.g. drum kits and sound effects). The
  * guitars in the older General MIDI group play as the other guitars do: before, a soft note there
- * was only quieter, never darker.
+ * was only quieter, never darker. An instrument's own InstrumentDef.expressive has the last word
+ * (the felt pianos darken much further than the other pianos).
  */
 export function expressiveFor(def: InstrumentDef): Expressive | null {
   const base = EXPRESSIVE_BY_CATEGORY[STRUMMED.has(def.key) ? 'Guitars & Strings' : def.category] ?? null;
   // Recorded at several loudnesses: a soft recording is already darker, so less filtering on top
   // (their levels are matched when converted, so velocity still sets the loudness)
-  return base && (def.samples?.layers?.length ?? 0) > 1 ? { ...base, depth: base.depth * 0.4 } : base;
+  const way = base && (def.samples?.layers?.length ?? 0) > 1 ? { ...base, depth: base.depth * 0.4 } : base;
+  return way && def.expressive ? { ...way, ...def.expressive } : way;
 }
 
 /** A note's level for `velocity` (0..1) on a dB curve `rangeDb` deep. */
@@ -1461,7 +1600,7 @@ interface SlotBank {
   /** A note is playing whose own recordings may not be loaded yet: load them now (`wheel`: the mod wheel's dynamics it plays under) */
   want?: (midi: number, velocity: number, wheel?: number) => void;
   /** The sounds of keys being let go (ReleaseSounds), their takes in turn (a song's note's by its turn) */
-  releases?: { slots: Slot[]; db: number; decay?: number };
+  releases?: { slots: Slot[]; db: number; decay?: number; exact?: boolean };
   /** The slots by loudness (then take) and the loudnesses' velocity tops, for making ahead what notes will play (prepare) */
   byLayer?: Slot[][];
   tops?: number[];
@@ -1580,9 +1719,10 @@ const VIBRATO_LEVEL = 0.035;
  * How a track plays its recorded instrument (Track.ring, Track.breathe), read as each note starts
  * and ends so a change is heard from the next note: `ring` seconds for a note to die away once
  * it's let go (when longer than the instrument's own release), `breathe` false for wind and brass
- * players who never run out of breath.
+ * players who never run out of breath. A recorded piano's also has its Piano panel (`mic`,
+ * `mechanics`, `softPedal`: see pianoFeel.ts), which any other instrument leaves be.
  */
-export interface PlayFeel {
+export interface PlayFeel extends PianoFeel {
   ring?: number;
   breathe?: boolean;
 }
@@ -1631,7 +1771,11 @@ function samplerVoice(
   /** A guitar (or banjo, mandolin): a chord's notes are strummed (see guitarStrum.ts) */
   strummed?: boolean,
   /** The track's ring and breath (see PlayFeel) */
-  feel?: PlayFeel
+  feel?: PlayFeel,
+  /** A recorded piano: it plays its track's Piano panel (see pianoFeel.ts) */
+  piano = false,
+  /** One string player, not bowed: a chord's outer two notes only (see InstrumentDef.doubleStops) */
+  doubleStops = false
 ): SamplerVoice {
   let loaded = false;
   const ready = attach.then(() => {
@@ -1700,18 +1844,61 @@ function samplerVoice(
   };
   /** Seconds a note can be held before the player runs out of breath, as the track has it now */
   const breathNow = () => (feel?.breathe === false ? undefined : breath);
-  /** Expressive filters, by cutoff step (see CUTOFF_STEPS_PER_OCTAVE). */
-  const filters = new Map<number, BiquadFilterNode>();
-  const filterFor = (cutoff: number): AudioNode => {
+  /** The track's Piano panel as it is now, null when it changes nothing (a piano as recorded, or not a piano) */
+  const pianoNow = (): PianoFeel | null => (piano && feel && !isPlainFeel(feel) ? feel : null);
+  /**
+   * The mics' tone stages (see MIC_STAGES), each made the first time a note plays through it and
+   * kept while the voice is: notes and their release sounds play into one, which plays into the
+   * voice's output. Shared, as the expressive filters are, so a mic costs nothing per note.
+   */
+  const stages = new Map<PianoMic, AudioNode>();
+  const stageNodes: AudioNode[] = [];
+  const micStage = (mic: PianoMic | undefined): AudioNode => {
+    if (!mic) return into;
+    const have = stages.get(mic);
+    if (have) return have;
+    const shape = MIC_STAGES[mic];
+    const input = raw.createGain();
+    let last: AudioNode = input;
+    stageNodes.push(input);
+    for (const f of shape.filters) {
+      const b = raw.createBiquadFilter();
+      b.type = f.type;
+      b.frequency.value = Math.min(f.hz, raw.sampleRate / 2 - 100);
+      b.Q.value = f.q;
+      if (f.db !== undefined) b.gain.value = f.db;
+      last.connect(b);
+      last = b;
+      stageNodes.push(b);
+    }
+    last.connect(into);
+    if (shape.stage !== undefined) {
+      // (the small stage a dead-room recording plays in: see stageChain)
+      const room = raw.createConvolver();
+      room.normalize = false;
+      room.buffer = stageResponse(raw.sampleRate);
+      const wet = raw.createGain();
+      wet.gain.value = 10 ** (shape.stage / 20);
+      last.connect(room).connect(wet).connect(into);
+      stageNodes.push(room, wet);
+    }
+    stages.set(mic, input);
+    return input;
+  };
+  /** Expressive filters, by cutoff step (see CUTOFF_STEPS_PER_OCTAVE) and the mic stage they play into. */
+  const filters = new Map<number | string, BiquadFilterNode>();
+  const filterFor = (cutoff: number, mic?: PianoMic): AudioNode => {
     const step = Math.round(Math.log2(cutoff) * CUTOFF_STEPS_PER_OCTAVE);
-    let f = filters.get(step);
+    // (one set of filters for each place notes play into: the output, or a mic's stage)
+    const key = mic ? `${mic}|${step}` : step;
+    let f = filters.get(key);
     if (!f) {
       f = raw.createBiquadFilter();
       f.type = 'lowpass';
       f.Q.value = 0.6;
       f.frequency.value = Math.min(raw.sampleRate / 2 - 1, 2 ** (step / CUTOFF_STEPS_PER_OCTAVE));
-      f.connect(into);
-      filters.set(step, f);
+      f.connect(micStage(mic));
+      filters.set(key, f);
     }
     return f;
   };
@@ -1747,6 +1934,12 @@ function samplerVoice(
     stolenAt?: number;
     /** Its rise from silence at `start` (its attack, fade in or bowed swell), seconds */
     rise?: number;
+    /** Under a track's Piano panel: how long its strike takes to come in (seconds; its key isn't let go sooner) */
+    strike?: number;
+    /** Under a close mic: its strike lifted this much at the end of its rise, settling back (see punchAt) */
+    punch?: number;
+    /** Under a track's Piano panel: its level before the mic's and soft pedal's (pianoLevel), for its release sound's */
+    bare?: number;
     /** The (first) recording it plays, for its release sound's level */
     buffer: AudioBuffer;
     /** A song's note's turn (see takeTurns.ts), for its release sound's take */
@@ -1917,6 +2110,10 @@ function samplerVoice(
       upper = null;
     }
     const frac = midiFloat - midi;
+    // (a recorded piano's Piano panel: its mic, soft pedal and mechanics, see pianoFeel.ts; the
+    // mic's stage made before the note's time is set, so its first note through it isn't late)
+    const pf = pianoNow();
+    if (pf?.mic) micStage(pf.mic);
     bendNow = ratioAt(Math.max(at, raw.currentTime));
     // (how long it sounds: to its key's release and its release's end)
     const need = hold - Math.max(at, raw.currentTime) + afterRelease();
@@ -1924,16 +2121,21 @@ function samplerVoice(
     const base = main.rate;
     const when = Math.max(at, raw.currentTime);
     const gain = raw.createGain();
-    const v = level(note, velocity, at) * taperGain(taper, note) * scale;
+    const punch = pf?.mic ? MIC_STAGES[pf.mic].punch : 1;
+    const bare = level(note, velocity, at) * taperGain(taper, note) * scale;
+    const v = pf ? bare * pianoLevel(pf) : bare;
     // How loud it's played: its velocity, or the mod wheel's dynamics when they choose the recording
     const loudness = low >= 0 ? dyn! : velocity;
     // A held bowed note swells in (not a legato change or a short stroke, nor a note too short for it)
     const swell = bowed?.attack && !mode && hold - when >= 0.25 ? Math.min(bowAttack(bowed.attack, loudness), 0.35 * (hold - when)) : 0;
-    const rise = Math.max(options.attack, fade, swell);
+    const strike = pf ? pianoAttack(pf, options.attack, loudness) : noteAttack(options.attack, loudness);
+    const rise = Math.max(strike, fade, swell);
     if (rise > 0) {
       gain.gain.setValueAtTime(0, when);
-      gain.gain.linearRampToValueAtTime(v, when + rise);
-    } else gain.gain.value = v;
+      gain.gain.linearRampToValueAtTime(v * punch, when + rise);
+    } else gain.gain.value = v * punch;
+    // A close mic's strike, lifted, settles back to the note's level
+    if (punch !== 1) gain.gain.setTargetAtTime(v, when + rise, PUNCH_TC);
     // Held past the player's breath, the note fades (by half over the next few seconds)
     const breath = breathNow();
     if (breath && hold > when + breath) {
@@ -1941,8 +2143,10 @@ function samplerVoice(
       gain.gain.setTargetAtTime(v * BREATH_FLOOR, when + breath, BREATH_TC);
     }
     // (played hard enough, or not expressively: as recorded, no filter)
-    const cutoff = expressive ? expressiveCutoff(velocity, expressive.depth, Tone.Frequency(note).toFrequency()) : OPEN_CUTOFF;
-    gain.connect(cutoff < OPEN_CUTOFF ? filterFor(cutoff) : into);
+    let cutoff = expressive ? expressiveCutoff(velocity, expressive.depth, Tone.Frequency(note).toFrequency(), expressive.floor) : OPEN_CUTOFF;
+    // (the soft pedal darkens every note, whichever filter is the darker)
+    if (pf?.softPedal) cutoff = Math.min(cutoff, softPedalCutoff(velocity, Tone.Frequency(note).toFrequency()));
+    gain.connect(cutoff < OPEN_CUTOFF ? filterFor(cutoff, pf?.mic) : micStage(pf?.mic));
     /**
      * A source of `buffer` (a recording, or its copy `k` times as fast) at `rate` into `to`,
      * started `offset` seconds of the recording in; returns it and when it runs out
@@ -1993,6 +2197,11 @@ function samplerVoice(
       s = { src: one.src, gain, note, level: v, start: when, until: one.end, base, played: one.from, last: when, rate: base * bendNow, releasedAt: Infinity, looping: one.end === Infinity, buffer: main.buffer };
     }
     s.rise = rise;
+    if (pf) {
+      s.strike = strike;
+      if (punch !== 1) s.punch = punch;
+      s.bare = bare;
+    }
     // (its key-release sound's take: its turn at the loudness it plays, see releaseSound)
     const turn = turns?.[low >= 0 ? low : blend ? blend.layer : bank.tops ? loudnessOf(velocity, bank.tops) : 0];
     if (turn !== undefined) s.turn = turn;
@@ -2101,18 +2310,27 @@ function samplerVoice(
   /**
    * The sound of `s`'s key being let go at `at` (a harpsichord's jack, a piano's damper), if the
    * instrument has them and the note is still ringing: as loud against the note as they were
-   * recorded together, quieter the longer the note was held when the instrument has a `decay`.
+   * recorded together, quieter the longer the note was held when the instrument has a `decay`. A
+   * piano's are as loud as its track's Mechanics and mic have them (mechanicsGain), played through
+   * its mic: from the note's level before its mic's and soft pedal's (the soft pedal moves the
+   * hammers, not the dampers, and a mic's keys are its own level for them).
    */
   const releaseSound = (s: Sounding, at: number) => {
     const rel = bank.releases;
     if (!rel || at >= s.until - 0.05) return;
+    const pf = pianoNow();
     const slot = rel.slots[s.turn !== undefined ? takeOf(s.turn, rel.slots.length) : releaseTurn++ % rel.slots.length];
-    const found = slot && nearest(slot, Math.round(midiOfNote(s.note)));
+    const midi = Math.round(midiOfNote(s.note));
+    // (only its own note's, for an instrument whose release sounds are each its own: see ReleaseSounds.exact)
+    const own = rel.exact ? slot?.get(midi) : undefined;
+    const found = rel.exact ? (own ? { buffer: own, interval: 0 } : null) : slot && nearest(slot, midi);
     if (!found) return;
     const held = Math.max(0, at - s.start);
     const fade = rel.decay ? Math.max(0.25, Math.exp(-held / rel.decay)) : 1;
-    const level = s.level * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade;
+    const level = (s.bare ?? s.level) * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade * (pf ? mechanicsGain(pf) : 1);
     if (!(level > 1e-5)) return;
+    // (the mic's stage made before the sound's time is set: see start)
+    const to = micStage(pf?.mic);
     const src = raw.createBufferSource();
     // (its copy at the note's pitch where there's one: see pitched)
     const sound = pitched(found.buffer, found.interval);
@@ -2126,7 +2344,7 @@ function samplerVoice(
     releaseSounds.add(ringing);
     const g = raw.createGain();
     g.gain.value = Math.min(4, level);
-    src.connect(g).connect(into);
+    src.connect(g).connect(to);
     src.start(begin);
     if (strummed) {
       for (let i = comingReleases.length - 1; i >= 0; i--) if (comingReleases[i].at < at - 1) comingReleases.splice(i, 1);
@@ -2139,11 +2357,12 @@ function samplerVoice(
     };
   };
 
-  /** The level `s` is at by `at` (lower once it has run out of breath). */
+  /** The level `s` is at by `at` (lower once it has run out of breath; higher while a close mic's strike settles). */
   const levelAt = (s: Sounding, at: number) => {
+    const level = s.punch ? s.level * punchAt(s.punch, at - s.start - (s.rise ?? 0)) : s.level;
     const breath = breathNow();
-    if (!breath || at <= s.start + breath) return s.level;
-    return s.level * (BREATH_FLOOR + (1 - BREATH_FLOOR) * Math.exp(-(at - s.start - breath) / BREATH_TC));
+    if (!breath || at <= s.start + breath) return level;
+    return level * (BREATH_FLOOR + (1 - BREATH_FLOOR) * Math.exp(-(at - s.start - breath) / BREATH_TC));
   };
 
   /**
@@ -2153,7 +2372,8 @@ function samplerVoice(
    * quick fade a newer note had it set to make later.
    */
   const releaseAt = (s: Sounding, time: number, sound = true, now = false) => {
-    const at = now ? time : Math.max(time, s.start + options.attack);
+    // (a piano's strike, rounder under the soft pedal or a room mic, finishes first too)
+    const at = now ? time : Math.max(time, s.start + Math.max(options.attack, s.strike ?? 0));
     if (sound) releaseSound(s, at);
     s.releasedAt = at;
     const { tc, tail, hold } = releaseNow(s);
@@ -2202,7 +2422,10 @@ function samplerVoice(
         // strum before it)
         const plan = strummed && notes.length > 1 ? strumPlan(notes.map(midiOfNote), at, end - at, velocity, lastStrum, Math.floor((noteJitter(notes.join(' '), at, 61) + 1) * 1e9), song?.down) : null;
         if (plan?.strum) lastStrum = plan.strum;
-        notes.forEach((note, i) => {
+        // (one string player plays a chord's outer two notes, a double stop)
+        const list = doubleStops ? outerTwo(notes, midiOfNote) : notes;
+        list.forEach((note, j) => {
+          const i = list === notes ? j : notes.indexOf(note);
           const one = plan?.notes[i];
           const s = start(note, at + (one ? one.delay : spread(note, i)), velocity, 0, 0, end, undefined, one?.gain ?? 1, song?.turns?.[i]);
           if (s) releaseAt(s, end);
@@ -2335,9 +2558,11 @@ function samplerVoice(
             if (f) want(f.buffer, f.interval, n.seconds ?? Infinity);
           }
         }
-        // (a release sound plays to its end)
+        // (a release sound plays to its end; only its own note's where each is its own, as releaseSound plays them)
+        const exact = bank.releases?.exact;
         for (const slot of bank.releases?.slots ?? []) {
-          const f = nearest(slot, midi);
+          const own = exact ? slot.get(midi) : undefined;
+          const f = exact ? (own ? { buffer: own, interval: 0 } : null) : nearest(slot, midi);
           if (f) want(f.buffer, f.interval, Infinity);
         }
       }
@@ -2374,6 +2599,7 @@ function samplerVoice(
       }
       sounding.length = 0;
       filters.forEach((f) => f.disconnect());
+      stageNodes.forEach((n) => n.disconnect());
       letGo();
       output.dispose();
       extra.forEach((n) => n.dispose());
@@ -2392,8 +2618,9 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
   const out = new Tone.Gain(1).connect(chain.input);
   // Two channels from here on, whether a note's recording has one or two (see alwaysStereo)
   alwaysStereo(out);
-  // A few ms of attack: a recording stretched to another pitch doesn't always start at zero
-  const options = { attack: 0.004, release: def.samples?.release ?? 1 };
+  // A few ms of attack: a recording stretched to another pitch doesn't always start at zero (the
+  // felt pianos' soft notes take longer: InstrumentDef.attack, see noteAttack)
+  const options = { attack: def.attack ?? QUICK_ATTACK, release: def.samples?.release ?? 1 };
   const layers = def.samples?.layers ?? [1];
   // One slot per loudness and take (layered names are note|layer|take): a note plays the slot for
   // its velocity, its takes in turn (a song's note by its turn, see takeTurns.ts)
@@ -2444,7 +2671,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay, exact: rel.exact } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel, isRecordedPiano(def), !!def.doubleStops);
 }
 
 /**

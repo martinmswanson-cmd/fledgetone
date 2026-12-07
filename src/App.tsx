@@ -37,6 +37,7 @@ import { APP_BUILT, APP_VERSION, versionLabel } from './version';
 import { splitSections } from './components/guide/markdown';
 import { escapeOpenDialog, onBack } from './native/backButton';
 import { AgentMount } from './components/agent/AgentMount';
+import { GlissandoDialog } from './components/timeline/GlissandoDialog';
 
 /** A computer-sized screen (the phone notice covers small touch screens instead). */
 const roomy = () => typeof window !== 'undefined' && window.innerWidth >= 900;
@@ -147,6 +148,7 @@ export const App: React.FC = () => {
       <Terms />
       <Learn />
       <AgentMount />
+      <GlissandoDialog />
 
       {/* Main Workstation Canvas: the arrangement, and the dock under it */}
       <main className="flex-1 w-full max-w-[1920px] mx-auto p-3 sm:p-4 flex flex-col gap-3">

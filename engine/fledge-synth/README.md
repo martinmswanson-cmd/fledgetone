@@ -45,6 +45,11 @@ as a Rust library for a future desktop app.
   saved sounds keep the stepped tables, pitch seeds and cents they had
 - Built-in presets for bass music, leads, chords and pads, their filters following the note so
   each keeps its tone from its lowest notes to its highest
+- "Polyphony": 8, 12 or 16 notes at once in Poly (16 in new sounds, the pads, bells and long
+  plucks; 8 in the other presets and in sounds saved before it, which take voices from their
+  oldest notes exactly as they did). A voice with no note is skipped: 16 notes of the heaviest
+  pad take about a fifth of a block's time in the browser, 8 about a tenth (`cargo run --release
+  --example voices` times it natively)
 
 Saved sounds keep their sound: parameters are only ever added at the end, and a sound saved
 with fewer of them loads with the new ones set as it sounded then (`bb_legacy`).
@@ -69,11 +74,12 @@ band balance (presence and air, the low end's width, the sharpest narrow peak); 
 --release --example range` plays every preset chromatically over its range and measures each
 note's tone in harmonics, loudness, sub and width, and the largest jump between neighbours.
 `tests/legacy_sound.rs` also holds every preset and a fresh synth as saved before the
-keyboard-range work (`tests/data/range_sound.bin`).
+keyboard-range work (`tests/data/range_sound.bin`), and as saved before "Polyphony", playing
+more notes at once than eight voices hold (`tests/data/voices_sound.bin`).
 A change meant to make every sound better, older ones too (the finer wavetables; each voice's
 levels, pan, sub, noise and filter coefficients ramping a sample at a time instead of stepping
 every 16 samples; the drives at twice the rate; the chorus and flanger read through a Hermite
-curve; the low mids of the driven basses eased), takes both files' numbers again: `cargo test --release --test legacy_sound -- --ignored
+curve; the low mids of the driven basses eased), takes the files' numbers again: `cargo test --release --test legacy_sound -- --ignored
 rewrite_after_a_sound_change`.
 
 ## Build

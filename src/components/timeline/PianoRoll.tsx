@@ -55,6 +55,7 @@ import { ChordRiffBar } from './ChordRiffBar';
 import { penBars, penLengths, rememberPen } from '../../store/penLength';
 import { duplicateAt, heldNotes, holdNotes, liveSelection, noteClip, placeNotes, type NoteClip } from '../../store/noteClipboard';
 import { ActionSelect } from '../actionSelect';
+import { openGlissando } from './glissandoDialogStore';
 import { maxOf, minOf } from '../../support/minMax';
 
 const KEY_W = 72;
@@ -267,6 +268,7 @@ const TOOLS = [
   { id: 'ratchet3', label: 'Ratchet x3', drums: true },
   { id: 'ratchet4', label: 'Ratchet x4', drums: true },
   { id: 'roll', label: 'Roll (repeat at grid speed, rising)', drums: true },
+  { id: 'glissando', label: 'Glissando… (a harp or piano sweep)', drums: false },
   { id: 'semiUp', label: 'Semitone up', drums: false },
   { id: 'semiDown', label: 'Semitone down', drums: false },
   { id: 'octaveUp', label: 'Octave up', drums: false },
@@ -854,6 +856,11 @@ const PianoRollEditor: React.FC<EditorProps> = ({ clip, instrument, color, track
     const target = selected.size
       ? notes.filter((n) => selected.has(n.id))
       : notes.filter((n) => n.startOffset >= -1e-6 && n.startOffset < clip.lengthBars - 1e-6);
+    if (tool === 'glissando') {
+      // A dialog of its own: from these notes (none selected: the whole clip), in the scale set here
+      openGlissando(clip.id, selected.size ? target.map((n) => n.id) : [], scale);
+      return;
+    }
     if (!target.length) return;
     if (typeof tool === 'string' && SWELL_SHAPES.some((s) => s.id === tool)) {
       // A swell is drawn in the mod wheel lane (dynamics), not made of notes: one undo step
@@ -1432,6 +1439,7 @@ const PianoRollEditor: React.FC<EditorProps> = ({ clip, instrument, color, track
           velocity={velocity}
           selected={selected}
           pitched={!namedRows}
+          selectNotes={(ids) => setSelected(new Set(ids))}
           apply={(next, select, name) => {
             const store = useTimelineStore.getState();
             const named = (clips: readonly Clip[]) => (name ? namedForChills(clips, useTimelineStore.getState().tracks, clip.id, name) : clips);

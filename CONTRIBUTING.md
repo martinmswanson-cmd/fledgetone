@@ -120,10 +120,14 @@ Each recipe lists the files to touch. The checks below catch most mistakes; run 
 1. Write a function that returns the project, in `src/store/starters.ts` or a file of its own
    beside it (as `startersWorld.ts`), using the helpers in `starterKit.ts`: `track`, `clip`,
    `progression`, `master`, `project`... Steps are 16th notes: step 4 is beat 2 of the first bar.
+   A starter in another time signature, or with tempo changes, passes `{ meter, tempoPoints }`
+   to `project` (see `startersFilm.ts`: a 3/4 measure is 0.75 bars, 12 steps); work out the tempo
+   points first (`breathe()`, say), as `project` places the section markers by them.
 2. Add its entry to `STARTERS` in `starters.ts` (id, group, name, a one-line description with its
    tempo and key), its group to `STARTER_GROUPS` if it's a new one, and its builder to `BUILDERS`.
 3. Mark its sections (they become the game states), and mix it: no track should poke out of the
-   balance. Tracks can go in stem groups (`stemGroup: 'Percussion'`) for the Game tab's Intensity.
+   balance. Mix it as it opens: `createStarter` plays every track expressively (`asNewSong`, as
+   New… does), which plays the recorded parts' softer notes a few dB quieter. Tracks can go in stem groups (`stemGroup: 'Percussion'`) for the Game tab's Intensity.
 4. Listen to it all the way through. Then measure its loudness with
    `IDS=<id> node scripts/audio-check/starters-loudness.cjs` and add its line to `STARTER_LEVELS`
    in `startersLoudness.ts`: the trim it suggests, then the loudness it measures with that trim
@@ -225,7 +229,10 @@ node scripts/audio-check/rates.cjs              # the same sound, at the same mo
 node scripts/audio-check/fledge-undo.cjs        # Fledge Synth: undo and redo of a preset, in its window and in Pocket, a held note playing on
 APP_URL='http://localhost:5200/?studio' node scripts/audio-check/run.cjs scripts/audio-check/sidechain.js   # a plugin's sidechain: the dips in a mix, a stem, a freeze and a mix in parts, and live against the export
 APP_URL='http://localhost:5200/?studio' node scripts/audio-check/run.cjs scripts/audio-check/beat-repeat.js   # an effect that follows the song (Fledge Repeat): which beats of an export it changes, the export twice, and live against it
+APP_URL='http://localhost:5200/?studio' node scripts/audio-check/run.cjs scripts/audio-check/arp-edit.js   # an editable arpeggio: its settings changed as one undo step (and from the piano roll while playing), undo and redo, a hand edit letting it go, linked copies, its export twice; the harp and fingerpicked accompaniments
 APP_URL='http://localhost:5200/?studio' node scripts/audio-check/run.cjs scripts/audio-check/reverb-room.js   # a recorded room on a track's Reverb insert: an export, a freeze and live play a made-up room of three clicks as three hits
+APP_URL='http://localhost:5200/?studio' node scripts/audio-check/run.cjs scripts/audio-check/utility.js   # the Utility insert: at its defaults it changes nothing, an export is its matrix exactly (on the drum kits too, after their fold to mono), and live plays it as the export does
+APP_URL='http://localhost:5200/?studio' node scripts/audio-check/run.cjs scripts/audio-check/shimmer.js   # the Lush room's shimmer: how much it lifts the octave and how long the tail lasts, an export twice, and live against the export
 node scripts/audio-check/switch-sweep.cjs       # every built-in plugin with presets and Surge XT: presets, undo, redo, Reset all on held notes and bright sounds; the worst burst and click per plugin
 ```
 
@@ -348,7 +355,9 @@ are the credits of the sound sources and the owner's name and contact in `TERMS.
   hook into `connect` and the sources' `onended` / `'ended'` listeners, so new code gets them by
   using those as usual. An effect whose own oscillator sweeps a delay or filter between notes (a
   chorus) is kept switched on in an export with `keepOn` (`keepOn.ts`): else the browser stops it,
-  sweep and all, while nothing plays, for a different time in each render. Run
+  sweep and all, while nothing plays, for a different time in each render. What an export
+  decodes and copies is kept per song for a few seconds after it (`exportSongs.ts`), so an export
+  never depends on what another song's export left held. Run
   `scripts/audio-check/repeat.cjs` after touching an instrument or effect.
 - **Code inlined into a worklet or a Worker as text sees no module constants.** A function sent as
   source text (`fn.toString()`) works in the dev server, then fails in a production build, where

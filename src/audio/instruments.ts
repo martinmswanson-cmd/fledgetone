@@ -30,6 +30,7 @@ import { createBus } from './presets/native';
 import { alwaysStereo } from './nativeNodes';
 import type { NativeBus } from './presets/native';
 import { createCustomSamplerVoice, createSamplerVoice, noteJitter, taperGain, type PlayFeel } from './samplers/samplerManager';
+import { pianoFeelOf, type PianoFeel } from './samplers/pianoFeel';
 import type { NoteExpression } from '../store/timelineTypes';
 import type { CustomSample, DrumRack, MultiSample, SlicerSettings, Track, WamPlugin, WobbleRate } from '../store/timelineTypes';
 import { createMultiInstrument, createRackInstrument } from './presets/sampleKits';
@@ -37,6 +38,7 @@ import { createPluginChain, createPluginInstrument } from './presets/wamPlugin';
 import type { SynthPatch } from '../store/synthPatch';
 import { createDesignedSynth } from './presets/designer';
 import { createDesignedKit } from './presets/designedKit';
+import { createMusicBox } from './presets/musicBox';
 import type { DrumDesign } from '../store/drumDesign';
 import { SYNTH_KIT_DESIGNS } from '../store/synthKits';
 import { trackSeed } from './seededNoise';
@@ -190,8 +192,11 @@ export interface TrackInstrument {
   oneNote?: () => boolean;
   /** A pitched instrument's Sub enhancer as it changes (undefined: off), without a rebuild. */
   setSubLayer?: (sub: SubLayer | undefined) => void;
-  /** A recorded instrument's ring and breath (Track.ring, Track.breathe) as they change, from the next note, without a rebuild. */
-  setFeel?: (ring: number | undefined, breathe: boolean | undefined) => void;
+  /**
+   * A recorded instrument's ring and breath (Track.ring, Track.breathe), and a recorded piano's
+   * Piano panel (see pianoFeelOf), as they change, from the next note, without a rebuild.
+   */
+  setFeel?: (ring: number | undefined, breathe: boolean | undefined, piano?: PianoFeel) => void;
   /** The Drum Rack's: its pads as they change, without a rebuild. */
   setRack?: (rack: DrumRack | undefined) => void;
   /** The Multi Sampler's: its sounds and shape as they change, without a rebuild. */
@@ -231,6 +236,8 @@ export interface InstrumentOptions {
   ring?: number;
   /** False: wind and brass players never run out of breath (Track.breathe) */
   breathe?: boolean;
+  /** A recorded piano's Piano panel: its mic, mechanics and soft pedal (Track.pianoMic, Track.mechanics, Track.softPedal) */
+  piano?: PianoFeel;
   /** (Built by createInstrument) where a recorded instrument reads its ring and breath, kept up to date by setFeel */
   feel?: PlayFeel;
 }
@@ -241,8 +248,9 @@ export interface GlideRef {
 }
 
 /** What a track's instrument is built with (its sound, slices, patch, plugins). */
-export function trackInstrumentOptions(track: Pick<Track, 'id' | 'sample' | 'slicer' | 'synth' | 'plugin' | 'pluginFx' | 'rack' | 'multi' | 'drumDesign' | 'expressive' | 'bass808' | 'glide' | 'subLayer' | 'ring' | 'breathe'> | null | undefined): InstrumentOptions {
+export function trackInstrumentOptions(track: Pick<Track, 'id' | 'sample' | 'slicer' | 'synth' | 'plugin' | 'pluginFx' | 'rack' | 'multi' | 'drumDesign' | 'expressive' | 'bass808' | 'glide' | 'subLayer' | 'ring' | 'breathe' | 'pianoMic' | 'mechanics' | 'softPedal'> | null | undefined): InstrumentOptions {
   if (!track) return {};
+  const piano = pianoFeelOf(track);
   return {
     sample: track.sample,
     slicer: track.slicer,
@@ -259,6 +267,7 @@ export function trackInstrumentOptions(track: Pick<Track, 'id' | 'sample' | 'sli
     ...(track.subLayer ? { subLayer: track.subLayer } : {}),
     ...(track.ring !== undefined ? { ring: track.ring } : {}),
     ...(track.breathe === false ? { breathe: false } : {}),
+    ...(piano ? { piano } : {}),
   };
 }
 
@@ -373,24 +382,26 @@ function designedKit(output: Tone.InputNode, design: DrumDesign | undefined, exp
 /** A recorded kit: its recordings, the hats shortened or let ring, the extras for rows it lacks. */
 function recordedKit(key: InstrumentKey, output: Tone.InputNode, expressive = false, seed = 0): TrackInstrument {
   const kit = createSampledKit(key, output);
+  // (A kit whose hat rows are something else, its triangles, plays them as recorded: see hatsAsRecorded)
+  const hats = !INSTRUMENTS[key].hatsAsRecorded;
   // (The kit's own raise in the catalog raises its extras too: the clap takes that much less)
   const extras = createKitExtras(output, seed, CLAP_DB - (INSTRUMENTS[key].gain ?? 0));
   /** What a row's hit at pitch `r` plays: the kit's note, and its rate (an open hat a little lower) */
   const hitOf = (row: DrumRow, r: number) => ({
     note: row === 'openHat' && !kit.has(DRUM_NOTES.openHat) ? DRUM_NOTES.closedHat : DRUM_NOTES[row],
-    rate: row === 'openHat' ? 0.94 * r : r,
+    rate: row === 'openHat' && hats ? 0.94 * r : r,
   });
   const player: DrumPlayer = (row, time, v, r = 1, turns) => {
     const { note, rate } = hitOf(row, r);
     // (A song's hit plays the take its turn gives it: see takeTurns.ts)
-    const opts = row === 'closedHat' ? { seconds: 0.14, rate, turns } : { rate, turns };
+    const opts = row === 'closedHat' && hats ? { seconds: 0.14, rate, turns } : { rate, turns };
     // Still downloading: nothing (rather than the extras standing in for every row)
     if (!kit.loaded()) return;
     if (!kit.hit(note, time, v, opts)) extraHit(extras, row, time, v, r);
   };
   const play: TrackInstrument['play'] = (notes, time) => playDrums(player, notes, time, expressive, false);
   // Live: the open hat's copy a little lower, as soon as the kit is in (see sampledKit.ts)
-  if (Tone.getContext() === liveContext) void kit.ready.then(() => kit.prepare(hitOf('openHat', 1).note, 0.94)).catch(() => {});
+  if (hats && Tone.getContext() === liveContext) void kit.ready.then(() => kit.prepare(hitOf('openHat', 1).note, 0.94)).catch(() => {});
   return {
     play,
     noteOn: oneShot(play),
@@ -643,7 +654,7 @@ const MONO_KEYS = new Set<InstrumentKey>(['bass', 'subBass', 'lead', 'bass808', 
  */
 function withBassTools(key: InstrumentKey, output: Tone.InputNode, options: InstrumentOptions): TrackInstrument {
   const glideRef: GlideRef = { seconds: options.glide };
-  const feel: PlayFeel = { ring: options.ring, breathe: options.breathe };
+  const feel: PlayFeel = { ring: options.ring, breathe: options.breathe, ...options.piano };
   const inst = buildGained(key, output, { ...options, glideRef, feel });
   // A one-note-at-a-time instrument plays a chord's loudest note: the sub goes under that one
   // (The Synth Designer's patch as it is now: it changes without a rebuild)
@@ -652,7 +663,7 @@ function withBassTools(key: InstrumentKey, output: Tone.InputNode, options: Inst
   const withGlide: TrackInstrument = {
     ...inst,
     setGlide: (seconds) => void (glideRef.seconds = seconds),
-    setFeel: (ring, breathe) => Object.assign(feel, { ring, breathe }),
+    setFeel: (ring, breathe, piano) => Object.assign(feel, { ring, breathe, mic: piano?.mic, mechanics: piano?.mechanics, softPedal: piano?.softPedal }),
     oneNote: monoNow,
   };
   if (!takesSubLayer(key)) return withGlide;
@@ -917,6 +928,10 @@ function buildInstrument(key: InstrumentKey, output: Tone.InputNode, options: In
     }
     case 'chipDrums':
       return synthKit(createChipDrums(output, options.seed), output, false, options.seed);
+    case 'musicBoxTine': {
+      const box = createMusicBox(output, options.seed);
+      return { play: box.play, noteOn: box.hold, releaseAll: box.releaseAll, prepare: box.prepare, dispose: box.dispose, ready: Promise.resolve() };
+    }
     case 'chipLead':
     case 'chipBass': {
       const synth = key === 'chipLead' ? createChipLead(output) : createChipBass(output);

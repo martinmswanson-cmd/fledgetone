@@ -617,7 +617,7 @@ const HELPERS: Lesson = {
     },
     {
       title: 'A drummer',
-      body: 'Add a drum kit track (**Add Track**, type *kit*), then right-click its lane and choose **Drummer…**: 22 styles from four-on-the-floor to a waltz, a march, a bossa nova or a blast beat, with fills every few bars. For a waltz, leave the time-signature box ticked to set 3/4 there.',
+      body: 'Add a drum kit track (**Add Track**, type *kit*), then right-click its lane and choose **Drummer…**: 23 styles from four-on-the-floor to a waltz, a march, a bossa nova or a blast beat, with fills every few bars. For a waltz, leave the time-signature box ticked to set 3/4 there.',
       target: '[data-timeline-scroll]',
       task: { hint: 'A kit track, then Drummer…', begin: clipIds, done: (b) => tl().clips.some((c) => !(b as Set<string>).has(c.id) && tl().tracks.find((t) => t.id === c.trackId && isDrumKind(t.instrumentKey))) },
     },
@@ -822,7 +822,7 @@ const EXPRESSIVE: Lesson = {
     },
     {
       title: 'Let it breathe',
-      body: 'Close the piano roll and open the **Song** menu: **Breathe** eases the tempo back into the end of every phrase and picks it up again after, and slows into the last phrase, as a pianist playing rubato does. With the loop on it breathes only the loop; press **L** to turn the loop off for the whole song.',
+      body: 'Close the piano roll and open the **Song** menu: **Breathe** eases the tempo back into the end of every phrase and picks it up again after, and slows into the last phrase, as a pianist playing rubato does. With the loop on it breathes only the loop; press **L** to turn the loop off for the whole song. **Breathe…** lets you end phrases at your markers or where the music rests, and glide back up after each downbeat.',
       target: '#menu-song',
       task: { hint: 'Song › Breathe', begin: () => tl().tempoPoints.length, done: (n) => tl().tempoPoints.length > (n as number) },
     },

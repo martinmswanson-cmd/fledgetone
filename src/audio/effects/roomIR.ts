@@ -264,7 +264,7 @@ function pageTurn(): Promise<void> {
 export const roomsMaking = (): Promise<unknown>[] => [...making.values()];
 
 /** A room an export will want (see prepareRooms). */
-export type RoomWish = { style: RoomStyle; decay: number; lowLevel?: number } | { insert: number } | 'stage';
+export type RoomWish = { style: RoomStyle; decay: number; lowLevel?: number } | { insert: number; room?: InsertStyle } | 'stage';
 
 /**
  * Make the rooms an export at `rate` will want, a few milliseconds at a time (see madeSoon), so
@@ -286,12 +286,12 @@ export async function prepareRooms(rate: number, wishes: readonly RoomWish[], si
   try {
     for (const wish of wishes) {
       signal?.throwIfAborted();
-      const key = wish === 'stage' ? stageKey(rate) : 'insert' in wish ? insertKey(wish.insert, rate) : roomKey(wish.style, wish.decay, rate, wish.lowLevel ?? 1.6);
+      const key = wish === 'stage' ? stageKey(rate) : 'insert' in wish ? insertKey(wish.insert, rate, wish.room) : roomKey(wish.style, wish.decay, rate, wish.lowLevel ?? 1.6);
       if (keys.includes(key)) continue;
       keys.push(key);
       held.set(key, (held.get(key) ?? 0) + 1);
       if (wish === 'stage') await madeSoon(key, (piece) => stageSteps(rate, piece));
-      else if ('insert' in wish) await madeSoon(key, (piece) => insertSteps(wish.insert, rate, piece));
+      else if ('insert' in wish) await madeSoon(key, (piece) => insertSteps(wish.insert, rate, piece, wish.room));
       else await madeSoon(key, (piece) => roomSteps(wish.style, wish.decay, rate, wish.lowLevel ?? 1.6, piece));
     }
     signal?.throwIfAborted();
@@ -532,11 +532,32 @@ function makeStage(): Pair {
 }
 
 /**
- * The room a track's own Reverb insert plays (spaceFx.ts): the chamber, a room close and clear,
- * its highs dying sooner than its middle and its lows a little later, with its early reflections.
- * (The insert was a plain noise tail fading at one rate at every frequency: a hiss in a tunnel.)
+ * The room a track's own Reverb insert plays (spaceFx.ts) unless another is chosen: the chamber, a
+ * room close and clear, its highs dying sooner than its middle and its lows a little later, with
+ * its early reflections. (The insert was a plain noise tail fading at one rate at every frequency:
+ * a hiss in a tunnel.)
  */
 export const INSERT_ROOM: RoomStyle = 'chamber';
+
+/**
+ * The rooms a Reverb insert can play: every designed style but 'lush', which is an algorithmic
+ * reverb running in a worklet (lushReverb.ts), not an impulse response, so it can't be a
+ * convolver's room (the master reverb plays it).
+ */
+export type InsertStyle = Exclude<RoomStyle, 'lush'>;
+
+/**
+ * Each insert room's trim against the chamber, dB, on top of the match every room gets (the same
+ * energy through a pinking filter, see insertSteps), so each is about as loud as the chamber at the
+ * same Mix. Measured wet, through the insert's tone low-pass at 9 kHz and K-weighted, on pink
+ * noise, a soft piano phrase and a drum break at decays of 0.6 to 8 s: before the trim, the church
+ * came out about 1 dB louder (its lows ring longest), the hall 0.5 dB louder, the plate 0.7 dB and
+ * the studio room 0.45 dB quieter. After it: on pink noise each is within 0.8 dB of the chamber
+ * (scripts/insertRooms.test.mjs); in an export (scripts/audio-check/insert-rooms.js, decay 2.2 s)
+ * within 0.4 dB on the recorded grand piano, and on the drum kit the plate 0.9 dB louder and the
+ * church 1.4 dB quieter (the kit's hats are bright: the plate keeps its highs, the church's die first).
+ */
+export const INSERT_ROOM_TRIM_DB: Record<InsertStyle, number> = { chamber: 0, hall: -0.5, plate: 0.7, church: -1, studio: 0.5 };
 
 /**
  * How loud an impulse response makes a sound with a music-like balance (more in the lows, as
@@ -568,26 +589,29 @@ export function pinkEnergy(x: Float32Array, sampleRate = 48000): number {
 const pinkWhite = new Map<number, number>();
 
 /**
- * The insert's impulse response at a middle decay of `decay` seconds: INSERT_ROOM's, scaled to be
- * as loud on music as the plain noise tail it replaced was (a flat tail of energy 1 a side), so a
- * song's Reverb inserts keep their level.
+ * The insert's impulse response for `room` (INSERT_ROOM unless another is chosen) at a middle
+ * decay of `decay` seconds, scaled to be as loud on music as the plain noise tail the insert first
+ * had (a flat tail of energy 1 a side), so a song's Reverb inserts keep their level and every room
+ * is about as loud as the chamber at the same Mix (with INSERT_ROOM_TRIM_DB).
  */
-export function insertRoomChannels(decay: number, sampleRate: number): Pair {
-  return madeOnce(insertKey(decay, sampleRate), (piece) => insertSteps(decay, sampleRate, piece));
+export function insertRoomChannels(decay: number, sampleRate: number, room: InsertStyle = INSERT_ROOM as InsertStyle): Pair {
+  return madeOnce(insertKey(decay, sampleRate, room), (piece) => insertSteps(decay, sampleRate, piece, room));
 }
 
 /** insertRoomChannels made while the page plays, a few milliseconds at a time (see madeSoon). */
-export function insertRoomChannelsSoon(decay: number, sampleRate: number): Promise<Pair> {
-  return madeSoon(insertKey(decay, sampleRate), (piece) => insertSteps(decay, sampleRate, piece));
+export function insertRoomChannelsSoon(decay: number, sampleRate: number, room: InsertStyle = INSERT_ROOM as InsertStyle): Promise<Pair> {
+  return madeSoon(insertKey(decay, sampleRate, room), (piece) => insertSteps(decay, sampleRate, piece, room));
 }
 
-const insertKey = (decay: number, sampleRate: number) => `insert ${decay} ${sampleRate}`;
+/** (The chamber's key is as it was before there were others) */
+const insertKey = (decay: number, sampleRate: number, room: InsertStyle = INSERT_ROOM as InsertStyle) => (room === INSERT_ROOM ? `insert ${decay} ${sampleRate}` : `insert ${room} ${decay} ${sampleRate}`);
 
-function* insertSteps(decay: number, sampleRate: number, piece: number): Generator<void, Pair> {
+function* insertSteps(decay: number, sampleRate: number, piece: number, room: InsertStyle = INSERT_ROOM as InsertStyle): Generator<void, Pair> {
   // (Its lows no louder than its middle: the plain tail had none extra, and a track's own room
   // shouldn't make its bass boom more than it did. Matched at ROOM_RATE, then taken to the rate:
   // the pinking filter's sums are per sample)
-  const out = yield* makeRoom(INSERT_ROOM, decay, 1, piece);
+  const style: InsertStyle = ROOM_STYLES[room] && room !== ('lush' as RoomStyle) ? room : (INSERT_ROOM as InsertStyle);
+  const out = yield* makeRoom(style, decay, 1, piece);
   let white = pinkWhite.get(ROOM_RATE);
   if (white === undefined) {
     const click = new Float32Array(1);
@@ -595,7 +619,8 @@ function* insertSteps(decay: number, sampleRate: number, piece: number): Generat
     white = pinkEnergy(click, ROOM_RATE);
     pinkWhite.set(ROOM_RATE, white);
   }
-  const g = Math.sqrt((2 * white) / (pinkEnergy(out[0], ROOM_RATE) + pinkEnergy(out[1], ROOM_RATE)));
+  const trim = INSERT_ROOM_TRIM_DB[style] ?? 0;
+  const g = Math.sqrt((2 * white) / (pinkEnergy(out[0], ROOM_RATE) + pinkEnergy(out[1], ROOM_RATE))) * (trim ? 10 ** (trim / 20) : 1);
   for (const d of out) for (let i = 0; i < d.length; i++) d[i] *= g;
-  return yield* roomAtRateSteps(out, sampleRate, roomLength(INSERT_ROOM, decay, sampleRate), piece);
+  return yield* roomAtRateSteps(out, sampleRate, roomLength(style, decay, sampleRate), piece);
 }

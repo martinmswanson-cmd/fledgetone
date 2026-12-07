@@ -11,9 +11,14 @@
 //! too, written by `write_range_sound` on the engine before it): a sound saved before it, with
 //! the values there were then, sounds as it did.
 //!
+//! And for "Polyphony" (tests/data/voices_sound.bin, written by `write_voices_sound` on the engine
+//! before it): a crowd of notes, more than eight at once (a harp's arpeggio let ring, notes the
+//! pedal holds, chords over the last one's tail), played by every preset and a fresh synth saved
+//! before it, takes voices from the oldest notes as it did, eight at most.
+//!
 //! A change meant to improve every sound, old ones too (the finer wavetables, the levels and
 //! the filters gliding a sample at a time, the drives at twice the rate, the low mids of the
-//! driven basses eased), takes both files' numbers again: `rewrite_after_a_sound_change` below.
+//! driven basses eased), takes every file's numbers again: `rewrite_after_a_sound_change` below.
 
 use fledge_synth::presets::PRESETS;
 use fledge_synth::synth::{Synth, BLOCK};
@@ -30,6 +35,12 @@ fn data_path() -> PathBuf {
 /// keyboard-range work: a sound saved then (with that many values) must sound as it did
 fn range_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/range_sound.bin")
+}
+
+/// The same for "Polyphony": a crowd of notes (see `crowd`), every preset and a fresh synth, taken
+/// from the engine before it (a sound saved then plays eight notes at once at most, as it did)
+fn voices_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/voices_sound.bin")
 }
 
 /// The riff: (start in 16ths, length in 16ths, note, velocity). Two bars of 16ths at 140 BPM with
@@ -103,6 +114,87 @@ pub fn fingerprint(values: &[f32], tempo: f32) -> Vec<f32> {
     out
 }
 
+/// More notes at once than eight voices hold, at 140 BPM, as (start in 16ths, MIDI status, data 1,
+/// data 2): a bar of a harp's arpeggio in 16ths, each let ring for a quarter note; a bar of 8ths
+/// under the sustain pedal; then two chords of five, the second over the first one's tail.
+fn crowd() -> Vec<(f32, u8, u8, u8)> {
+    let mut out = vec![];
+    let harp = [48u8, 52, 55, 60, 64, 67, 72, 76, 79, 84, 79, 76, 72, 67, 64, 60];
+    for (i, &n) in harp.iter().enumerate() {
+        out.push((i as f32, 0x90, n, 60 + ((i * 29) % 60) as u8));
+        out.push((i as f32 + 4.0, 0x80, n, 0));
+    }
+    out.push((16.0, 0xB0, 64, 127));
+    for (i, &n) in [50u8, 57, 62, 65, 69, 74, 77, 81].iter().enumerate() {
+        out.push((16.0 + 2.0 * i as f32, 0x90, n, 90));
+        out.push((17.5 + 2.0 * i as f32, 0x80, n, 0));
+    }
+    out.push((32.0, 0xB0, 64, 0));
+    for (at, chord) in [(32.0f32, [45u8, 52, 57, 60, 64]), (36.0, [41, 48, 53, 57, 60])] {
+        for n in chord {
+            out.push((at, 0x90, n, 100));
+            out.push((at + 6.0, 0x80, n, 0));
+        }
+    }
+    out
+}
+
+/// `fingerprint` for the crowd: per 2048 samples, RMS left, RMS right, brightness, side.
+pub fn crowd_fingerprint(values: &[f32], tempo: f32) -> Vec<f32> {
+    const FRAME: usize = 2048;
+    let mut s = Synth::new(SR);
+    s.set_tempo(tempo);
+    for (i, v) in values.iter().enumerate() {
+        if i < s.params.len() {
+            s.params[i] = *v;
+        }
+    }
+    let sixteenth = 60.0 / tempo / 4.0;
+    let events: Vec<(f32, usize, u8, u8, u8)> = {
+        let mut e: Vec<_> = crowd().into_iter().map(|(at, st, a, b)| (at, (at * sixteenth * SR) as usize, st, a, b)).collect();
+        // (Note-offs and the pedal before the notes struck at the same moment)
+        e.sort_by_key(|e| (e.1, e.2 == 0x90));
+        e
+    };
+    let total = ((44.0 * sixteenth + 1.5) * SR) as usize / FRAME * FRAME;
+    let mut out = vec![];
+    let mut acc = [0.0f64; 4];
+    let mut prev = 0.0f32;
+    let mut k = 0;
+    let mut t = 0;
+    while t < total {
+        while k < events.len() && events[k].1 <= t {
+            let (at, _, st, a, b) = events[k];
+            if st == 0x90 {
+                // (Where in the song, in beats, as the host says it with each note)
+                s.set_position(at as f64 / 4.0);
+            }
+            s.midi(st, a, b);
+            k += 1;
+        }
+        let next = if k < events.len() { events[k].1.min(total) } else { total };
+        let n = (next - t).clamp(1, BLOCK);
+        s.process(n);
+        for j in 0..n {
+            let (l, r) = (s.out[0][j], s.out[1][j]);
+            let mid = 0.5 * (l + r);
+            acc[0] += (l * l) as f64;
+            acc[1] += (r * r) as f64;
+            acc[2] += ((mid - prev) * (mid - prev)) as f64;
+            acc[3] += (0.25 * (l - r) * (l - r)) as f64;
+            prev = mid;
+            if (t + j + 1) % FRAME == 0 {
+                for a in acc.iter_mut() {
+                    out.push((*a / FRAME as f64).sqrt() as f32);
+                    *a = 0.0;
+                }
+            }
+        }
+        t += n;
+    }
+    out
+}
+
 fn defaults() -> Vec<f32> {
     let mut s = Synth::new(SR);
     let _ = &mut s;
@@ -130,7 +222,17 @@ fn write_range_sound() {
     write_cases(&range_path(), &cases());
 }
 
+#[test]
+#[ignore]
+fn write_voices_sound() {
+    write_cases_with(&voices_path(), &cases(), crowd_fingerprint);
+}
+
 fn write_cases(path: &std::path::Path, list: &[(String, Vec<f32>)]) {
+    write_cases_with(path, list, fingerprint);
+}
+
+fn write_cases_with(path: &std::path::Path, list: &[(String, Vec<f32>)], fingerprint: fn(&[f32], f32) -> Vec<f32>) {
     let mut bytes: Vec<u8> = vec![];
     let count = defaults().len() as u32;
     bytes.extend_from_slice(&count.to_le_bytes());
@@ -206,6 +308,21 @@ fn every_sound_saved_before_the_keyboard_range_work_sounds_as_before() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
+/// Every preset and a fresh synth, saved before "Polyphony" (with that many values) and loaded
+/// now, plays a crowd of notes as it did: eight at once at most, the oldest giving way
+#[test]
+fn every_sound_saved_before_polyphony_plays_a_crowd_as_before() {
+    let (old_count, before) = measured_at(&voices_path());
+    assert_eq!(old_count, fledge_synth::params::COUNT_V3);
+    let mut worst = (0.0f32, String::new());
+    let mut problems = vec![];
+    for (name, want) in &before {
+        compare_with(name, &range_values(name, old_count), want, &mut worst, &mut problems, crowd_fingerprint);
+    }
+    eprintln!("largest difference: {:.2e} ({})", worst.0, worst.1);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
 /// A case of legacy_sound.bin as a song saved before the per-note movement work loads it now
 fn legacy_values(name: &str, old_count: usize) -> Vec<f32> {
     if name == "(defaults)" {
@@ -223,13 +340,20 @@ fn legacy_values(name: &str, old_count: usize) -> Vec<f32> {
     }
 }
 
-/// A case of range_sound.bin as a sound saved before the keyboard-range work loads it now
+/// A case of range_sound.bin as a sound saved before the keyboard-range work loads it now (and
+/// of voices_sound.bin as one saved before "Polyphony")
 fn range_values(name: &str, old_count: usize) -> Vec<f32> {
     let full: Vec<f32> = if name == "(defaults)" {
         Synth::new(SR).params.to_vec()
     } else {
         let p = PRESETS.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("{name} is gone"));
-        p.values_before_range().to_vec()
+        // (Saved before the keyboard-range work, a preset had these values; saved after it and
+        // before "Polyphony", the preset's own, the same as now in every value it had then)
+        if old_count < fledge_synth::params::COUNT_V3 {
+            p.values_before_range().to_vec()
+        } else {
+            p.values().to_vec()
+        }
     };
     // Saved with only the values there were then, loaded the way the host loads it
     let mut s = Synth::new(SR);
@@ -239,14 +363,19 @@ fn range_values(name: &str, old_count: usize) -> Vec<f32> {
 }
 
 /// After a change meant to improve every sound, old ones included (finer wavetables, smoother
-/// levels and filters, drives at twice the rate): both files' numbers taken again from the engine
+/// levels and filters, drives at twice the rate): every file's numbers taken again from the engine
 /// as it is now, for the same cases loaded the same way, so from then on they hold the sounds to
 /// the new numbers.
 /// `cargo test --release --test legacy_sound -- --ignored rewrite_after_a_sound_change`
 #[test]
 #[ignore]
 fn rewrite_after_a_sound_change() {
-    for (path, values) in [(data_path(), legacy_values as fn(&str, usize) -> Vec<f32>), (range_path(), range_values)] {
+    type Print = fn(&[f32], f32) -> Vec<f32>;
+    for (path, values, fingerprint) in [
+        (data_path(), legacy_values as fn(&str, usize) -> Vec<f32>, fingerprint as Print),
+        (range_path(), range_values, fingerprint),
+        (voices_path(), range_values, crowd_fingerprint),
+    ] {
         let (old_count, before) = measured_at(&path);
         let mut bytes: Vec<u8> = vec![];
         bytes.extend_from_slice(&(old_count as u32).to_le_bytes());
@@ -266,6 +395,10 @@ fn rewrite_after_a_sound_change() {
 
 /// Render `values`, compare with the numbers measured before (within 0.1 % in every frame)
 fn compare(name: &str, values: &[f32], want: &[f32], worst: &mut (f32, String), problems: &mut Vec<String>) {
+    compare_with(name, values, want, worst, problems, fingerprint);
+}
+
+fn compare_with(name: &str, values: &[f32], want: &[f32], worst: &mut (f32, String), problems: &mut Vec<String>, fingerprint: fn(&[f32], f32) -> Vec<f32>) {
     {
         let got = fingerprint(values, 140.0);
         assert_eq!(got.len(), want.len(), "{name}");

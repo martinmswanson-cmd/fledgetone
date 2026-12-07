@@ -2,6 +2,7 @@
  * The master reverb's room: the generated hall, or a recording of a real room (an impulse
  * response: a WAV of a clap or sweep in a hall, church, or studio) loaded from a file. The
  * recording goes into the sound library and is saved inside project files, as samples are.
+ * And the generated room's style, with the Lush room's Shimmer.
  */
 import React, { useState } from 'react';
 import { Building2, X } from 'lucide-react';
@@ -9,6 +10,7 @@ import { useTimelineStore } from '../../store/timelineStore';
 import { importSoundFile, SoundError, useSoundLibrary } from '../../audio/soundLibrary';
 import { pickAudioFiles } from '../timeline/audioFiles';
 import { ROOM_STYLE_IDS, ROOM_STYLES, type RoomStyle } from '../../audio/effects/roomIR';
+import { UndoableRange } from '../UndoableRange';
 
 export const RecordedRoom: React.FC = () => {
   const room = useTimelineStore((s) => s.masterReverbRoom);
@@ -65,28 +67,52 @@ export const RecordedRoom: React.FC = () => {
   );
 };
 
-/** The kind of room the generated reverb is (see roomIR.ts): hall, chamber, church, studio or plate. */
+/** The kind of room the generated reverb is (see roomIR.ts): hall, chamber, church, studio, plate or lush (with its Shimmer). */
 export const RoomStylePicker: React.FC = () => {
   const style = useTimelineStore((s) => s.masterRoomStyle);
   const recorded = useTimelineStore((s) => s.masterReverbRoom !== null);
   return (
-    <label className={`flex flex-col gap-1 text-[10px] font-mono text-forge-muted ${recorded ? 'opacity-45' : ''}`} title={recorded ? 'A recorded room is in use: remove it to use these' : undefined}>
-      <span className="flex items-center gap-2">
-        Room
-        <select
-          value={style}
-          disabled={recorded}
-          onChange={(e) => useTimelineStore.getState().setMasterRoomStyle(e.target.value as RoomStyle)}
-          className="ml-auto h-6 bg-forge-bg border border-forge-border rounded px-1 text-[11px] text-forge-text"
-        >
-          {ROOM_STYLE_IDS.map((id) => (
-            <option key={id} value={id}>
-              {ROOM_STYLES[id].name}
-            </option>
-          ))}
-        </select>
-      </span>
-      <span>{ROOM_STYLES[style].about}</span>
-    </label>
+    <>
+      <label className={`flex flex-col gap-1 text-[10px] font-mono text-forge-muted ${recorded ? 'opacity-45' : ''}`} title={recorded ? 'A recorded room is in use: remove it to use these' : undefined}>
+        <span className="flex items-center gap-2">
+          Room
+          <select
+            value={style}
+            disabled={recorded}
+            onChange={(e) => useTimelineStore.getState().setMasterRoomStyle(e.target.value as RoomStyle)}
+            className="ml-auto h-6 bg-forge-bg border border-forge-border rounded px-1 text-[11px] text-forge-text"
+          >
+            {ROOM_STYLE_IDS.map((id) => (
+              <option key={id} value={id}>
+                {ROOM_STYLES[id].name}
+              </option>
+            ))}
+          </select>
+        </span>
+        <span>{ROOM_STYLES[style].about}</span>
+      </label>
+      {style === 'lush' && !recorded && <ShimmerSlider />}
+    </>
+  );
+};
+
+/** The Lush room's Shimmer: how much of its tail climbs an octave (see lushReverb.ts). */
+const ShimmerSlider: React.FC = () => {
+  const shimmer = useTimelineStore((s) => s.masterShimmer);
+  return (
+    <span className="flex items-center gap-2 text-[10px] font-mono text-forge-muted" title="How much of the tail climbs an octave into a bright halo over the music. 0% is the Lush room as it always was.">
+      Shimmer
+      <UndoableRange
+        aria-label="Shimmer"
+        min={0}
+        max={1}
+        step={0.01}
+        value={shimmer}
+        onValue={(v) => useTimelineStore.getState().setMasterShimmer(v)}
+        resetValue={0}
+        className="flex-1 min-w-0 accent-cyan-400 cursor-pointer h-1.5"
+      />
+      <span className="w-9 text-right tabular-nums text-cyan-300 font-bold">{Math.round(shimmer * 100)}%</span>
+    </span>
   );
 };

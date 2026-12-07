@@ -3,7 +3,7 @@ import { useFloatingMenu } from './useFloatingMenu';
 import { ChevronDown, Play, Search, Star, Trash2 } from 'lucide-react';
 import { previewInstrument } from '../audio/instrumentPreview';
 import type { InstrumentDef, InstrumentKey } from '../audio/instrumentCatalog';
-import { INSTRUMENTS, RETRO_CATEGORY, instrumentsByCategory } from '../audio/instrumentCatalog';
+import { INSTRUMENTS, RETRO_CATEGORY, instrumentsByCategory, listedCategory } from '../audio/instrumentCatalog';
 import { useRetroInstruments } from '../store/retroInstruments';
 import { searchInstruments } from '../search/instrumentSearch';
 import { useMySounds, type MySound } from '../store/mySounds';
@@ -12,8 +12,9 @@ import { useMySounds, type MySound } from '../store/mySounds';
  * Choosing an instrument by typing: a search field over the instrument list. With nothing typed
  * the list is grouped as in the catalog; typing narrows it to the best matches first (by name,
  * then by style or mood words like "8-bit", "angelic" or "orchestral", then by description).
- * Up and Down move through it, Enter picks. The retro instruments (1990s soundfonts) are left out
- * unless shown (a switch at the bottom), except the one a track already plays. Starred instruments
+ * Up and Down move through it, Enter picks. The retro instruments (older soundfonts and recordings) are left out
+ * unless shown (a switch at the bottom), except the one a track already plays; shown, a search lists
+ * them after the current ones, labelled Retro. Starred instruments
  * are listed first under Favourites, and where a list can take them, the sounds you've saved
  * (mySounds.ts) above those, under My sounds.
  */
@@ -65,7 +66,10 @@ export const InstrumentList: React.FC<ListProps> = ({ include, current, onPick, 
       list.map((sound, i) => ({ def: INSTRUMENTS[sound.settings.instrumentKey], sound, heading: i === 0 ? MY_SOUNDS : null, key: `sound-${sound.id}` }));
     const q = query.trim().toLowerCase();
     if (q) {
-      const found = searchInstruments(query, allow);
+      // Current instruments before retro ones, each in search order, so a replaced one never
+      // ranks above what replaced it
+      const matched = searchInstruments(query, allow);
+      const found = [...matched.filter((d) => !d.retro), ...matched.filter((d) => d.retro)];
       const words = q.split(/\s+/);
       const soundsFound = sounds.filter((s) => words.every((w) => `${s.name} ${INSTRUMENTS[s.settings.instrumentKey].name}`.toLowerCase().includes(w)));
       return {
@@ -149,14 +153,14 @@ export const InstrumentList: React.FC<ListProps> = ({ include, current, onPick, 
               aria-selected={!sound && def.key === current}
               onPointerMove={() => i !== active && setActive(i)}
               onClick={() => pick(row)}
-              title={sound ? `${sound.name}: your saved sound (${def.name} with your settings)` : `${def.name}: ${def.category} · ${def.blurb}`}
+              title={sound ? `${sound.name}: your saved sound (${def.name} with your settings)` : `${def.name}: ${listedCategory(def)} · ${def.blurb}`}
               className={`w-full px-3 py-1.5 flex items-center gap-2 text-left cursor-pointer ${i === active ? 'bg-cyan-500/15' : ''}`}
             >
               <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: def.color }} />
               <span className={`font-medium whitespace-nowrap ${!sound && def.key === current ? 'text-cyan-200' : 'text-forge-text'}`}>{sound ? sound.name : def.name}</span>
               {/* Cut short to fit; the row under the pointer (or the keys) opens up to show all of it */}
               <span className={`ml-auto text-[10px] text-forge-muted pl-2 ${i === active ? 'whitespace-normal' : 'truncate'}`}>
-                {sound ? `${def.name} · your settings` : query.trim() ? `${def.category} · ${def.blurb}` : def.blurb}
+                {sound ? `${def.name} · your settings` : query.trim() ? `${listedCategory(def)} · ${def.blurb}` : def.blurb}
               </span>
               {sound ? (
                 <button
@@ -212,10 +216,10 @@ export const InstrumentList: React.FC<ListProps> = ({ include, current, onPick, 
             type="button"
             tabIndex={-1}
             onClick={() => useRetroInstruments.getState().setShown(!showRetro)}
-            title="The 1990s General MIDI soundfont instruments, kept so older songs sound as they did: most have a recorded instrument now"
+            title="The 1990s General MIDI soundfont instruments and the recordings better ones replaced, kept so older songs sound as they did: most have a newer recorded instrument now"
             className="w-full mt-1 px-3 py-2 border-t border-forge-border text-left text-[10px] text-forge-muted hover:text-cyan-300 font-sans"
           >
-            {showRetro ? 'Hide the retro instruments (1990s soundfonts)' : `Show ${hiddenRetro} retro instrument${hiddenRetro === 1 ? '' : 's'} (1990s soundfonts)${query.trim() ? ' that match' : ''}`}
+            {showRetro ? 'Hide the retro instruments' : `Show ${hiddenRetro} retro instrument${hiddenRetro === 1 ? '' : 's'} (older soundfonts and recordings)${query.trim() ? ' that match' : ''}`}
           </button>
         )}
       </div>

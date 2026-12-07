@@ -14,12 +14,16 @@ pub struct Preset {
 }
 
 impl Preset {
-    /// The preset as stored 0..1 values: the defaults, with its settings over them, and its
-    /// keyboard-range settings (EVEN, EVEN_ALL) over those.
+    /// The preset as stored 0..1 values: the defaults, with its settings over them, its
+    /// keyboard-range settings (EVEN, EVEN_ALL) over those, and 16 notes at once for the ones that
+    /// ring on (MORE_VOICES).
     pub fn values(&self) -> [f32; COUNT] {
         let mut v = self.values_before_range();
         for &(name, value) in EVEN_ALL.iter().chain(even(self.name)) {
             set(&mut v, self.name, name, value);
+        }
+        if MORE_VOICES.contains(&self.name) {
+            set(&mut v, self.name, "Polyphony", SIXTEEN_NOTES);
         }
         v
     }
@@ -96,7 +100,29 @@ pub const EVEN: &[(&str, &[(&str, f32)])] = &[
     ("Bass/Round Root", &[("Key tracking", 0.85), ("Cutoff", 3674.0)]),
     ("Keys/Vowel Chop", &[("Key tracking", 0.85)]),
     ("Keys/Glass Pluck", &[("Key tracking", 0.85)]),
+    // (The melodic pack was made with its tracking, so its cutoffs stay as they are)
+    ("Bass/Melodic Growl", &[("Key tracking", 0.85)]),
+    ("Chords/Wobble Chord", &[("Key tracking", 0.75)]),
+    ("Lead/Portamento Saw", &[("Key tracking", 0.85)]),
+    ("Lead/Square Lead", &[("Key tracking", 0.85)]),
+    ("Keys/Saw Piano", &[("Key tracking", 0.85)]),
+    ("Keys/Harp Pluck", &[("Key tracking", 0.85)]),
+    ("Pad/Evolving", &[("Key tracking", 0.75)]),
+    ("Chords/Synth Brass", &[("Key tracking", 0.75)]),
 ];
+
+/// The presets that let 16 notes sound at once ("Polyphony", as a fresh synth has it): the ones
+/// whose notes ring on for a second or more after their key comes up (pads, bells, the harp and
+/// the piano-like keys), so a chord played over the last one's tail, or an arpeggio, keeps its
+/// oldest notes instead of cutting them at the ninth; and Init saw, the plain sound to start one
+/// from. The rest keep 8 as they had: their notes end before more than 8 could sound, and a
+/// song saved with any preset before "Polyphony" keeps 8 (params::legacy).
+pub const MORE_VOICES: &[&str] = &[
+    "Init saw", "Keys/Bell", "Pad/Dark", "Pad/Warm strings", "Pad/Shimmer", "Pad/Glass", "Pad/Wide Wash", "Pad/Silk Wash",
+    "Keys/Saw Piano", "Keys/Harp Pluck", "Pad/Choir", "Pad/Evolving",
+];
+/// "Polyphony": 16 notes, by its place in its list
+const SIXTEEN_NOTES: f32 = 2.0;
 
 /// A preset's own keyboard-range settings (EVEN), if any
 fn even(name: &str) -> &'static [(&'static str, f32)] {
@@ -227,6 +253,9 @@ const LEGATO_ONLY: f32 = 1.0;
 const LINEAR: f32 = 1.0;
 // Added with the loud, crunchy presets
 const D_32ND: f32 = 15.0;
+// Added with the melodic pack
+const CONST_RATE: f32 = 1.0;
+const FOUR_BARS: f32 = 3.0;
 
 pub const PRESETS: &[Preset] = &[
     Preset {
@@ -1359,6 +1388,242 @@ pub const PRESETS: &[Preset] = &[
             ("Width", 1.0), ("Level", -6.0),
         ],
     },
+    // ---------- The melodic pack: sounds for piano-led artcore, melodic dubstep, future bass and game music ----------
+    Preset {
+        name: "Bass/Melodic Growl",
+        classic: false,
+        sets: &[
+            // A growl that stays a note: a vowel wave (bent a little by a sine), through a low
+            // pass that follows the key, so it plays a chord's roots in tune. Each note says its
+            // own vowel (an envelope LFO sweeps the wave once per 8th, how far the note picks),
+            // with a slow two-bar sweep over it all
+            ("A table", T_VOWEL), ("A position", 0.45), ("A unison", 3.0), ("A detune", 0.1), ("A width", 0.4),
+            ("B position", 0.0), ("B level", OFF),
+            ("FM B → A", 0.12),
+            ("Sub level", -7.0),
+            ("Filter type", LP24), ("Cutoff", 1500.0), ("Resonance", 0.3), ("Key tracking", 0.85),
+            ("LFO 1 shape", S_TRI), ("LFO 1 mode", ENVELOPE), ("LFO 1 rate (sync)", D_EIGHTH), ("LFO 1 smooth", 0.3),
+            ("LFO 1 target 1", A_POS), ("LFO 1 amount 1", 0.35),
+            ("Mod 9 source", SRC_LFO1), ("Mod 9 target", CUTOFF), ("Mod 9 amount", 0.2), ("Mod 9 via", SRC_NRAND_BI),
+            ("Mod 1 source", SRC_NRAND_BI), ("Mod 1 target", A_POS), ("Mod 1 amount", 0.35),
+            ("Mod 2 source", SRC_NRAND_BI), ("Mod 2 target", CUTOFF), ("Mod 2 amount", 0.2),
+            ("Mod 3 source", SRC_NRAND), ("Mod 3 target", FMT), ("Mod 3 amount", 0.2),
+            ("LFO 3 shape", S_TRI), ("LFO 3 mode", FREE), ("LFO 3 rate (sync)", D_2BARS), ("LFO 3 target 1", CUTOFF), ("LFO 3 amount 1", 0.1),
+            ("Drive type", TUBE), ("Drive", 10.0), ("Drive tone", 0.2),
+            ("Band drive type", SOFT), ("Band drive", 6.0), ("Band drive mix", 0.5),
+            ("Voices", MONO), ("Glide", 0.03), ("Glide mode", LEGATO_ONLY), ("Amp release", 0.08),
+            ("Mod 5 source", M1), ("Mod 5 target", CUTOFF), ("Mod 5 amount", 0.4),
+            ("Mod 6 source", M2), ("Mod 6 target", A_POS), ("Mod 6 amount", 0.5),
+            ("Mod 7 source", M3), ("Mod 7 target", DRIVE), ("Mod 7 amount", 0.5),
+            ("EQ on", 1.0), ("EQ high", 4.0), ("EQ high freq", 4500.0), ("EQ mid", -3.0), ("EQ mid freq", 250.0),
+            ("OTT", 0.35), ("Level", -3.0),
+        ],
+    },
+    Preset {
+        name: "Chords/Wobble Chord",
+        classic: false,
+        sets: &[
+            // Future bass chords that wobble in time: wide saws over a square, the filter swung
+            // shut and open each quarter note, and the volume ducking on the beat as if pumped by
+            // a kick (both free, with the song, so every chord wobbles on the beat)
+            ("A position", SAW), ("A unison", 7.0), ("A detune", 0.3), ("A blend", 0.8), ("A width", 0.8),
+            ("B position", SQUARE), ("B unison", 5.0), ("B detune", 0.25), ("B level", -7.0), ("B width", 0.7),
+            ("Filter type", LP24), ("Cutoff", 2200.0), ("Resonance", 0.25), ("Key tracking", 0.75),
+            ("Amp attack", 0.004), ("Amp sustain", 1.0), ("Amp release", 0.3),
+            ("LFO 1 shape", S_WOBBLE), ("LFO 1 mode", FREE), ("LFO 1 rate (sync)", D_QUARTER), ("LFO 1 target 1", CUTOFF), ("LFO 1 amount 1", 0.35),
+            ("LFO 2 shape", S_PUMP), ("LFO 2 mode", FREE), ("LFO 2 rate (sync)", D_QUARTER), ("LFO 2 target 1", VOLUME), ("LFO 2 amount 1", 0.7),
+            ("Band drive type", SOFT), ("Band drive", 5.0), ("Band drive mix", 0.4), ("Band low split", 200.0),
+            ("Mono below", 200.0),
+            ("Reverb on", 1.0), ("Reverb decay", 1.8), ("Reverb mix", 0.18),
+            ("Mod 5 source", M1), ("Mod 5 target", CUTOFF), ("Mod 5 amount", 0.4),
+            ("Mod 6 source", M2), ("Mod 6 target", LFO1_RATE), ("Mod 6 amount", 0.333),
+            ("Mod 7 source", M3), ("Mod 7 target", REVERB_MIX), ("Mod 7 amount", 0.5),
+            ("OTT", 0.35), ("Width", 0.8), ("Level", -2.0),
+        ],
+    },
+    Preset {
+        name: "Lead/Portamento Saw",
+        classic: false,
+        sets: &[
+            // A screaming lead for a melodic drop: one voice of detuned saws that slides into
+            // every note at the same speed (a set time per octave, so a step is quick and a leap
+            // sweeps), driven, with a vibrato that comes in on held notes; bends reach an octave
+            ("A position", SAW), ("A unison", 5.0), ("A detune", 0.3), ("A blend", 0.75), ("A width", 0.6),
+            ("B position", SAW), ("B octave", 1.0), ("B unison", 3.0), ("B detune", 0.2), ("B level", -11.0),
+            ("Filter type", LP12), ("Cutoff", 5000.0), ("Resonance", 0.2), ("Key tracking", 0.85),
+            ("Filter envelope", 0.15), ("Filter decay", 0.3), ("Filter sustain", 0.5),
+            ("Amp attack", 0.003), ("Amp decay", 0.4), ("Amp sustain", 0.9), ("Amp release", 0.2),
+            ("LFO 1 shape", S_SINE), ("LFO 1 sync", 0.0), ("LFO 1 rate (Hz)", 5.5), ("LFO 1 mode", RETRIG), ("LFO 1 delay", 0.25), ("LFO 1 fade in", 0.4),
+            ("LFO 1 target 1", PITCH), ("LFO 1 amount 1", 0.007),
+            ("Drive type", WARM), ("Drive", 8.0), ("Drive tone", 0.2),
+            ("Voices", LEGATO), ("Glide", 0.08), ("Glide rate", CONST_RATE), ("Bend range", 12.0),
+            ("Delay on", 1.0), ("Delay time (sync)", D_QUARTER), ("Delay feedback", 0.25), ("Delay mix", 0.1),
+            ("Reverb on", 1.0), ("Reverb decay", 2.2), ("Reverb mix", 0.25),
+            ("Mod 5 source", M1), ("Mod 5 target", CUTOFF), ("Mod 5 amount", 0.3),
+            ("Mod 6 source", M2), ("Mod 6 target", DRIVE), ("Mod 6 amount", 0.5),
+            ("Mod 7 source", M3), ("Mod 7 target", REVERB_MIX), ("Mod 7 amount", 0.5),
+            ("OTT", 0.3), ("Width", 0.6), ("Level", 0.5),
+        ],
+    },
+    Preset {
+        name: "Lead/Square Lead",
+        classic: false,
+        sets: &[
+            // A cute, bouncy square for a happy tune: a touch narrower than square, each note
+            // chirping up into place, a short glide between notes that overlap, a vibrato that
+            // comes in late on held notes and a light echo
+            ("A table", T_PULSE), ("A position", 0.15),
+            ("B on", 0.0),
+            ("Filter type", LP12), ("Cutoff", 6000.0), ("Resonance", 0.1), ("Key tracking", 0.85),
+            ("Pitch envelope", -1.0), ("Pitch decay", 0.03),
+            ("Amp attack", 0.002), ("Amp decay", 0.25), ("Amp sustain", 0.75), ("Amp release", 0.1),
+            ("LFO 1 shape", S_SINE), ("LFO 1 sync", 0.0), ("LFO 1 rate (Hz)", 6.0), ("LFO 1 mode", RETRIG), ("LFO 1 delay", 0.3), ("LFO 1 fade in", 0.2),
+            ("LFO 1 target 1", PITCH), ("LFO 1 amount 1", 0.006),
+            ("Voices", MONO), ("Glide", 0.03), ("Glide mode", LEGATO_ONLY),
+            ("Delay on", 1.0), ("Delay time (sync)", D_EIGHTH), ("Delay feedback", 0.25), ("Delay mix", 0.12),
+            ("Reverb on", 1.0), ("Reverb mix", 0.15),
+            ("Mod 5 source", M1), ("Mod 5 target", A_POS), ("Mod 5 amount", 0.5),
+            ("Mod 6 source", M2), ("Mod 6 target", DELAY_MIX), ("Mod 6 amount", 0.5),
+            ("Width", 0.5), ("Level", -5.0),
+        ],
+    },
+    Preset {
+        name: "Keys/Saw Piano",
+        classic: false,
+        sets: &[
+            // A bright stab to double piano chords: detuned saws (in tune with a piano: their
+            // voices within a few cents) that open and close fast, then fade like a struck string
+            ("A position", SAW), ("A unison", 5.0), ("A detune", 0.18), ("A blend", 0.7), ("A width", 0.7),
+            ("B position", SAW), ("B octave", 1.0), ("B unison", 3.0), ("B detune", 0.12), ("B level", -12.0),
+            ("Filter type", LP24), ("Cutoff", 900.0), ("Resonance", 0.15), ("Key tracking", 0.85),
+            ("Filter envelope", 0.45), ("Filter decay", 0.3), ("Filter sustain", 0.1),
+            ("Amp attack", 0.0012), ("Amp decay", 1.2), ("Amp sustain", 0.0), ("Amp release", 0.35),
+            ("Mod 1 source", SRC_VEL), ("Mod 1 target", CUTOFF), ("Mod 1 amount", 0.2),
+            ("Mono below", 200.0),
+            ("Reverb on", 1.0), ("Reverb size", 0.6), ("Reverb decay", 2.0), ("Reverb mix", 0.22),
+            ("Mod 5 source", M1), ("Mod 5 target", CUTOFF), ("Mod 5 amount", 0.4),
+            ("Mod 6 source", M2), ("Mod 6 target", REVERB_MIX), ("Mod 6 amount", 0.5),
+            ("OTT", 0.2), ("Width", 0.7), ("Level", 1.0),
+        ],
+    },
+    Preset {
+        name: "Keys/Harp Pluck",
+        classic: false,
+        sets: &[
+            // A soft, ringing pluck for arpeggios: a sine bent by its octave (hollow, in tune),
+            // bright as it's plucked and mellowing as it rings, a long tail into a big room
+            ("A table", T_FM12), ("A position", 0.18),
+            ("B position", 0.0), ("B octave", 1.0), ("B level", -18.0),
+            ("Filter type", LP12), ("Cutoff", 5000.0), ("Resonance", 0.0), ("Key tracking", 0.85),
+            ("Amp attack", 0.0012), ("Amp decay", 1.4), ("Amp sustain", 0.0), ("Amp release", 0.9),
+            ("Mod env decay", 0.15),
+            ("Mod 1 source", SRC_MENV), ("Mod 1 target", A_POS), ("Mod 1 amount", 0.6),
+            ("Mod 2 source", SRC_VEL), ("Mod 2 target", A_POS), ("Mod 2 amount", 0.1),
+            ("Reverb on", 1.0), ("Reverb size", 0.8), ("Reverb decay", 3.5), ("Reverb mix", 0.3),
+            ("Mod 5 source", M1), ("Mod 5 target", A_POS), ("Mod 5 amount", 0.5),
+            ("Mod 6 source", M2), ("Mod 6 target", REVERB_MIX), ("Mod 6 amount", 0.5),
+            ("Width", 0.6), ("Level", -3.5),
+        ],
+    },
+    Preset {
+        name: "Pad/Choir",
+        classic: false,
+        sets: &[
+            // Voices singing "ah": wide saws through a vowel filter, with the vowel wave (its
+            // vowel moving with the note) beside them through a soft low pass, which evens out the
+            // notes that land on the filter's vowel; the vowel and the wave drift slowly (free,
+            // with the song), a gentle vibrato comes in, a slow swell and a big room
+            ("A position", SAW), ("A unison", 7.0), ("A detune", 0.18), ("A width", 0.9), ("A level", -4.0),
+            ("B table", T_VOWEL), ("B position", 0.5), ("B unison", 5.0), ("B detune", 0.15), ("B width", 0.9), ("B route", R_F2),
+            ("Filter type", FORMANT), ("Cutoff", 520.0), ("Resonance", 0.3),
+            ("Filter 2 type", LP12), ("Filter 2 cutoff", 3500.0), ("Filter 2 resonance", 0.0), ("Filter 2 key tracking", 0.75),
+            ("Amp attack", 0.6), ("Amp decay", 1.0), ("Amp sustain", 0.9), ("Amp release", 1.8),
+            ("LFO 1 shape", S_DRIFT), ("LFO 1 mode", FREE), ("LFO 1 rate (sync)", D_2BARS), ("LFO 1 smooth", 0.6),
+            ("LFO 1 target 1", CUTOFF), ("LFO 1 amount 1", 0.08), ("LFO 1 target 2", B_POS), ("LFO 1 amount 2", 0.3),
+            ("LFO 2 shape", S_SINE), ("LFO 2 sync", 0.0), ("LFO 2 rate (Hz)", 4.8), ("LFO 2 fade in", 1.2),
+            ("LFO 2 target 1", PITCH), ("LFO 2 amount 1", 0.004),
+            ("Mono below", 250.0),
+            ("Chorus on", 1.0), ("Chorus rate", 0.4), ("Chorus depth", 0.4), ("Chorus mix", 0.4),
+            ("Reverb on", 1.0), ("Reverb size", 0.9), ("Reverb decay", 5.0), ("Reverb mix", 0.45),
+            ("Mod 5 source", M1), ("Mod 5 target", CUTOFF), ("Mod 5 amount", 0.2),
+            ("Mod 6 source", M2), ("Mod 6 target", REVERB_MIX), ("Mod 6 amount", 0.4),
+            ("Width", 0.9), ("Level", 0.0),
+        ],
+    },
+    Preset {
+        name: "Pad/Evolving",
+        classic: false,
+        sets: &[
+            // A pad that never sits still: two random-harmonic waves wandering through their
+            // table, each bar a new place (chaos, slid slowly), coming round only every four bars;
+            // a slow swell and a long room
+            ("A table", T_RANDH), ("A position", 0.3), ("A unison", 5.0), ("A detune", 0.2), ("A width", 0.9),
+            ("B table", T_RANDH), ("B position", 0.7), ("B octave", 1.0), ("B unison", 3.0), ("B detune", 0.15), ("B width", 0.9), ("B level", -7.0),
+            ("Filter type", LP12), ("Cutoff", 3500.0), ("Resonance", 0.15), ("Key tracking", 0.75),
+            ("Amp attack", 1.0), ("Amp decay", 1.0), ("Amp sustain", 0.9), ("Amp release", 2.2),
+            ("Chaos rate (sync)", D_BAR), ("Chaos smooth", 0.9), ("Random repeat", FOUR_BARS),
+            ("Mod 1 source", SRC_CHAOS), ("Mod 1 target", A_POS), ("Mod 1 amount", 0.5),
+            ("Mod 2 source", SRC_CHAOS), ("Mod 2 target", B_POS), ("Mod 2 amount", -0.4),
+            ("LFO 1 shape", S_DRIFT), ("LFO 1 mode", FREE), ("LFO 1 rate (sync)", D_2BARS), ("LFO 1 smooth", 0.5),
+            ("LFO 1 target 1", CUTOFF), ("LFO 1 amount 1", 0.15),
+            ("EQ on", 1.0), ("EQ mid", -3.0), ("EQ mid freq", 400.0),
+            ("Mono below", 250.0),
+            ("Chorus on", 1.0), ("Chorus rate", 0.25), ("Chorus depth", 0.4), ("Chorus mix", 0.35),
+            ("Reverb on", 1.0), ("Reverb size", 0.9), ("Reverb decay", 6.0), ("Reverb mix", 0.45),
+            ("Mod 5 source", M1), ("Mod 5 target", CUTOFF), ("Mod 5 amount", 0.4),
+            ("Mod 6 source", M2), ("Mod 6 target", A_POS), ("Mod 6 amount", 0.5),
+            ("Mod 7 source", M3), ("Mod 7 target", REVERB_MIX), ("Mod 7 amount", 0.4),
+            ("Width", 1.0), ("Level", 0.0),
+        ],
+    },
+    Preset {
+        name: "Chords/Synth Brass",
+        classic: false,
+        sets: &[
+            // Brass stabs for a big orchestral moment over the beat: saws and a pulse that
+            // swell open ("bwah") and settle, harder notes brighter, a scoop up into each note
+            ("A position", SAW), ("A unison", 4.0), ("A detune", 0.15), ("A width", 0.6),
+            ("B table", T_PULSE), ("B position", 0.3), ("B unison", 3.0), ("B detune", 0.12), ("B level", -5.0), ("B width", 0.6),
+            ("Filter type", LP24), ("Cutoff", 700.0), ("Resonance", 0.15), ("Key tracking", 0.75),
+            ("Filter envelope", 0.4), ("Filter attack", 0.08), ("Filter decay", 0.6), ("Filter sustain", 0.4),
+            ("Pitch envelope", -0.5), ("Pitch decay", 0.06),
+            ("Amp attack", 0.025), ("Amp decay", 0.6), ("Amp sustain", 0.85), ("Amp release", 0.3),
+            ("Mod 1 source", SRC_VEL), ("Mod 1 target", CUTOFF), ("Mod 1 amount", 0.25), ("Mod 1 via", SRC_FENV),
+            ("LFO 1 shape", S_SINE), ("LFO 1 sync", 0.0), ("LFO 1 rate (Hz)", 5.0), ("LFO 1 mode", RETRIG), ("LFO 1 delay", 0.4), ("LFO 1 fade in", 0.5),
+            ("LFO 1 target 1", PITCH), ("LFO 1 amount 1", 0.004),
+            ("Drive type", WARM), ("Drive", 4.0),
+            ("Mono below", 200.0),
+            ("Reverb on", 1.0), ("Reverb size", 0.7), ("Reverb decay", 2.2), ("Reverb mix", 0.25),
+            ("Mod 5 source", M1), ("Mod 5 target", CUTOFF), ("Mod 5 amount", 0.4),
+            ("Mod 6 source", M2), ("Mod 6 target", DRIVE), ("Mod 6 amount", 0.4),
+            ("Mod 7 source", M3), ("Mod 7 target", REVERB_MIX), ("Mod 7 amount", 0.5),
+            ("OTT", 0.25), ("Width", 0.6), ("Level", 0.0),
+        ],
+    },
+    Preset {
+        name: "FX/Impact",
+        classic: false,
+        sets: &[
+            // A hit for the downbeat of a drop or a new section: a sine two octaves below the key
+            // diving there from the key itself, a burst of noise that closes fast, a deep sub, and
+            // a long room
+            ("A position", 0.0), ("A octave", -2.0), ("A level", -6.0), ("A width", 0.0),
+            ("B on", 0.0),
+            ("Sub level", -8.0),
+            ("Noise level", 0.0), ("Noise route", R_F2),
+            ("Filter type", LP12), ("Cutoff", 3000.0), ("Resonance", 0.0), ("Key tracking", 0.0),
+            ("Filter 2 type", LP24), ("Filter 2 cutoff", 150.0), ("Filter 2 resonance", 0.1), ("Filter 2 key tracking", 0.0), ("Filter 2 envelope", 1.0),
+            ("Filter attack", 0.0004), ("Filter decay", 0.35), ("Filter sustain", 0.0),
+            ("Pitch envelope", 24.0), ("Pitch decay", 0.35),
+            ("Amp attack", 0.0012), ("Amp decay", 2.5), ("Amp sustain", 0.0), ("Amp release", 1.2),
+            ("Drive type", TUBE), ("Drive", 8.0),
+            ("Reverb on", 1.0), ("Reverb size", 1.0), ("Reverb decay", 4.0), ("Reverb mix", 0.3),
+            ("Mod 5 source", M1), ("Mod 5 target", NOISE_T), ("Mod 5 amount", 0.8),
+            ("Mod 6 source", M2), ("Mod 6 target", DRIVE), ("Mod 6 amount", 0.4),
+            ("Mod 7 source", M3), ("Mod 7 target", REVERB_MIX), ("Mod 7 amount", 0.5),
+            ("Width", 0.8), ("Level", -1.0),
+        ],
+    },
 ];
 
 /// The bass riff the presets are measured on (see analysis.rs): two bars of 16ths, each a little
@@ -1820,6 +2085,45 @@ mod tests {
                     _ => {}
                 }
             }
+        }
+    }
+
+    /// The melodic pack's keys and pads (levelled by ear, so not held to -18 dB) sit within 3 dB
+    /// of the others in their group: keys a C4 struck and held a second, pads the held chord
+    #[test]
+    fn the_melodic_pack_sits_with_its_group() {
+        const PACK: [&str; 4] = ["Keys/Saw Piano", "Keys/Harp Pluck", "Pad/Choir", "Pad/Evolving"];
+        let level = |p: &Preset| {
+            let (l, r) = if p.name.starts_with("Pad/") { chord_render(&p.values()) } else { note_render(&p.values(), 60, 100, 1.0, 0.0) };
+            let sum: f64 = l.iter().chain(r.iter()).map(|&x| x as f64 * x as f64).sum();
+            10.0 * (sum / (l.len() + r.len()) as f64).log10()
+        };
+        for group in ["Keys/", "Pad/"] {
+            let mut others: Vec<f64> = PRESETS.iter().filter(|p| p.name.starts_with(group) && !PACK.contains(&p.name)).map(level).collect();
+            others.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let median = others[others.len() / 2];
+            for p in PRESETS.iter().filter(|p| p.name.starts_with(group) && PACK.contains(&p.name)) {
+                let db = level(p);
+                eprintln!("{}: {db:.1} dB, its group {median:.1} dB", p.name);
+                assert!((db - median).abs() <= 3.0, "{}: {db:.1} dB, its group {median:.1} dB", p.name);
+            }
+        }
+    }
+
+    /// The presets that ring on let 16 notes sound at once, the rest keep 8 (as they had)
+    #[test]
+    fn ringing_presets_play_sixteen_notes() {
+        let poly = index_of("Polyphony").unwrap();
+        let mode = index_of("Voices").unwrap();
+        for name in MORE_VOICES {
+            let p = PRESETS.iter().find(|p| p.name == *name).unwrap_or_else(|| panic!("no preset {name}"));
+            assert_eq!(param(mode).kind.value(p.values()[mode]), 0.0, "{name} is Poly");
+        }
+        for p in PRESETS {
+            let want = if MORE_VOICES.contains(&p.name) { "16 notes" } else { "8 notes" };
+            assert_eq!(param(poly).kind.display(p.values()[poly]), want, "{}", p.name);
+            // (As a song saved before "Polyphony" has it: 8)
+            assert_eq!(param(poly).kind.display(p.values_before_range()[poly]), "8 notes", "{}", p.name);
         }
     }
 

@@ -261,6 +261,9 @@ function computeFingerprint(track: Track, all: Arrangement, depth = 0): string {
       ...(track.subLayer ? { subLayer: track.subLayer } : {}),
       ...(track.ring !== undefined ? { ring: track.ring } : {}),
       ...(track.breathe === false ? { breathe: false } : {}),
+      ...(track.pianoMic ? { pianoMic: track.pianoMic } : {}),
+      ...(track.mechanics !== undefined ? { mechanics: track.mechanics } : {}),
+      ...(track.softPedal ? { softPedal: true } : {}),
       // (The newer inserts only while on, so tracks frozen before they existed stay frozen)
       fx: fxPrint(track.fx),
       eq: track.eq,

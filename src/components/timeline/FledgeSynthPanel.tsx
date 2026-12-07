@@ -716,6 +716,7 @@ export const FledgeSynthPanel: React.FC<{ controls: BuiltinControls }> = ({ cont
           <Section title="Playing" className="md:col-span-2">
             <div className="flex flex-wrap items-end gap-2">
               {ctl(S.play.mode)}
+              <Choice c={S.play.polyphony as Ctl<'choice'>} get={get} set={set} w="w-[96px]" />
               {S.play.knobs.map((c) => ctl(c))}
               {S.glide.map((c) => (
                 <Choice key={c.p} c={c as Ctl<'choice'>} get={get} set={set} w="w-[108px]" />
@@ -724,6 +725,9 @@ export const FledgeSynthPanel: React.FC<{ controls: BuiltinControls }> = ({ cont
               {ctl(S.evenKeys)}
               {ctl(S.detuneKey)}
             </div>
+            <p className="text-[10px] text-forge-muted mt-1">
+              Notes at once: how many notes ring together in Poly. At 16, a pad's chords and a harp's arpeggios keep their oldest notes ringing under the new ones; at 8 they're cut. Older sounds keep 8, as they were.
+            </p>
             <p className="text-[10px] text-forge-muted mt-1">
               Even keyboard: a note sounds alike low and high (no jump in brightness where the wavetable changes octave; its random start follows its step, not its pitch). Detune key: how much the unison narrows above middle C, so high notes don't beat faster and faster. Older sounds have both off, as they were.
             </p>

@@ -168,6 +168,20 @@ test('clips, markers, tempo and master', () => {
   assert.ok(t.some((x) => /^Turns the master Level up by 1 dB/.test(x)));
 });
 
+test("the master EQ: the agent's song shows it (its bands while on), and a change to it is worded", async () => {
+  const { toAgentSong } = await import('../src/agent/agentSong.ts');
+  const a = base();
+  assert.equal(toAgentSong(a).master.eq, undefined);
+  const bands = [{ on: true, type: 'lowcut', freq: 40, gain: 0, q: 0.7071, slope: 48 }, { on: true, type: 'tilt', freq: 1000, gain: -2, q: 0.7071 }];
+  const on = { ...a, master: { ...a.master, eq: { on: true, bands } } };
+  assert.deepEqual(toAgentSong(on).master.eq, { on: true, bands });
+  assert.deepEqual(toAgentSong({ ...a, master: { ...a.master, eq: { on: false, bands } } }).master.eq, { on: false });
+  assert.ok(texts(diffSongs(a, on)).some((x) => /^Turns on the master EQ/.test(x)), texts(diffSongs(a, on)).join('\n'));
+  const cut = { ...on, master: { ...on.master, eq: { on: true, bands: [{ ...bands[0], freq: 60 }, bands[1]] } } };
+  assert.ok(texts(diffSongs(on, cut)).some((x) => /^Changes the master EQ \(bands changed\)\.$/.test(x)), texts(diffSongs(on, cut)).join('\n'));
+  assert.ok(texts(diffSongs(on, a)).some((x) => /^Turns off the master EQ\.$/.test(x)), texts(diffSongs(on, a)).join('\n'));
+});
+
 test('the audition starts a bar before the change and is at most AUDITION_MAX_BARS long', () => {
   assert.deepEqual(auditionRange({ fromBar: 9, toBar: 10 }, { clips: [] }), { fromBar: 8, toBar: 10 });
   assert.deepEqual(auditionRange({ fromBar: 1, toBar: 3 }, { clips: [] }), { fromBar: 1, toBar: 3 });
@@ -855,7 +869,7 @@ test('a small real change never reads as no change: more decimals, or "very slig
   assert.equal(one(tr({ volume: k.volume - 0.3 })), 'Turns "Keys" down by 0.3 dB (-11.5 dB to -11.8 dB).');
   assert.equal(one(tr({ volume: k.volume + 0.00001 })), 'Turns "Keys" up very slightly (about -11.5 dB).');
   assert.equal(one({ ...a, bpm: a.bpm + 0.04 }), `Changes the tempo from ${a.bpm} to ${a.bpm + 0.04} BPM.`);
-  assert.equal(one({ ...a, master: { ...a.master, level: a.master.level + 0.04 } }), 'Turns the master Level up by 0.04 dB (+3.5 dB to +3.54 dB).');
+  assert.equal(one({ ...a, master: { ...a.master, level: a.master.level + 0.04 } }), 'Turns the master Level up by 0.04 dB (+4 dB to +4.04 dB).');
   assert.equal(one(tr({ eq: { ...k.eq, low: 0.04 } })), 'Sets the EQ of "Keys": low +0.04 dB.');
   assert.equal(one(tr({ eq: { ...k.eq, low: 0.00001 } })), 'Sets the EQ of "Keys": low up very slightly.');
   assert.equal(one(tr({ reverbSend: k.reverbSend + 0.0004 })), 'Changes the reverb send of "Keys" from 30% to 30.04%.');
@@ -881,7 +895,7 @@ test('a small marker move names two different places; figures round a half away 
   // (-14.25 is -14.3, never -14.2, and the change is the difference of the two as worded)
   assert.equal(one(tr({ volume: -14.25 })), 'Turns "Keys" down by 2.8 dB (-11.5 dB to -14.3 dB).');
   assert.equal(one(tr({ volume: -11.25 })), 'Turns "Keys" up by 0.2 dB (-11.5 dB to -11.3 dB).');
-  assert.equal(one({ ...a, master: { ...a.master, level: -0.25 } }), 'Turns the master Level down by 3.8 dB (+3.5 dB to -0.3 dB).');
+  assert.equal(one({ ...a, master: { ...a.master, level: -0.25 } }), 'Turns the master Level down by 4.3 dB (+4 dB to -0.3 dB).');
   assert.equal(one(tr({ eq: { ...k.eq, low: -2.25 } })), 'Sets the EQ of "Keys": low -2.3 dB.');
   assert.equal(one(tr({ eq: { ...k.eq, low: 2.25 } })), 'Sets the EQ of "Keys": low +2.3 dB.');
   // Every level sentence adds up: the change is the end minus the start, as worded

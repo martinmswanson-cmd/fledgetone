@@ -203,11 +203,12 @@ XLOOP_MOST = 3.0
 XLOOP_FADE = 0.25
 
 
-def held_span(m):
+def held_span(m, within=15):
     """
     (start, end) in samples of a held note's sustain, for its loop (inner_loop): from a quarter
     second after it first comes within 6 dB of its loudest (past the bow's attack) to 0.15 s before
-    it last is within 15 dB of it (before the release); if that's under half a second (a short
+    it last is within `within` dB of it (before the release: 15, or less for a note that dies away
+    once its bow stroke ends, sets.py `held`); if that's under half a second (a short
     note, or one that swells to its end), from 0.1 s after it first comes within 6 dB (0.3 s at
     the latest) to 0.1 s before its end; None if even that's under 0.3 s.
     """
@@ -216,14 +217,14 @@ def held_span(m):
         return None
     top = np.max(env)
     first = int(np.argmax(env > top - 6))
-    last = len(env) - 1 - int(np.argmax(env[::-1] > top - 15))
+    last = len(env) - 1 - int(np.argmax(env[::-1] > top - within))
     a, b = (first + 25) * h, (last - 15) * h
     if b - a < int(0.5 * SR):
         a, b = min((first + 10) * h, int(0.3 * SR)), len(m) - int(0.1 * SR)
     return (a, b) if b - a >= int(0.3 * SR) else None
 
 
-def inner_loop(x, midi, cap):
+def inner_loop(x, midi, cap, within=15):
     """
     A held note looped inside its own recording (sets.py `xloop`): the longest stretch of its
     sustain (held_span) up to XLOOP_MOST seconds, ending 0.4 s before the cap at the latest. Its
@@ -237,7 +238,7 @@ def inner_loop(x, midi, cap):
     and None when its sustain is too short.
     """
     m = mono(x)
-    span = held_span(m)
+    span = held_span(m, within)
     if not span:
         return x, None
     b = min(span[1], cap - int(0.4 * SR))
@@ -282,6 +283,30 @@ def start_of(x):
     """Where the note starts: 4 ms before it first comes within 40 dB of its peak."""
     a = np.abs(x)
     return max(0, int(np.argmax(a > a.max() * 10 ** (-40 / 20))) - int(0.004 * SR))
+
+
+def settled(x, body):
+    """
+    `x` (channels by samples) from where it first comes within 4 dB of its level over `body`
+    (seconds, from and to), faded in over 30 ms (sets.py trim_start: a soft roll's slow fade-in).
+    """
+    env, h = envelope(mono(x), 0.1)
+    mid = float(np.median(env[int(body[0] / 0.1): int(body[1] / 0.1)]))
+    s = int(np.argmax(env >= mid - 4)) * h
+    y = x[:, s:].copy()
+    n = int(0.03 * SR)
+    y[:, :n] *= np.linspace(0, 1, n)
+    return y
+
+
+def peak_level(x, window=0.5, hop=0.1):
+    """
+    How loud a recording is at its loudest moment, in dB: the most of its A-weighted level (level)
+    over `window` seconds, every `hop` seconds (sets.py even='peak': a swell, whose start says
+    nothing of how loud it gets).
+    """
+    end = max(hop, len(x) / SR - window)
+    return max(level(x, (t, t + window)) for t in np.arange(0, end, hop))
 
 
 def envelope(x, hop=0.02):
@@ -481,12 +506,15 @@ MATCH_PEAK = (0.0, 0.3)
 STEADY_WINDOWS = [(0.05, 0.5), (0.3, 1.5)]
 
 
-def raw_levels(x, window, steady=False):
+def raw_levels(x, window, steady=False, body=None):
     """
     How loud a recording measures, unweighted (dB): its energy over each of MATCH_WINDOWS and
     `window` (the kind's), then its peak over MATCH_PEAK, for matching a note's loudnesses (see
-    match_layers).
+    match_layers); or only over `body` (seconds), for a set matched there (sets.py `match`).
     """
+    if body:
+        seg = x[int(body[0] * SR): int(body[1] * SR)]
+        return np.array([10 * np.log10(np.mean(seg ** 2) + 1e-20)])
     out = []
     for a, b in [*(STEADY_WINDOWS if steady else MATCH_WINDOWS), window]:
         seg = x[int(a * SR): int(b * SR)]
@@ -550,7 +578,7 @@ def align_layers(out, notes, nlayers, ntakes, pitched):
     return lags
 
 
-def match_layers(out, notes, nlayers, ntakes, window, steady=False):
+def match_layers(out, notes, nlayers, ntakes, window, steady=False, body=None):
     """
     Every softer recording set to the loudest loudness's level at its note, by unweighted energy
     (over the start and over the kind's window) and peak: the lowest of those gains, so a softer
@@ -558,7 +586,8 @@ def match_layers(out, notes, nlayers, ntakes, window, steady=False):
     loudness, which hardly hears the lows, a low note's or a drum's soft recording, its energy in
     the lows, came out several dB louder than its loud one, and turning up the velocity across a
     loudness made it quieter.) The loudest loudness's level at a note it wasn't recorded on (a
-    sparse set's) is its recordings' on the notes either side, in between.
+    sparse set's) is its recordings' on the notes either side, in between. A set with `body`
+    (sets.py `match`: a roll, held for its body) is matched by its energy over that alone.
     """
     top = nlayers - 1
     tops = sorted(m for m in notes if (m, top, 0) in out)
@@ -566,7 +595,7 @@ def match_layers(out, notes, nlayers, ntakes, window, steady=False):
         return
 
     def lv(m, layer):
-        return np.mean([raw_levels(mono(out[(m, layer, t)]), window, steady) for t in range(ntakes) if (m, layer, t) in out], axis=0)
+        return np.mean([raw_levels(mono(out[(m, layer, t)]), window, steady, body) for t in range(ntakes) if (m, layer, t) in out], axis=0)
 
     ref = np.array([lv(m, top) for m in tops])
     for (midi, layer, t) in list(out):
@@ -643,8 +672,11 @@ def convert(st, root, measured):
             r = 2 ** (-c / 1200) if st['retune'] and 2 < abs(c) and tunable else 1.0
             if r != 1.0:
                 x = each(x, lambda ch: retune(ch, c))
-            s = start_of(mono(x))
+            # (a swell keeps its quiet start: it is the sound)
+            s = 0 if st['keep_start'] else start_of(mono(x))
             x = x[:, s:]
+            if st.get('trim_start') and re.search(st['trim_start'], f['file']):
+                x = settled(x, st['match'])
             if st['kind'] == 'sustain' and st['retune'] and st['bend']:
                 x, scoop = flatten_scoop(x, midi)
                 if scoop:
@@ -654,7 +686,7 @@ def convert(st, root, measured):
                 if drift > 8:
                     scooped.append(f"{NAMES[midi % 12]}{midi // 12 - 1}~{drift:.0f}")
             if st['kind'] == 'sustain' and st['xloop']:
-                x, seam = inner_loop(x[:, :cap], midi, cap)
+                x, seam = inner_loop(x[:, :cap], midi, cap, st['held'])
                 if seam:
                     loops[(midi, layer, t)] = seam
                 else:
@@ -713,7 +745,7 @@ def convert(st, root, measured):
         lv[midi] = lvl[(midi, loudest)] + gap[loudest]
     # Even out notes far louder or quieter than their neighbours (not a drum kit's pieces: a kick
     # and a hi-hat keep the levels they were recorded at)
-    if st['even'] and len(notes) >= 4:
+    if st['even'] is True and len(notes) >= 4:
         fit = np.polyval(np.polyfit(notes, [lv[m] for m in notes], 2), notes)
         trim = {m: float(np.clip(fv - lv[m], -9, 9)) for m, fv in zip(notes, fit)}
         if os.environ.get('SHOW_TRIM'):
@@ -744,13 +776,17 @@ def convert(st, root, measured):
                     out_loops[f'{midi}_{layer}_{t}'] = [round(v, 5) for v in loops[(midi, src, t % len(recs[(midi, src)]))]]
                 target = lv[midi] + trim[midi] + offsets(nlayers)[layer]
                 out[(midi, layer, t)] = x * 10 ** ((target - level(mono(x), kind['level'])) / 20)
+    if st['even'] == 'peak':
+        # Every note equally loud at its loudest (a set of one loudness: its swells and gongs)
+        for k, x in out.items():
+            out[k] = x * 10 ** (-peak_level(mono(x)) / 20)
     if nlayers > 1:
         # (a recording moved to line up takes its loop with it)
         for (midi, layer, t), lag in align_layers(out, notes, nlayers, ntakes, st['pitched']).items():
             key = f'{midi}_{layer}_{t}'
             if lag and key in out_loops:
                 out_loops[key] = [round(v + lag / SR, 5) for v in out_loops[key]]
-        match_layers(out, notes, nlayers, ntakes, kind['level'], st['steady'])
+        match_layers(out, notes, nlayers, ntakes, kind['level'], st['steady'], st['match'])
     gain = 0.89 / max(np.abs(x).max() for x in out.values())
     folder = os.path.join(root, 'public', 'fledgetone-samples', st['folder'])
     os.makedirs(folder, exist_ok=True)
@@ -759,7 +795,7 @@ def convert(st, root, measured):
             os.remove(os.path.join(folder, old))
     for (midi, layer, t), x in out.items():
         y = x * gain
-        fade = int(0.25 * SR) if y.shape[1] >= cap - 1 else int(0.03 * SR)
+        fade = int(st['fade'] * SR) if y.shape[1] >= cap - 1 else int(0.03 * SR)
         y[:, -fade:] *= np.linspace(1, 0, fade) ** 2
         y[:, : int(0.002 * SR)] *= np.linspace(0, 1, int(0.002 * SR))
         name = f'{NAMES[midi % 12]}{midi // 12 - 1}_{layer}_{t}.mp3'

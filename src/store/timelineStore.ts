@@ -44,7 +44,7 @@ import { applyGlue, groupAndGlue, removeGlue } from './glueMix';
 import { duckToKick, hasKick, type DuckStyle } from './duckToKick';
 import { busPresetById, busPresetFx, busPresetMembers, type BusPresetId } from './busPresets';
 import { autoFrozenFor, useAutoFreeze } from './autoFreeze';
-import { createStarter, isStarterId } from './starters';
+import { asNewSong, createStarter, isStarterId } from './starters';
 import type { StarterId } from './starters';
 import { create, type StateCreator } from 'zustand';
 import { initAudio } from '../audio/engine';
@@ -62,7 +62,7 @@ import {
   transportStartsAt,
 } from '../audio/transport';
 import { liveTakesReady, releaseAllVoices, rescheduleClips, syncTransport } from '../audio/scheduler';
-import { holdAutomationAt, liveSoundsLoading, liveSoundsReady, retimeAutomation, syncLiveTracks, applyLiveIntensity, setLiveDuck, setLiveStripTempo } from '../audio/liveTracks';
+import { holdAutomationAt, liveSoundsLoading, liveSoundsReady, retimeAutomation, syncLiveTracks, applyLiveIntensity, setLiveDuck, setLiveStripTempo, stopPeqListen } from '../audio/liveTracks';
 import { beginTake, discardTake, finishTake } from '../audio/recorder';
 import { heardTime } from '../audio/latency';
 import { countInClicks } from '../audio/metronome';
@@ -92,11 +92,12 @@ import { folderName, foldersOf, groupTracks, isTrackColor, moveToFolder, moveTra
 import { ANY_STATE, sameRule, transitionKey } from './transitions';
 import { defaultCurve, groupsInUse, type IntensityCurve } from './intensity';
 import { detectKey, keyOf } from './songKey';
-import { breathe } from './breathe';
+import { breathe, editedByHand, markBreathing } from './breathe';
+import { breatheOptions, type BreatheChoice } from './breatheSong';
 import { BUILD_BARS, buildUpSteps, dropHitSteps, HIT_BARS, partClip, snareRollSteps } from './buildDrop';
 import { keepVersion, keepVersionWhileEditing } from './versions';
 import { autosaveRemovedBy, autosaveWrittenBy, hasWork, markOpening, newSongId, songFromAnotherTab, preservePreviousSession, setAsideSession, writeAutosave, type AutosaveFailure, type AutosaveResult, type ProjectSnapshot, type SavedSession } from './project';
-import type { DrumRack, MultiSample, Clip, ClipAudio, ExprPoint, FrameRate, InstrumentKey, LoopRegion, NoteEvent, RulerUnits, SlicerSettings, SnapGrid, SoundMeta, TimelineTool, Track, TrackEq, TrackFolder, WamPlugin, StepLane, ClipGlide } from './timelineTypes';
+import type { DrumRack, MultiSample, Clip, ClipAudio, ExprPoint, FrameRate, InstrumentKey, LoopRegion, NoteEvent, RulerUnits, SlicerSettings, SnapGrid, SoundMeta, TimelineTool, Track, TrackEq, TrackFolder, WamPlugin, StepLane, ClipGlide, ArpSettings } from './timelineTypes';
 import { captureWamStatesNow, liveStates, onWamStates, resetWamSession, restoreWamState } from '../audio/wamHost';
 import { withSound, type MySound } from './mySounds';
 import type { SynthPatch } from './synthPatch';
@@ -107,7 +108,7 @@ import { switchedReverbSend } from './trackFactory';
 import { designedKitStart } from './synthKits';
 import { REVERB_SEND_MAX, barSpan, durationToBars, formatBarCount, formatBarPosition, minClipLength, snapBar, uid } from './timelineTypes';
 import { canMoveClipBetween, INSTRUMENTS, isAudioKind, isDropKind, isDrumKind, isFxKind } from '../audio/instrumentCatalog';
-import { hasRecordings, loadQuick, loadSongSamples } from '../audio/samplers/samplerManager';
+import { hasRecordings, loadQuick, loadSongSamples, songRecordingsMissing } from '../audio/samplers/samplerManager';
 import { ensureSound, importDataUrl, importEmbeddedSounds, letGoHeldSounds, soundFileNames, soundNamesRead, soundSeconds, useSoundLibrary } from '../audio/soundLibrary';
 import { bounceDeleteLoss, bounceDeleteWords, liveView } from './freeze';
 import { sliceNotes } from '../audio/slicing';
@@ -135,7 +136,7 @@ import type { ClipFeel } from './grooveFeels';
 import type { GlueBusStyle } from './timelineTypes';
 import { withFeel } from './drumGroove';
 import type { AutomationParam, AutomationPoint, CustomSample, Marker, MarkerAnchor, LoudSettings, MasterFx, MasterSettings, Stinger, StingerKind, TrackFx, TransitionRule, WobbleRate, ClipGroove } from './timelineTypes';
-import { DEFAULT_WOBBLE, TOTAL_BARS, defaultLoud, defaultMasterSettings, normalizeMasterSettings, sameMasterSettings } from './timelineTypes';
+import { DEFAULT_WOBBLE, TOTAL_BARS, defaultLoud, defaultMasterSettings, defaultPeqBands, normalizeMasterSettings, sameMasterSettings, type PeqSettings } from './timelineTypes';
 import {
   adjacentMarker,
   anchorMarker,
@@ -163,6 +164,8 @@ import { setSongMeter } from '../audio/transport';
 import { canLink, shareLinkedContent, syncPatterns, unlinked } from './patterns';
 import { maxOf, minOf } from '../support/minMax';
 import { normalizeClipGlide } from './chordGlide';
+import { arpNotes } from './chordTools';
+import { cleanArpSettings, liveArp, makeClipArp } from './clipArp';
 
 // Defined with the data types (project parsing and the automation maths need it too); much of
 // the app reads it from here
@@ -387,6 +390,7 @@ function restoreEntry(s: TimelineState, entry: HistoryEntry): Partial<TimelineSt
     masterDelayFeedback: masterFx.delayFeedback,
     masterReverbRoom: masterFx.room ?? null,
     masterRoomStyle: masterFx.roomStyle ?? 'hall',
+    masterShimmer: masterFx.shimmer ?? 0,
     master,
     // The song's tempo isn't undone, so markers held to their time are placed at today's tempo
     markers: retimeMarkers(entry.markers, now),
@@ -456,10 +460,12 @@ interface TimelineState {
   /** Every tempo (the song's and its changes) times `factor`, as one undo step. A message if one would leave 40 to 240 BPM. */
   scaleTempo: (factor: number) => string | null;
   /**
-   * Let the music breathe (breathe.ts): the tempo eases back into the end of every `phrase`
-   * measures over the loop (the whole song when the loop is off), one undo step. A message if it can't.
+   * Let the music breathe (breathe.ts): the tempo eases back into the end of every phrase over the
+   * loop (the whole song when the loop is off), the phrases ending as `choice` says (every
+   * `phrase` measures, at the markers, where the music rests), one undo step. Its points are marked
+   * as breathing, so `replace` can write it again without touching the person's own. A message if it can't.
    */
-  breatheTempo: (phrase: number, amount: number) => string | null;
+  breatheTempo: (choice: BreatheChoice) => string | null;
   /** Add a tempo change at `bar` (a jump, or a glide from the tempo before). Returns its id. */
   addTempoChange: (bar: number, bpm: number, ramp?: boolean) => string;
   /** `record`: its own undo step (a drag checkpoint()s once and passes false). */
@@ -661,8 +667,8 @@ interface TimelineState {
   setTrackSynth: (trackId: string, synth: SynthPatch, record?: boolean) => void;
   /** The heavy bass tools on a track: the 808 designer, legato glide, the Sub enhancer (undefined: off / back to the original). */
   setTrackBass: (trackId: string, edit: Partial<Pick<Track, 'bass808' | 'glide' | 'subLayer'>>, record?: boolean) => void;
-  /** A recorded instrument's ring and breath (Track.ring, Track.breathe) */
-  setTrackFeel: (trackId: string, edit: Partial<Pick<Track, 'ring' | 'breathe'>>, record?: boolean) => void;
+  /** A recorded instrument's ring and breath (Track.ring, Track.breathe), and a recorded piano's Piano panel (Track.pianoMic, Track.mechanics, Track.softPedal) */
+  setTrackFeel: (trackId: string, edit: Partial<Pick<Track, 'ring' | 'breathe' | 'pianoMic' | 'mechanics' | 'softPedal'>>, record?: boolean) => void;
   /** A Designed Kit's drum sounds (see drumDesign.ts); `record`: its own undo step (a slider records once per drag itself). */
   setTrackDrumDesign: (trackId: string, design: DrumDesign | undefined, record?: boolean) => void;
   /**
@@ -680,6 +686,10 @@ interface TimelineState {
   masterReverbRoom: string | null;
   /** The kind of room the generated reverb is */
   masterRoomStyle: RoomStyle;
+  /** The Lush room's shimmer, 0 to 1 (MasterFx.shimmer) */
+  masterShimmer: number;
+  /** Set the Lush room's shimmer (the slider records its own undo step per drag). */
+  setMasterShimmer: (shimmer: number) => void;
   /** Choose the generated reverb's room: one undo step. */
   setMasterRoomStyle: (style: RoomStyle) => void;
   setMasterReverbDecay: (decay: number) => void;
@@ -704,6 +714,8 @@ interface TimelineState {
   setMasterMonoLow: (on: boolean) => void;
   /** Change the Loud master (effects/loudMaster.ts), recorded like setMasterOtt. */
   setMasterLoud: (patch: Partial<LoudSettings>, record?: boolean) => void;
+  /** Change the master EQ (a parametric EQ before the glue compressor; its bands start flat), recorded like setMasterOtt. */
+  setMasterEq: (patch: Partial<PeqSettings>, record?: boolean) => void;
 
   // Clips
   selectClip: (clipId: string, additive: boolean) => void;
@@ -897,6 +909,16 @@ interface TimelineState {
    * `record` is false (a slider dragged: its gesture takes the step, see UndoableRange).
    */
   setClipGlide: (clipId: string, glide: ClipGlide | null, record?: boolean) => void;
+  /**
+   * Arpeggiate a clip's chords (just the notes picked in `only`, a chord's selected notes, else every chord) and keep the settings
+   * with it (clipArp.ts), so the ARP controls can change it later. One undo step; false when the
+   * clip has no chord to arpeggiate.
+   */
+  applyArp: (clipId: string, settings: ArpSettings, only?: string[]) => boolean;
+  /** New settings for a clip's live arpeggio: its notes worked out again from its chords (one undo step). */
+  updateArp: (clipId: string, settings: ArpSettings) => void;
+  /** Let a clip's arpeggio go: its notes stay, and the ARP settings no longer change them (one undo step). */
+  releaseArp: (clipId: string) => void;
   /** Set how fast a Wobble / Growl Bass clip wobbles (undoable). */
   setClipWobble: (clipId: string, wobble: WobbleRate) => void;
   /** Give a clip its own swing, or (null) let it follow the song's (undoable). */
@@ -1081,13 +1103,14 @@ export interface AutosaveStatus {
 
 /** The store's master reverb / delay settings as one object. */
 /** The master effects (the reverb and delay the sends go to) as the song has them now. */
-export function masterFxOf(s: { masterReverbDecay: number; masterDelayTime: string; masterDelayFeedback: number; masterReverbRoom?: string | null; masterRoomStyle?: RoomStyle }): MasterFx {
+export function masterFxOf(s: { masterReverbDecay: number; masterDelayTime: string; masterDelayFeedback: number; masterReverbRoom?: string | null; masterRoomStyle?: RoomStyle; masterShimmer?: number }): MasterFx {
   return {
     reverbDecay: s.masterReverbDecay,
     delayTime: s.masterDelayTime,
     delayFeedback: s.masterDelayFeedback,
     ...(s.masterReverbRoom ? { room: s.masterReverbRoom } : {}),
     ...(s.masterRoomStyle && s.masterRoomStyle !== 'hall' ? { roomStyle: s.masterRoomStyle } : {}),
+    ...(s.masterShimmer && s.masterShimmer > 0 ? { shimmer: s.masterShimmer } : {}),
   };
 }
 
@@ -1821,6 +1844,7 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
     masterDelayFeedback: 0.35,
     masterReverbRoom: null,
     masterRoomStyle: 'hall',
+    masterShimmer: 0,
     master: defaultMasterSettings(),
     past: [],
     future: [],
@@ -1850,8 +1874,15 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
         await ready;
       };
       try {
-        // Instruments still downloading: wait for them (a while at most), or the first notes are lost
-        if (liveSoundsLoading()) await wait(liveSoundsReady(PLAY_WAIT_MS));
+        // Instruments still downloading: wait for them (a while at most), or the first notes are lost;
+        // and for the recordings the song plays that a big set hasn't loaded yet (a part added since it opened)
+        const recordings = songRecordingsMissing(get().tracks, get().clips);
+        const sounds = liveSoundsLoading();
+        if (sounds || recordings) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const notes = recordings && Promise.race([recordings, new Promise<void>((resolve) => (timer = setTimeout(resolve, PLAY_WAIT_MS)))]).finally(() => clearTimeout(timer));
+          await wait(Promise.all([sounds && liveSoundsReady(PLAY_WAIT_MS), notes]));
+        }
         // The recorded instruments' takes, if a change since left them out of date (see scheduler.ts takesOf)
         // (not when a Pause or Stop has given the Play up and no Play took it over)
         if (!waited || waitClaim === playToken) {
@@ -1954,13 +1985,22 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       pendingCheckpoint = held;
     },
 
-    breatheTempo: (phrase, amount) => {
+    breatheTempo: (choice) => {
       const s = get();
-      const end = s.clips.reduce((m, c) => Math.max(m, c.startBar + c.lengthBars), 1);
-      const [from, to] = s.loopRegion.enabled ? [s.loopRegion.inBar, s.loopRegion.outBar] : [1, end];
-      const out = breathe(s.tempoPoints, songTempo(s), songMeterOf(s), { from, to, phrase, amount }, () => uid('tempo'));
+      const meter = songMeterOf(s);
+      const opts = breatheOptions(s, meter, choice);
+      if (typeof opts === 'string') return opts;
+      // (The quick menu items' points are marked too, so Breathe… can redo them; not one that took
+      // the place of the person's own tempo change, which stays theirs)
+      const fresh = new Set<string>();
+      const newId = () => {
+        const id = uid('tempo');
+        fresh.add(id);
+        return id;
+      };
+      const out = breathe(s.tempoPoints, songTempo(s), meter, opts, newId);
       if (typeof out === 'string') return out;
-      retempo(() => out);
+      retempo(() => markBreathing(out, s.tempoPoints, fresh));
       return null;
     },
     scaleTempo: (factor) => {
@@ -1985,12 +2025,13 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       retempo((pts) =>
         pts.map((p) => {
           if (p.id !== id) return p;
-          return {
+          // (Breathing changed by hand is the person's own from then on: Redo breathing leaves it)
+          return editedByHand(p, {
                 ...p,
                 ...(patch.bar !== undefined ? { bar: tempoChangeMoveTo(pts, id, patch.bar) } : {}),
                 ...(patch.bpm !== undefined ? { bpm: clampBpm(patch.bpm) } : {}),
                 ...(patch.ramp !== undefined ? { ramp: patch.ramp } : {}),
-              };
+              });
         }),
         record
       ),
@@ -2878,6 +2919,13 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
       applyMasterFx();
     },
 
+    setMasterShimmer: (shimmer) => {
+      const clamped = Math.max(0, Math.min(1, shimmer));
+      if (clamped === get().masterShimmer) return;
+      set({ masterShimmer: clamped });
+      applyMasterFx();
+    },
+
     setMasterReverbRoom: (soundId) => {
       if (soundId === get().masterReverbRoom) return;
       set((s) => ({ masterReverbRoom: soundId, ...pushPast(s) }));
@@ -2910,6 +2958,7 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
     setMasterClipper: (patch, record = false) => setMaster((m) => ({ ...m, clipper: { ...(m.clipper ?? defaultClipper()), ...patch } }), record),
     setMasterMonoLow: (on) => setMaster((m) => ({ ...m, monoLow: on }), true),
     setMasterLoud: (patch, record = false) => setMaster((m) => ({ ...m, loud: { ...(m.loud ?? defaultLoud()), ...patch } }), record),
+    setMasterEq: (patch, record = false) => setMaster((m) => ({ ...m, eq: { ...(m.eq ?? { on: false, bands: defaultPeqBands() }), ...patch } }), record),
 
     // ---------- Clips ----------
     selectClip: (clipId, additive) =>
@@ -3635,10 +3684,10 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
     newProject: (template) => {
       // A new arrangement keeps the frame rate you're working in
       const { fps, dropFrame } = get();
-      // A new song plays expressively (older projects opened later keep their sound)
-      // ...and keeps its lows in the middle (Mono below 120 Hz), as a club or a phone needs
+      // A new song plays expressively and keeps its lows in the middle (asNewSong: a starter
+      // comes that way already; older projects opened later keep their sound)
       // (and every name made from a file in it is marked as it's made: see ownFiles.ts)
-      const expressive = (p: ProjectSnapshot): ProjectSnapshot => ({ ...p, fileMarks: FILE_MARKS, tracks: p.tracks.map((t) => ({ ...t, expressive: true })), master: { ...(p.master ?? defaultMasterSettings()), monoLow: true } });
+      const expressive = (p: ProjectSnapshot): ProjectSnapshot => ({ ...asNewSong(p), fileMarks: FILE_MARKS });
       get().loadProject(expressive(
         isStarterId(template)
           ? { ...createStarter(template), fps, dropFrame }
@@ -3731,6 +3780,7 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
         masterDelayFeedback: masterFx.delayFeedback,
         masterReverbRoom: masterFx.room ?? null,
         masterRoomStyle: masterFx.roomStyle ?? 'hall',
+        masterShimmer: masterFx.shimmer ?? 0,
         master: p.master ?? defaultMasterSettings(),
         fps: p.fps ?? DEFAULT_FRAME_RATE,
         dropFrame: p.dropFrame === true && p.fps === 29.97,
@@ -3811,6 +3861,39 @@ export const useTimelineStore = create<TimelineState>()(withLinkedClips((set, ge
         if (!clip || clip.audio || JSON.stringify(clip.glide ?? null) === JSON.stringify(next ?? null)) return s;
         const { glide: _old, ...rest } = clip;
         return { clips: s.clips.map((c) => (c === clip ? (next ? { ...rest, glide: next } : rest) : c)), ...(record ? pushPast(s) : {}) };
+      }),
+
+    applyArp: (clipId, settings, only) => {
+      const clip = get().clips.find((c) => c.id === clipId);
+      if (!clip || clip.audio || clip.takes?.length) return false;
+      const clean = cleanArpSettings(settings);
+      const source = clip.notes;
+      const notes = arpNotes(source, only, clean, () => uid('note'));
+      // (no chord in it: every note came back as it was)
+      const before = new Set(source);
+      if (notes.every((n) => before.has(n))) return false;
+      const arp = makeClipArp(clean, source, only, notes);
+      set((s) => ({ clips: s.clips.map((c) => (c.id === clipId ? { ...c, notes, arp } : c)), ...pushPast(s) }));
+      return true;
+    },
+
+    updateArp: (clipId, settings) => {
+      const clip = get().clips.find((c) => c.id === clipId);
+      const was = clip && liveArp(clip);
+      if (!was) return;
+      const clean = cleanArpSettings(settings);
+      const notes = arpNotes(was.source, was.only, clean, () => uid('note'));
+      const arp = makeClipArp(clean, was.source, was.only, notes);
+      if (arp.sig === was.sig && JSON.stringify(cleanArpSettings(was)) === JSON.stringify(clean)) return;
+      set((s) => ({ clips: s.clips.map((c) => (c.id === clipId ? { ...c, notes, arp } : c)), ...pushPast(s) }));
+    },
+
+    releaseArp: (clipId) =>
+      set((s) => {
+        const clip = s.clips.find((c) => c.id === clipId);
+        if (!clip?.arp) return s;
+        const { arp: _arp, ...rest } = clip;
+        return { clips: s.clips.map((c) => (c === clip ? rest : c)), ...pushPast(s) };
       }),
 
     setClipGroove: (clipId, groove, record = true) =>
@@ -3965,6 +4048,7 @@ useTimelineStore.subscribe((state, prev) => {
     state.masterDelayFeedback !== prev.masterDelayFeedback ||
     state.masterReverbRoom !== prev.masterReverbRoom ||
     state.masterRoomStyle !== prev.masterRoomStyle ||
+    state.masterShimmer !== prev.masterShimmer ||
     state.intensity !== prev.intensity ||
     state.intensityCurves !== prev.intensityCurves
   )
@@ -4137,6 +4221,7 @@ export function connectAutosave(): () => void {
       state.masterDelayFeedback === prev.masterDelayFeedback &&
       state.masterReverbRoom === prev.masterReverbRoom &&
       state.masterRoomStyle === prev.masterRoomStyle &&
+      state.masterShimmer === prev.masterShimmer &&
       state.master === prev.master &&
       state.fps === prev.fps &&
       state.dropFrame === prev.dropFrame &&
@@ -4274,6 +4359,8 @@ export function connectTimelineToAudio(): () => void {
     if (!state.isPlaying && (state.playheadPosition !== prev.playheadPosition || prev.isPlaying)) {
       holdAutomationAt(state.playheadPosition);
     }
+    // A Pro EQ band heard alone is heard alone only while the song plays
+    if (!state.isPlaying && prev.isPlaying) stopPeqListen();
     // The Transport takes the new tempo first, so clips rescheduled below are timed at it
     const tempoChanged = state.bpm !== prev.bpm || state.tempoPoints !== prev.tempoPoints;
     if (state.loopRegion !== prev.loopRegion || tempoChanged || state.swing !== prev.swing) {

@@ -6,7 +6,7 @@
  * changes, warnings and the bars to listen to. The song passed in is never changed.
  *
  * Units are the store's: song positions in bars from 1, note start and length in bars inside the
- * clip (lengths are written "<n>m"), levels in dB, sends and automation values 0 to 1. An op that
+ * clip (a note's length is stored as the store writes it, barsToDuration), levels in dB, sends and automation values 0 to 1. An op that
  * makes something (a track, a clip, a marker, a tempo change) can name it with `ref`; later ops
  * point at it as "$name" wherever an id goes.
  *
@@ -26,19 +26,24 @@ import { isBus, isMixTrack, isReturn, tidyRoutes, tidySends, wouldLoop } from '.
 import { DRUM_NOTES } from '../store/drumNotes';
 import { midiOf, nameOf } from '../store/noteTools';
 import { fitClipsCurves, withNoteLength } from '../store/noteExpression';
+import { withoutStaleArp } from '../store/clipArp';
 import { presetPatch, SYNTH_PRESETS } from '../store/synthPatch';
 import { designedKitStart } from '../store/synthKits';
 import { followTracks } from '../store/drumFollow';
 import {
+  barsToDuration,
   defaultLoud,
   defaultTrackFx,
   DEFAULT_MONO_LOW,
+  DEFAULT_UTILITY,
   DEFAULT_SATURATE,
   FILTER_SLOPES,
+  INSERT_ROOM_STYLES,
   isAutomationParam,
   normalizeMasterSettings,
   normalizeTrackFx,
   REVERB_SEND_MAX,
+  REVERB_SYNC_TIMES,
   TOTAL_BARS,
   uid,
   withStableIds,
@@ -237,15 +242,27 @@ const OP_SPECS: Record<OpName, Spec> = {
 export const OP_NAMES = Object.keys(OP_SPECS) as OpName[];
 
 /** The inserts set_insert can change (the Bass Drive and plugins aren't in version 1). */
-export const INSERT_NAMES = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'human', 'peq', 'mbc', 'saturate', 'monoLow'] as const;
+export const INSERT_NAMES = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'human', 'peq', 'mbc', 'saturate', 'monoLow', 'utility'] as const;
 export type InsertName = (typeof INSERT_NAMES)[number];
 
 /** An insert's settings as they start (what set_insert merges onto when a track never had it). */
 export function insertDefaults(insert: InsertName): Record<string, unknown> {
   if (insert === 'saturate') return { ...DEFAULT_SATURATE };
   if (insert === 'monoLow') return { ...DEFAULT_MONO_LOW };
+  if (insert === 'utility') return { ...DEFAULT_UTILITY };
   return { ...(defaultTrackFx()[insert] as unknown as Record<string, unknown>) };
 }
+
+/**
+ * Settings an insert takes that it doesn't start with (absent until set): the Pump's followed track
+ * and shape, the Reverb's room and pre-delay in time ('chamber' and 'off' are how it starts).
+ */
+export const INSERT_EXTRAS: Partial<Record<InsertName, readonly string[]>> = { pump: ['source', 'shape', 'points'], reverb: ['roomStyle', 'preSync'] };
+/** The Reverb's choices of words for set_insert, each with the word that sets it back to how it starts. */
+export const REVERB_CHOICES: Readonly<Record<'roomStyle' | 'preSync', { choices: readonly string[]; start: string }>> = {
+  roomStyle: { choices: INSERT_ROOM_STYLES, start: 'chamber' },
+  preSync: { choices: ['off', ...REVERB_SYNC_TIMES], start: 'off' },
+};
 
 /** Instruments a suggestion can't add or switch to: they play sound files or a plugin, which an agent can't give. */
 const NEEDS_FILES = new Set(['custom', 'slicer', 'audio', 'plugin', 'rack', 'multi']);
@@ -283,8 +300,11 @@ export const givenWords = (what: string, v: number, unit = ''): string => {
  * that rounds (to 4 decimals) to the value set reads the same too: -0.00001 set to 0 is "0".
  */
 const readsSame = (given: number, set: number) => round(given, 4) === round(set, 4) || givenWords('', given) === givenWords('', set);
-/** A length in bars as a note duration ("0.25m"). */
-const lengthText = (bars: number) => `${round(bars)}m`;
+/**
+ * A length in bars as a note duration ("4n" for 0.25, "0:1:2" or ticks for others): never a part
+ * of a bar as "0.25m", which the instruments would play as that many seconds (see playableDuration).
+ */
+const lengthText = (bars: number) => barsToDuration(round(bars));
 
 /** Insert settings that are a choice of numbers, not a range (normalizeTrackFx puts any other number back to the usual choice). */
 const NUMBER_CHOICES: Partial<Record<InsertName, Record<string, readonly number[]>>> = { filter: { slope: FILTER_SLOPES } };
@@ -668,8 +688,9 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
         const insert = op.insert as InsertName;
         const defaults = insertDefaults(insert);
         for (const [k, v] of Object.entries(op.settings)) {
-          if (!Object.hasOwn(defaults, k) && !(insert === 'pump' && ['source', 'shape', 'points'].includes(k))) throw new OpFail(`${at}.settings.${givenKey(k)}`, `the ${insert} insert has no setting ${quoted(k)} (it has ${Object.keys(defaults).join(', ')})`);
-          const want = defaults[k];
+          const extras = INSERT_EXTRAS[insert] ?? [];
+          if (!Object.hasOwn(defaults, k) && !extras.includes(k)) throw new OpFail(`${at}.settings.${givenKey(k)}`, `the ${insert} insert has no setting ${quoted(k)} (it has ${[...Object.keys(defaults), ...(insert === 'reverb' ? extras : [])].join(', ')})`);
+          const want = insert === 'reverb' && Object.hasOwn(REVERB_CHOICES, k) ? '' : defaults[k];
           if (want !== undefined && typeof v !== typeof want && !(Array.isArray(want) && Array.isArray(v))) throw new OpFail(`${at}.settings.${givenKey(k)}`, `expected ${typeof want === 'number' ? 'a number' : typeof want === 'boolean' ? 'true or false' : Array.isArray(want) ? 'a list' : 'text'}`);
         }
         const settings = { ...op.settings };
@@ -685,6 +706,20 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
             delete settings[k];
             warn(`${tn(track)} ${insertLabel(insert)} ${settingWord(k) ?? 'setting'}: the value given isn't one of its choices (left as it was).`);
           }
+        }
+        if (insert === 'reverb') {
+          // The room and the pre-delay in time: a word of their choices ('chamber' and 'off' are kept
+          // as nothing, as the Reverb starts); any other is left as it was. A room chosen sets a
+          // recording aside, as a click on Room does
+          for (const k of ['roomStyle', 'preSync'] as const) {
+            const v = settings[k];
+            if (v === undefined) continue;
+            if (!REVERB_CHOICES[k].choices.includes(v as string)) {
+              delete settings[k];
+              warn(`${tn(track)} ${insertLabel(insert)} ${settingWord(k) ?? 'setting'}: the value given isn't one of its choices (left as it was).`);
+            } else if (v === REVERB_CHOICES[k].start) settings[k] = undefined;
+          }
+          if ('roomStyle' in settings) settings.room = undefined;
         }
         if (insert === 'pump' && settings.source !== undefined) {
           if (typeof settings.source !== 'string') throw new OpFail(`${at}.settings.source`, 'expected the id of the track the Pump ducks to');
@@ -1114,8 +1149,9 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
     ...base,
     tracks: w.tracks,
     // (every note of a clip the ops made or changed with its curves cut to its length, as the
-    // studio's edits and a saved file keep them: noteExpression.ts fitClipCurves)
-    clips: fitClipsCurves(w.clips, base.clips),
+    // studio's edits and a saved file keep them: noteExpression.ts fitClipCurves; and an arpeggio
+    // whose notes it no longer has taken off, as a saved file leaves it out: an edit lets it go)
+    clips: withoutStaleArps(fitClipsCurves(w.clips, base.clips), base.clips),
     markers: w.markers,
     bpm: w.bpm,
     master: w.master,
@@ -1195,6 +1231,12 @@ function keptWords(before: unknown, after: unknown, key: string): string {
   if (stableJson(before) === stableJson(after) || after === undefined) return 'left as it was';
   const shown = valueWord(key, after);
   return shown ? `set to ${shown}` : 'set to its usual value';
+}
+
+/** The clips the ops made or changed without an arpeggio that's no longer live (clipArp.ts); the others as they were. */
+function withoutStaleArps(clips: Clip[], before: readonly Clip[]): Clip[] {
+  const untouched = new Set(before);
+  return clips.map((c) => (untouched.has(c) ? c : withoutStaleArp(c)));
 }
 
 /** A clip as a saved file has it (selection isn't saved). */

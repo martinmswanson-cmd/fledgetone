@@ -9,7 +9,9 @@
  * crossfaded into what leads into the next), and its measurement (measureRender:
  * integrated and loudest-3-seconds loudness, true peak, crest and the balance across the
  * spectrum), and the same bars track by track (renderRangeStems: each track's stem, as the Mix
- * check renders them). No store here: callers pass the song.
+ * check renders them). The renders of a before-and-after share one set of recordings
+ * (withSharedRecordings), so bars nothing changed in come out the same in both. No store here:
+ * callers pass the song.
  */
 import { channelsOf, renderArrangement, renderStems, stemTracks, type RenderOptions, type RenderProgress } from './exportWav';
 import { createLoudnessAnalyser, shortTermWindowFull } from './loudness';
@@ -19,6 +21,36 @@ import type { Clip, MasterFx, MasterSettings, Track } from '../store/timelineTyp
 import { barToSeconds, type MeterMap, type TempoPoint } from './tempoMap';
 import { joinStretches, LOOP_FADE_SECONDS, loopChannels, restartHeldNotes, runInFrames, sharedRunIn, stretchOf, type RenderedStretch } from './auditionMath';
 import type { IntensityCurve } from '../store/intensity';
+import { holdRecordingsAt } from './samplers/samplerManager';
+
+/** The rate the app's own listens render at (renderOptionsFor). */
+const LISTEN_RATE = 44100;
+/** Before-and-afters so far (each one's recordings key: withSharedRecordings). */
+let pairs = 0;
+
+/**
+ * Recordings for renders that are to be compared sample by sample (a before-and-after): pass
+ * `recordingsSong` to each of them, and call `done` once the last has rendered (calling it again
+ * does nothing). Each render of a song otherwise plans its recordings on its own (see
+ * holdRecordingsAt): at a rate the live recordings aren't at, an instrument whose recordings just
+ * fit in the budget in one version and not in the other would play them decoded afresh in one and
+ * resampled note by note in the other, and bars nothing changed in would differ. Shared, the later
+ * renders play what the first planned, as they're held until `done` (and a little after).
+ */
+export function shareRecordings(): { recordingsSong: string; done: () => void } {
+  const recordingsSong = `listen-pair:${++pairs}`;
+  return { recordingsSong, done: holdRecordingsAt(LISTEN_RATE, 'playback', recordingsSong) };
+}
+
+/** Run `run` with recordings shared by the renders it passes `recordingsSong` to (see shareRecordings). */
+export async function withSharedRecordings<T>(run: (recordingsSong: string) => Promise<T>): Promise<T> {
+  const shared = shareRecordings();
+  try {
+    return await run(shared.recordingsSong);
+  } finally {
+    shared.done();
+  }
+}
 
 /** The parts of a song a render needs. */
 export interface ListenSnapshot {
@@ -34,8 +66,12 @@ export interface ListenSnapshot {
   intensity?: { value: number; curves: Record<string, IntensityCurve> };
 }
 
-/** The bars [from, to) of `song` as the export renders them, for the app's own ears (recordings as live playback has them). */
-export function renderOptionsFor(song: ListenSnapshot, fromBar: number, toBar: number, signal?: AbortSignal): RenderOptions {
+/**
+ * The bars [from, to) of `song` as the export renders them, for the app's own ears (recordings as
+ * live playback has them; `recordingsSong`: the ones shared with the other renders of a
+ * before-and-after, see shareRecordings).
+ */
+export function renderOptionsFor(song: ListenSnapshot, fromBar: number, toBar: number, signal?: AbortSignal, recordingsSong?: string): RenderOptions {
   return {
     // (measured or played here, not saved: the recordings as live playback has them)
     recordings: 'playback',
@@ -50,10 +86,11 @@ export function renderOptionsFor(song: ListenSnapshot, fromBar: number, toBar: n
     masterFx: song.masterFx,
     master: song.master,
     ending: 'exact',
-    sampleRate: 44100,
+    sampleRate: LISTEN_RATE,
     markers: [],
     intensity: song.intensity,
     signal,
+    ...(recordingsSong ? { recordingsSong } : {}),
   };
 }
 
@@ -74,18 +111,20 @@ function trimStart(audio: AudioBuffer, frames: number): AudioBuffer {
  * start: restartHeldNotes) so notes held over from before are heard, then trimmed to start exactly
  * at `fromBar` (runInFrames). `start`: the run-in to render from instead (one shared by the
  * versions of a before-and-after, so they line up: sharedRunIn). `onMasterStats` hears what the master did.
+ * `recordingsSong`: the recordings shared with the other version of a before-and-after (shareRecordings);
+ * renderLoop, renderSequence and renderRangeStems take it too.
  */
 export async function renderRange(
   song: ListenSnapshot,
   fromBar: number,
   toBar: number,
-  opts: { signal?: AbortSignal; progress?: RenderProgress; onMasterStats?: (s: MasterStats) => void; start?: number } = {}
+  opts: { signal?: AbortSignal; progress?: RenderProgress; onMasterStats?: (s: MasterStats) => void; start?: number; recordingsSong?: string } = {}
 ): Promise<AudioBuffer> {
   const start = Math.min(fromBar, opts.start ?? sharedRunIn([song], fromBar));
   // (notes held from before the run-in begin again at its start, for what's left of them)
   const from = start < fromBar ? { ...song, clips: restartHeldNotes(song.clips, start, fromBar) } : song;
   // (what the master section did is counted from fromBar: the run-in isn't heard)
-  const audio = await renderArrangement({ ...renderOptionsFor(from, start, toBar, opts.signal), ...(opts.onMasterStats ? { onMasterStats: opts.onMasterStats, masterStatsFromBar: fromBar } : {}) }, opts.progress);
+  const audio = await renderArrangement({ ...renderOptionsFor(from, start, toBar, opts.signal, opts.recordingsSong), ...(opts.onMasterStats ? { onMasterStats: opts.onMasterStats, masterStatsFromBar: fromBar } : {}) }, opts.progress);
   if (start >= fromBar) return audio;
   const tempo = { bpm: song.bpm, points: song.tempoPoints ?? [] };
   return trimStart(audio, runInFrames(start, fromBar, tempo, audio.sampleRate));
@@ -96,11 +135,11 @@ export async function renderRange(
  * after of a suggestion): its end crossfades into the music leading into its start (loopChannels),
  * so going round doesn't click where a note is held over the start.
  */
-export async function renderLoop(song: ListenSnapshot, fromBar: number, toBar: number, opts: { signal?: AbortSignal; progress?: RenderProgress } = {}): Promise<AudioBuffer> {
+export async function renderLoop(song: ListenSnapshot, fromBar: number, toBar: number, opts: { signal?: AbortSignal; progress?: RenderProgress; recordingsSong?: string } = {}): Promise<AudioBuffer> {
   const start = sharedRunIn([song], fromBar);
   const from = start < fromBar ? { ...song, clips: restartHeldNotes(song.clips, start, fromBar) } : song;
   // (no 5 ms fade at the end: the crossfade takes its place)
-  const audio = await renderArrangement({ ...renderOptionsFor(from, start, toBar, opts.signal), noEndFade: true }, opts.progress);
+  const audio = await renderArrangement({ ...renderOptionsFor(from, start, toBar, opts.signal, opts.recordingsSong), noEndFade: true }, opts.progress);
   const tempo = { bpm: song.bpm, points: song.tempoPoints ?? [] };
   const trim = runInFrames(start, fromBar, tempo, audio.sampleRate);
   const channels = loopChannels(channelsOf(audio), trim, LOOP_FADE_SECONDS * audio.sampleRate);
@@ -120,7 +159,7 @@ export async function renderLoop(song: ListenSnapshot, fromBar: number, toBar: n
 export async function renderSequence(
   song: ListenSnapshot,
   plays: ReadonlyArray<{ fromBar: number; toBar: number }>,
-  opts: { signal?: AbortSignal; progress?: RenderProgress; runIns?: ReadonlyArray<number> } = {}
+  opts: { signal?: AbortSignal; progress?: RenderProgress; runIns?: ReadonlyArray<number>; recordingsSong?: string } = {}
 ): Promise<{ buffer: AudioBuffer; starts: number[] }> {
   const tempo = { bpm: song.bpm, points: song.tempoPoints ?? [] };
   const total = plays.reduce((n, p) => n + Math.max(1e-9, barToSeconds(p.toBar, tempo) - barToSeconds(p.fromBar, tempo)), 0);
@@ -132,7 +171,7 @@ export async function renderSequence(
     const start = Math.min(p.fromBar, opts.runIns?.[i] ?? sharedRunIn([song], p.fromBar));
     const from = start < p.fromBar ? { ...song, clips: restartHeldNotes(song.clips, start, p.fromBar) } : song;
     // (no 5 ms fade at the end: the crossfade takes its place)
-    const audio = await renderArrangement({ ...renderOptionsFor(from, start, p.toBar, opts.signal), noEndFade: true }, opts.progress ? (f) => opts.progress!(done + f * share) : undefined);
+    const audio = await renderArrangement({ ...renderOptionsFor(from, start, p.toBar, opts.signal, opts.recordingsSong), noEndFade: true }, opts.progress ? (f) => opts.progress!(done + f * share) : undefined);
     rate = audio.sampleRate;
     const trim = runInFrames(start, p.fromBar, tempo, audio.sampleRate);
     parts.push(stretchOf(channelsOf(audio), trim, LOOP_FADE_SECONDS * audio.sampleRate));
@@ -155,11 +194,11 @@ export async function renderRangeStems(
   fromBar: number,
   toBar: number,
   onStem: (track: Track, channels: Float32Array[], sampleRate: number) => void | Promise<void>,
-  opts: { signal?: AbortSignal; progress?: (fraction: number, track: Track) => void; start?: number } = {}
+  opts: { signal?: AbortSignal; progress?: (fraction: number, track: Track) => void; start?: number; recordingsSong?: string } = {}
 ): Promise<Track[]> {
   const start = Math.min(fromBar, opts.start ?? sharedRunIn([song], fromBar));
   const from = start < fromBar ? { ...song, clips: restartHeldNotes(song.clips, start, fromBar) } : song;
-  const render: RenderOptions = { ...renderOptionsFor(from, start, toBar, opts.signal), bypassMaster: true };
+  const render: RenderOptions = { ...renderOptionsFor(from, start, toBar, opts.signal, opts.recordingsSong), bypassMaster: true };
   const tracks = stemTracks(render);
   if (!tracks.length) return [];
   const tempo = { bpm: song.bpm, points: song.tempoPoints ?? [] };

@@ -1,5 +1,6 @@
-//! The synth: up to eight voices of two wavetable oscillators (each with up to 16 unison voices,
-//! a warp and a stack), a sub and noise, routed (through an optional pre-filter drive) into two
+//! The synth: up to sixteen voices ("Polyphony": 8, 12 or 16 notes at once) of two wavetable
+//! oscillators (each with up to 16 unison voices, a warp and a stack), a sub and noise, routed
+//! (through an optional pre-filter drive) into two
 //! filters (side by side or one into the other) or straight out, then drive and a cabinet-style
 //! tone. Four LFOs (free with the song, restarting, one-shot envelopes or sustaining), three
 //! envelopes, per-note random values, a stepped chaos source, four macros and a 16-slot matrix
@@ -33,7 +34,10 @@ pub const BLOCK: usize = 128;
 /// Modulation (LFOs, envelopes into cutoff, pitch) is worked out every this many samples
 const CONTROL: usize = 16;
 const NBLK: usize = BLOCK / CONTROL;
-const VOICES: usize = 8;
+/// Room for the most notes "Polyphony" lets sound at once. A sound set to fewer only ever
+/// starts notes on its first voices (the same ones, taken in the same order, as when there were
+/// eight in all, so an older sound plays exactly as it did); a voice with no note costs nothing
+const VOICES: usize = 16;
 const UNISON: usize = 16;
 /// Room for every target and source (their lists' caps)
 const NDEST: usize = 64;
@@ -226,6 +230,8 @@ struct Cfg {
     slots: [Slot; p::SLOTS_ALL],
     macros: [f32; 4],
     mode: usize,
+    /// How many voices Poly starts notes on ("Polyphony": 8 in sounds saved before it)
+    poly: usize,
     glide: f32,
     bend_range: f32,
     vel: f32,
@@ -1281,6 +1287,11 @@ impl Synth {
     /// Pad/Warm strings) came back out of silence. The host's fade covers the restart.
     pub fn settle(&mut self) {
         self.gain = db_gain(self.v(p::LEVEL));
+        // The multiband drive's split starts again (or goes, if the new sound has none): left
+        // running mixed out after a sound that had it (held notes never fall silent), its filters
+        // and all-pass held the old sound and smeared the notes' restart below into a swing of
+        // tens of ms, past the host's fade in. The output is silent here, so nothing jumps.
+        self.band = [Band::default(); 2];
         let cfg = self.cfg();
         let held = |v: &Voice| v.active && !v.dying && v.pending.is_none() && v.amp.stage != Stage::Release && v.amp.stage != Stage::Idle;
         if cfg.mode > 0 {
@@ -1514,6 +1525,7 @@ impl Synth {
             slots,
             macros: [self.v(p::MACRO_1), self.v(p::MACRO_1 + 1), self.v(p::MACRO_1 + 2), self.v(p::MACRO_1 + 3)],
             mode: self.v(p::MODE) as usize,
+            poly: p::POLYPHONY_NOTES[self.v(p::POLYPHONY) as usize].min(VOICES),
             glide: self.v(p::GLIDE),
             bend_range: self.v(p::BEND),
             vel: self.v(p::VELOCITY),
@@ -1642,7 +1654,7 @@ impl Synth {
                 if cfg.mono_restart && !joined && v.active {
                     // (An LFO set never to restart runs on through it, as ever)
                     let kept = (v.lfo_phase, v.lfo_held, v.lfo_sm);
-                    self.retire_mono();
+                    self.retire_mono(cfg.poly);
                     self.start(0, note, vel, &cfg, false, joined);
                     let v = &mut self.voices[0];
                     for k in 0..4 {
@@ -1671,28 +1683,45 @@ impl Synth {
         // taken voice does (a 3 ms fade, then a fresh start), so a new velocity or random value
         // never jumps in on a ringing note
         // (Struck again while it waits for its voice: it still waits there, the key down again)
-        if let Some(i) = (0..VOICES).find(|&i| self.voices[i].pending.map(|(n, _)| n) == Some(note)) {
+        // Only on the first "Polyphony" voices: one past them (from when it was set higher) that
+        // rings or waits with this note lets it go over 3 ms instead, and the note starts afresh
+        // on one of the first ones, so a note repeated under the pedal still keeps to the setting
+        let n = cfg.poly;
+        for v in &mut self.voices[n..] {
+            let ringing = v.active && v.note == note && v.pending.is_none() && (v.sustained || v.amp.stage == Stage::Release || v.short_left > 0);
+            if ringing || v.pending.map(|(m, _)| m) == Some(note) {
+                v.release();
+                v.sustained = false;
+                v.short_left = 0;
+                v.pending = None;
+                v.pending_up = false;
+                v.dying = true;
+            }
+        }
+        if let Some(i) = (0..n).find(|&i| self.voices[i].pending.map(|(n, _)| n) == Some(note)) {
             self.voices[i].pending = Some((note, vel));
             self.voices[i].pending_up = false;
             return;
         }
-        if let Some(i) = (0..VOICES).find(|&i| {
+        if let Some(i) = (0..n).find(|&i| {
             let v = &self.voices[i];
             v.active && v.note == note && v.pending.is_none() && (v.sustained || v.amp.stage == Stage::Release || v.short_left > 0)
         }) {
             self.voices[i].pending = Some((note, vel));
             return;
         }
-        // Else a free voice, else the quietest released one, else the oldest (faded out first)
-        let free = self.voices.iter().position(|v| !v.active && v.pending.is_none());
+        // Else a free voice, else the quietest released one, else the oldest (faded out first),
+        // among the first "Polyphony" voices (a voice past them, from when it was set higher,
+        // finishes its note and takes no new one)
+        let free = self.voices[..n].iter().position(|v| !v.active && v.pending.is_none());
         // (A voice already taken for a note waiting to start isn't taken again: each note of a
         // chord played over full voices gets its own)
         let open = |i: &usize| self.voices[*i].pending.is_none();
         let i = free.unwrap_or_else(|| {
             // (Notes the pedal holds after their key came up count as let go: a key still down
             // is the last to be taken)
-            let released = (0..VOICES).filter(open).filter(|&i| self.voices[i].amp.stage == Stage::Release || self.voices[i].sustained || self.voices[i].short_left > 0).min_by(|&a, &b| self.voices[a].amp.value.partial_cmp(&self.voices[b].amp.value).unwrap());
-            released.or_else(|| (0..VOICES).filter(open).min_by_key(|&i| self.voices[i].age)).unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap())
+            let released = (0..n).filter(open).filter(|&i| self.voices[i].amp.stage == Stage::Release || self.voices[i].sustained || self.voices[i].short_left > 0).min_by(|&a, &b| self.voices[a].amp.value.partial_cmp(&self.voices[b].amp.value).unwrap());
+            released.or_else(|| (0..n).filter(open).min_by_key(|&i| self.voices[i].age)).unwrap_or_else(|| (0..n).min_by_key(|&i| self.voices[i].age).unwrap())
         });
         if self.voices[i].active {
             // Taken while sounding: fade it out over 3 ms, then start the new note (its key is
@@ -1724,11 +1753,12 @@ impl Synth {
 
     /// Mono restart: the mono voice's last note (still letting go) moves to a spare voice and fades
     /// out there over 3 ms, and the mono voice is left free for the new note to start afresh on
-    /// (its pitch and glide kept, so a glide still glides).
-    fn retire_mono(&mut self) {
-        let spare = (1..VOICES).find(|&i| !self.voices[i].active && self.voices[i].pending.is_none()).or_else(|| {
+    /// (its pitch and glide kept, so a glide still glides). The spare is one of the first `n`
+    /// ("Polyphony"), as in poly.
+    fn retire_mono(&mut self, n: usize) {
+        let spare = (1..n).find(|&i| !self.voices[i].active && self.voices[i].pending.is_none()).or_else(|| {
             // (Else the quietest one letting go, or no fade at all: never a voice still held)
-            (1..VOICES).filter(|&i| self.voices[i].pending.is_none() && (self.voices[i].amp.stage == Stage::Release || self.voices[i].dying)).min_by(|&a, &b| self.voices[a].amp.value.partial_cmp(&self.voices[b].amp.value).unwrap())
+            (1..n).filter(|&i| self.voices[i].pending.is_none() && (self.voices[i].amp.stage == Stage::Release || self.voices[i].dying)).min_by(|&a, &b| self.voices[a].amp.value.partial_cmp(&self.voices[b].amp.value).unwrap())
         });
         if let Some(j) = spare {
             let mut old = self.voices[0].clone();
@@ -3785,3 +3815,7 @@ mod drive_tests;
 #[cfg(test)]
 #[path = "synth_switch_tests.rs"]
 mod switch_tests;
+
+#[cfg(test)]
+#[path = "synth_voices_tests.rs"]
+mod voices_tests;

@@ -20,6 +20,7 @@ import { openResample } from '../timeline/resampleDialogStore';
 import { bounceName, isRackTrack } from '../../store/bounceToPad';
 import { bounceRangeToPad, placedMessage } from '../../store/bounceToPadActions';
 import { openArrange } from '../timeline/arrangeDialogStore';
+import { openBreathe } from '../timeline/breatheDialogStore';
 import { formatBarPosition, formatBarRange } from '../../store/timelineTypes';
 import { measureStart, roundToMeasure } from '../../audio/tempoMap';
 import { press, reveal } from '../../search/reveal';
@@ -88,6 +89,7 @@ const showTrackPanel = (name: string) => () => {
 /** Quick ways into the plugin browser, on a category. */
 const PLUGIN_SHORTCUTS = [
   { label: 'Instruments', category: 'Instruments' },
+  { label: 'Essentials', category: 'Essentials' },
   { label: 'Reverbs', category: 'Reverb' },
   { label: 'Delays and ambience', category: 'Ambience' },
   { label: 'Saturation and warmth', category: 'Saturation' },
@@ -204,9 +206,10 @@ const MENUS: MenuDef[] = [
         { label: 'Tap tempo', run: s.tapTempo },
         {
           label: `Breathe: ease into every 4-bar phrase end (${s.loopRegion.enabled ? 'the loop' : 'the whole song'})`,
-          run: () => say(s.breatheTempo(4, 0.08) ?? 'The tempo now eases into each phrase end, and slows into the last. Undo takes it out.'),
+          run: () => say(s.breatheTempo({ phrase: 4, amount: 0.08 }) ?? 'The tempo now eases into each phrase end, and slows into the last. Undo takes it out.'),
         },
-        { label: 'Breathe: every 8-bar phrase, deeper', run: () => say(s.breatheTempo(8, 0.14) ?? 'The tempo now eases into each 8-bar phrase end. Undo takes it out.') },
+        { label: 'Breathe: every 8-bar phrase, deeper', run: () => say(s.breatheTempo({ phrase: 8, amount: 0.14 }) ?? 'The tempo now eases into each 8-bar phrase end. Undo takes it out.') },
+        { label: 'Breathe…', run: openBreathe, title: 'Rubato your way: phrase ends at markers or where the music rests, how much slower, and a glide back up after each downbeat' },
         { label: `Insert 1 bar at bar ${atBar(at)}`, run: () => say(s.insertBars(at, 1)), divider: true },
         { label: `Insert 4 bars at bar ${atBar(at)}`, run: () => say(s.insertBars(at, 4)) },
         { label: 'Delete bars In → Out', run: () => say(s.removeBars(s.loopRegion.inBar, s.loopRegion.outBar)) },
@@ -285,6 +288,7 @@ const MENUS: MenuDef[] = [
         { label: 'EQ', run: showTrackPanel('eq') },
         { label: 'Pro EQ (big)', run: () => (t ? ui().openDock('eq') : NEED_TRACK) },
         { label: 'Multiband compressor', run: showTrackPanel('Multiband') },
+        { label: 'Utility: gain, width, polarity', run: showTrackPanel('Utility') },
         { label: 'Human feel', run: showTrackPanel('Human') },
         { label: 'Duck others under this track', run: showTrackPanel('Duck others under this') },
         { label: 'Automation', run: () => (t ? tl().showAutomation(t.id, true) : NEED_TRACK), disabled: !t },
@@ -583,8 +587,10 @@ export const MenuBar: React.FC = () => {
   }, []);
 
   const menu = MENUS.find((m) => m.id === open);
+  // (Wraps onto a second line on a window narrower than the menus, a phone's, rather than widening
+  // the page: a wider page pushed every dialog off the side of the screen)
   return (
-    <div ref={bar} className="flex items-center" role="menubar" aria-label="Menu bar">
+    <div ref={bar} className="flex flex-wrap items-center" role="menubar" aria-label="Menu bar">
       {MENUS.map((m) => (
         <button
           key={m.id}

@@ -34,7 +34,6 @@ import type { TrackStrip } from './effects/trackStrip';
 import { createInstrument, trackInstrumentOptions } from './instruments';
 import { exactSumsIn, settleSums } from './exactSums';
 import { deliverEnded, endedOnTimeIn } from './endedOnTime';
-import { nativeInputOf } from './nativeNodes';
 import { renderParts, trackCost } from './renderParts';
 import type { TrackInstrument } from './instruments';
 import { createClipSchedule } from './scheduler';
@@ -47,6 +46,7 @@ import { withStepLanes } from '../store/stepLanes';
 import { stretchRatio } from '../store/audioClips';
 import { expandAudioComps } from '../store/takes';
 import { decodePitchedSoundAt, holdRecordingsAt, loadCustomSample, songSampleLoads, type RenderRecordings } from './samplers/samplerManager';
+import { songKey } from './samplers/exportSongs';
 import { trackPlan } from './samplers/songSamples';
 import { INSTRUMENTS, isDrumKind } from './instrumentCatalog';
 import { applyTempoAt, barToTicks, getSongMeter, scheduleTempo, ticksToBar } from './transport';
@@ -179,6 +179,18 @@ export interface RenderOptions {
   masterStatsFromBar?: number;
   /** (Set by the render itself: how far a Loud master's match has got, 0 to 1.) */
   onMatchProgress?: (fraction: number) => void;
+  /**
+   * (Set by the render itself: the song whose recordings it shares, see exportSongs.ts songKey.
+   * Absent: its own tracks, clips and tempo's. The takes of one loop, each its own clips, share one,
+   * as do the two versions of a before-and-after: listen.ts shareRecordings.)
+   */
+  recordingsSong?: string;
+  /**
+   * (Set by the render itself: every track an export of several renders plays, the parts of a mix,
+   * or for stems and a game's layers every track the mix plays, so the first to start plans every
+   * instrument's recordings at once, as one render of the mix would: see songSampleLoads.)
+   */
+  planTracks?: Track[];
 }
 
 /**
@@ -576,6 +588,7 @@ export async function renderStems(
 ): Promise<Array<{ track: Track; wav: Blob; frames: number }>> {
   const tracks = stemTracks(opts);
   if (!tracks.length) throw new Error('no audible track has clips in this range');
+  const mixTracks = audibleTracks(opts.tracks);
   const sampleRate = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
   const parked: Array<{ track: Track; samples: Blob; length: number; frames?: number }> = [];
   let reverbImpulse = opts.reverbImpulse;
@@ -589,7 +602,9 @@ export async function renderStems(
       done[i] = f;
       onProgress?.(done.reduce((a, b) => a + b, 0) / tracks.length, stem);
     };
-    const result = await renderTracks({ ...opts, reverbImpulse, threads }, [track], progress);
+    // (planned from every track the mix plays, silent in the range or not, so stems alone use the
+    // same recordings as the mix, and as stems exported straight after it)
+    const result = await renderTracks({ ...opts, reverbImpulse, threads, planTracks: opts.planTracks ?? mixTracks }, [track], progress);
     // Every stem gets the first one's reverb, so the stems' reverb tails add up to exactly
     // what the mix's one shared reverb would make of them
     reverbImpulse ??= result.reverbImpulse;
@@ -728,12 +743,14 @@ export async function renderLoopTakes(
   const tracks = humanize ? opts.tracks.map((t) => (t.fx.human.on ? t : { ...t, fx: { ...t.fx, human: { on: true, timing: 0.35, dynamics: 0.4, pitch: 0.25 } } })) : opts.tracks;
   const audible = audibleTracks(tracks);
   if (!audible.length) throw new Error('no audible track has clips in the loop');
+  // (the takes are one song's: they share its recordings, as the stems of one export do)
+  const recordingsSong = opts.recordingsSong ?? songKey({ ...opts, tracks }, opts.recordings ?? 'file');
   let reverbImpulse = opts.reverbImpulse;
   let sampleRate: number = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
   let peak = 0;
   const out: Float32Array[][] = [];
   for (const [i, clips] of takes.entries()) {
-    const r = await renderTracks({ ...opts, tracks, clips, ending: 'seamless', markers: [], reverbImpulse }, audible, (f) => onProgress?.((i + f) / takes.length, `take ${i + 1}`));
+    const r = await renderTracks({ ...opts, tracks, clips, ending: 'seamless', markers: [], reverbImpulse, recordingsSong }, audible, (f) => onProgress?.((i + f) / takes.length, `take ${i + 1}`));
     reverbImpulse ??= r.reverbImpulse;
     sampleRate = r.sampleRate;
     peak = Math.max(peak, peakOf(r.channels));
@@ -757,8 +774,11 @@ export async function renderGroupStems(
   let sampleRate: number = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
   let peak = 0;
   const stems: Array<{ name: string; channels: Float32Array[] }> = [];
+  // (every group planned from the tracks the mix plays, as stems are: so the layers use the mix's
+  // recordings and add up to it, whether or not the mix was exported first)
+  const planTracks = opts.planTracks ?? audibleTracks(opts.tracks);
   for (const [i, group] of groups.entries()) {
-    const r = await renderTracks({ ...opts, ending: 'seamless', markers: [], reverbImpulse }, group.tracks, (f) => onProgress?.((i + f) / groups.length, group.name));
+    const r = await renderTracks({ ...opts, ending: 'seamless', markers: [], reverbImpulse, planTracks }, group.tracks, (f) => onProgress?.((i + f) / groups.length, group.name));
     reverbImpulse ??= r.reverbImpulse;
     sampleRate = r.sampleRate;
     peak = Math.max(peak, peakOf(r.channels));
@@ -988,7 +1008,7 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
       done[i] = f;
       report();
     };
-    return renderGraph({ ...opts, signal: stop.signal }, part, progress, { latency, slack, reverbSends: lush }).catch((err: unknown) => {
+    return renderGraph({ ...opts, signal: stop.signal, planTracks: opts.planTracks ?? parts.flat() }, part, progress, { latency, slack, reverbSends: lush }).catch((err: unknown) => {
       stop.abort(err);
       throw err;
     });
@@ -1019,7 +1039,7 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
   opts.signal?.throwIfAborted();
   // The lush reverb, once, over the parts' summed sends (channels 3 and 4), into the sum where its
   // return plays into the mix bus
-  if (lush) addLushReverb(sum, opts.masterFx.reverbDecay);
+  if (lush) addLushReverb(sum, opts.masterFx.reverbDecay, opts.masterFx.shimmer);
   if (bypass) {
     if (masterDb) scale(channelsOf(sum).slice(0, 2), Math.pow(10, masterDb / 20));
     return { channels: finishRender(sum, plan, opts), sampleRate, reverbImpulse };
@@ -1050,7 +1070,8 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
   source.connect(split);
   split.connect(dry, 0, 0);
   split.connect(dry, 1, 1);
-  dry.connect(nativeInputOf(mix.compressor));
+  // (Into compIn: the master EQ, when it's on, plays the sum as it plays the bus live)
+  dry.connect(mix.compIn);
   source.start(0);
   const rendered = await abortable(native.startRendering(), opts.signal).finally(() => {
     source.disconnect();
@@ -1069,10 +1090,10 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
  * added into its stereo mix (channels 1 and 2) through the mix bus's gain, as its return plays into
  * the bus (see lushAfter.ts).
  */
-function addLushReverb(sum: AudioBuffer, decay: number): void {
+function addLushReverb(sum: AudioBuffer, decay: number, shimmer?: number): void {
   if (sum.numberOfChannels < 4) return;
   const [left, right, sendL, sendR] = channelsOf(sum);
-  const [wetL, wetR] = lushReverbOf(sendL, sendR, sum.sampleRate, decay);
+  const [wetL, wetR] = lushReverbOf(sendL, sendR, sum.sampleRate, decay, shimmer);
   for (let i = 0; i < left.length; i++) {
     left[i] += BUS_GAIN * wetL[i];
     right[i] += BUS_GAIN * wetR[i];
@@ -1178,8 +1199,9 @@ async function renderGraph(
   premaster?: { latency: number; slack?: number; reverbSends?: boolean }
 ): Promise<{ rendered: AudioBuffer; plan: RenderPlan; reverbImpulse: AudioBuffer | undefined }> {
   // At a rate other than the live context's, the recorded instruments play recordings decoded at
-  // this rate, not the live ones resampled note by note (see holdRecordingsAt)
-  const letGo = holdRecordingsAt(opts.sampleRate ?? DEFAULT_SAMPLE_RATE, opts.recordings);
+  // this rate, not the live ones resampled note by note (see holdRecordingsAt): its song's own,
+  // never what another song's export left held, so it renders as it would exported alone
+  const letGo = holdRecordingsAt(opts.sampleRate ?? DEFAULT_SAMPLE_RATE, opts.recordings, opts.recordingsSong ?? songKey(opts, opts.recordings ?? 'file'));
   try {
     return await renderGraphHeld(opts, sounding, onProgress, premaster);
   } finally {
@@ -1241,7 +1263,9 @@ async function renderGraphHeld(
   // instrument up (its kept copies, decoding) gives up after SAMPLE_WAIT_MS, naming the instrument
   // (each note's longest hold at the song's slowest tempo: how much of a recording its copies need)
   const slowestBar = 240 / minOf(opts.bpm, (opts.tempoPoints ?? []).map((p) => p.bpm));
-  for (const [key, loading] of songSampleLoads(tracks, clips, sampleRate, true, slowestBar)) {
+  // (rendered side by side with others of the export: every instrument they play is planned at once)
+  const whole = opts.planTracks ? [...tracks, ...opts.planTracks.filter((t) => !tracks.some((x) => x.id === t.id))] : tracks;
+  for (const [key, loading] of songSampleLoads(tracks, clips, sampleRate, true, slowestBar, whole)) {
     const name = INSTRUMENTS[key].name;
     try {
       await withTimeout(loading, SAMPLE_WAIT_MS, `the ${name} recordings took too long to download. Check your internet connection and try again.`, signal);
@@ -1682,12 +1706,13 @@ export function downloadBlob(blob: Blob, filename: string): void {
 
 /**
  * The rooms a render's sound takes (see prepareRooms): the song reverb's designed room (unless a
- * recorded room or the lush reverb plays instead), every Reverb insert's at its decay, and the
- * guitars' studio room and the stage (a few milliseconds' work each, wanted by many instruments).
+ * recorded room or the lush reverb plays instead), every Reverb insert's at its decay in its room,
+ * and the guitars' studio room and the stage (a few milliseconds' work each, wanted by many
+ * instruments).
  */
 function roomWishes(tracks: readonly Track[], masterFx: MasterFx): RoomWish[] {
   const wishes: RoomWish[] = [{ style: 'studio', decay: STUDIO_DECAY }, 'stage'];
   if (!masterFx.room && masterFx.roomStyle !== 'lush') wishes.push({ style: masterFx.roomStyle ?? 'hall', decay: designedDecay(masterFx.reverbDecay) });
-  for (const t of tracks) if (t.fx.reverb?.on) wishes.push({ insert: insertRoomDecay(t.fx.reverb.decay) });
+  for (const t of tracks) if (t.fx.reverb?.on) wishes.push({ insert: insertRoomDecay(t.fx.reverb.decay), room: t.fx.reverb.roomStyle });
   return wishes;
 }

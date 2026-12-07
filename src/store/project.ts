@@ -3,6 +3,7 @@ import type { RoomStyle } from '../audio/effects/roomIR';
 import { normalizeExpression } from './expression';
 import { normalizeStepLanes } from './stepLanes';
 import { normalizeClipGlide } from './chordGlide';
+import { normalizeClipArp, withoutStaleArp } from './clipArp';
 import { normalizeNoteExpression } from './noteExpression';
 import { normalizeChance, normalizeCond } from './noteChance';
 import { compSegments, normalizeTakes } from './takes';
@@ -18,6 +19,7 @@ import { DEFAULT_FRAME_RATE, DEFAULT_MASTER_FX, isFrameRate, isWobbleRate, norma
 import type { FrameRate } from './timelineTypes';
 import { currentInstrumentKey, isInstrumentKey } from '../audio/instrumentCatalog';
 import { parseAutomation } from '../audio/automation';
+import { MECHANICS_MAX } from '../audio/samplers/pianoFeel';
 import { breakLoops } from './buses';
 import { folderName, trackColor } from './folders';
 import { parseMarkers } from './markers';
@@ -229,7 +231,8 @@ export function serializeProject(song: ProjectSnapshot, known?: FileNameOf): Pro
     swing: p.swing,
     loopRegion: p.loopRegion,
     tracks: p.tracks,
-    clips: p.clips.map(({ isSelected: _isSelected, ...rest }) => rest),
+    // (an arpeggio its notes were edited away from stays out: it would be dropped on opening anyway)
+    clips: p.clips.map(({ isSelected: _isSelected, ...rest }) => withoutStaleArp(rest)),
     masterFx: p.masterFx ?? DEFAULT_MASTER_FX,
     fps: p.fps ?? DEFAULT_FRAME_RATE,
     dropFrame: p.dropFrame === true && p.fps === 29.97,
@@ -255,7 +258,7 @@ function parseTempoPoints(raw: unknown): TempoPoint[] {
   if (!Array.isArray(raw)) return [];
   const points = raw
     .filter((v): v is Record<string, unknown> => isObj(v) && isNum(v.bar) && isNum(v.bpm))
-    .map((v, i) => ({ id: isStr(v.id) && v.id ? v.id : `tempo-${i}`, bar: Math.min(TOTAL_BARS, v.bar as number), bpm: clampBpm(v.bpm as number), ramp: v.ramp === true }))
+    .map((v, i): TempoPoint => ({ id: isStr(v.id) && v.id ? v.id : `tempo-${i}`, bar: Math.min(TOTAL_BARS, v.bar as number), bpm: clampBpm(v.bpm as number), ramp: v.ramp === true, ...(v.source === 'breathe' ? { source: 'breathe' as const } : {}) }))
     // (bar 1's tempo is the song's own; two changes on one bar: the later one in the file)
     .filter((p) => p.bar > 1 + 1e-9);
   const byBar = new Map<number, TempoPoint>();
@@ -442,6 +445,10 @@ export function parseTrack(raw: unknown): Track {
     // Optional: a recorded instrument's ring (seconds) and breath
     ...(isNum(v.ring) ? { ring: Math.max(0, Math.min(RING_MAX, v.ring)) } : {}),
     ...(v.breathe === false ? { breathe: false as const } : {}),
+    // Optional: a recorded piano's Piano panel (its mics, mechanics and soft pedal)
+    ...(v.pianoMic === 'close' || v.pianoMic === 'room' ? { pianoMic: v.pianoMic } : {}),
+    ...(isNum(v.mechanics) ? { mechanics: Math.max(0, Math.min(MECHANICS_MAX, v.mechanics)) } : {}),
+    ...(v.softPedal === true ? { softPedal: true as const } : {}),
     // Optional: a dialogue / SFX proxy the other tracks duck under
     ...(isObj(v.duckProxy) && isNum(v.duckProxy.depth) ? { duckProxy: { depth: Math.max(1, Math.min(30, v.duckProxy.depth)) } } : {}),
     // Optional: the track a bounce was rendered from
@@ -523,6 +530,24 @@ function parseClip(v: unknown): Clip {
   const startBar = Math.max(1, Math.min(TOTAL_BARS, v.startBar));
   const lengthBars = Math.max(0.0625, Math.min(TOTAL_BARS + 1 - startBar, v.lengthBars));
   const comp = takes && Array.isArray(v.comp) ? v.comp.filter((s): s is CompSegment => isObj(s) && isNum(s.at) && isNum(s.take)) : [];
+  // A note that can't be read is left out, not the whole clip
+  const notes = v.notes.flatMap((n) => {
+    try {
+      return [parseNote(n)];
+    } catch {
+      return [];
+    }
+  });
+  // An editable arpeggio: dropped (the notes stay) if it's unreadable or its notes were edited since
+  // (`v.notes` as written too: a note the reading tidied without changing how it plays keeps it live)
+  const readSource = (n: unknown) => {
+    try {
+      return parseNote(n);
+    } catch {
+      return null;
+    }
+  };
+  const arp = audio || takes ? undefined : normalizeClipArp(v.arp, notes, readSource, v.notes);
   return {
     id: v.id,
     trackId: v.trackId,
@@ -532,14 +557,7 @@ function parseClip(v: unknown): Clip {
     startBar,
     // No clip is shorter than a 16th; a zero or negative length (a hand-edited file) would break edits
     lengthBars,
-    // A note that can't be read is left out, not the whole clip
-    notes: v.notes.flatMap((n) => {
-      try {
-        return [parseNote(n)];
-      } catch {
-        return [];
-      }
-    }),
+    notes,
     isSelected: false,
     // Optional: a rate this version doesn't know plays at the default
     ...(isWobbleRate(v.wobble) ? { wobble: v.wobble } : {}),
@@ -557,6 +575,8 @@ function parseClip(v: unknown): Clip {
     ...(stepLanes && !audio ? { stepLanes } : {}),
     // Optional: glide between chords (a note clip only; an older version plays the chords as written)
     ...(glide && !audio ? { glide } : {}),
+    // Optional: an arpeggio that stays editable (a note clip only; an older version plays its notes as written)
+    ...(arp ? { arp } : {}),
   };
 }
 
@@ -700,6 +720,8 @@ function parseMasterFx(v: unknown): MasterFx {
     delayFeedback: isNum(v.delayFeedback) ? Math.max(0, Math.min(0.8, v.delayFeedback)) : d.delayFeedback,
     ...(isStr(v.room) && v.room ? { room: v.room } : {}),
     ...(isStr(v.roomStyle) && (ROOM_STYLE_IDS as string[]).includes(v.roomStyle) ? { roomStyle: v.roomStyle as RoomStyle } : {}),
+    // (0, as every song before there was a shimmer, is kept as nothing)
+    ...(isNum(v.shimmer) && v.shimmer > 0 ? { shimmer: Math.min(1, v.shimmer) } : {}),
   };
 }
 

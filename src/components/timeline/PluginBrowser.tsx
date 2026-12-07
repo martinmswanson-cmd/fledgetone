@@ -5,6 +5,7 @@ import { useTimelineStore } from '../../store/timelineStore';
 import { isBus } from '../../store/buses';
 import { pluginFamilies, preloadFamily } from '../../audio/plugins/builtinHost';
 import { addBuiltinPlugin, allBuiltinPlugins, FAVOURITES_KEY, readList, RECENT_KEY, writeList, type BuiltinEntry as Entry } from '../../store/builtinPlugins';
+import { essentialEntries, type EssentialEffect } from '../../store/essentials';
 import { showToast } from './toastStore';
 import { FledgeTourButton } from '../FledgeTourButton';
 import { GplTag } from '../GplTag';
@@ -12,9 +13,12 @@ import { GplTag } from '../GplTag';
 /**
  * The built-in plugins (see audio/plugins/builtinHost.ts): search them, browse by category or
  * collection, star favourites, and add one as an effect on a track (after its instrument, before
- * its own inserts) or, for an instrument, as a new track. Its window opens once it's added.
+ * its own inserts) or, for an instrument, as a new track. Its window opens once it's added. It
+ * opens on the Essentials (store/essentials.ts): the everyday effects, named for what they do.
  */
 
+/** The everyday effects, named for what they do (the first group, and where the browser opens) */
+const ESSENTIALS_GROUP = 'Essentials';
 const ALL = 'All';
 const FAVOURITES = '★ Favourites';
 /** The tags that are groups of their own (the rest are search words) */
@@ -28,7 +32,10 @@ export const PluginBrowser: React.FC<{ trackId: string | null; category?: string
   const targets = tracks.filter((t) => !isBus(t));
   const [target, setTarget] = useState<string | null>(trackId && targets.some((t) => t.id === trackId) ? trackId : (targets[0]?.id ?? null));
   const [query, setQuery] = useState('');
-  const [group, setGroup] = useState(category ?? ALL);
+  const [group, setGroup] = useState(category ?? ESSENTIALS_GROUP);
+  /** The Essentials by plugin key, and their order on the shelf */
+  const essentials = useMemo(() => new Map<string, EssentialEffect>(essentialEntries(pluginFamilies()).map((e) => [e.key, e.essential])), []);
+  const shelf = useMemo(() => [...essentials.keys()], [essentials]);
   const [favourites, setFavourites] = useState(() => new Set(readList(FAVOURITES_KEY)));
   const recent = useMemo(() => readList(RECENT_KEY), []);
 
@@ -48,32 +55,36 @@ export const PluginBrowser: React.FC<{ trackId: string | null; category?: string
     }
     const collections = COLLECTIONS.filter((c) => count.has(c));
     const categories = [...count.keys()].filter((g) => !collections.includes(g) && g !== INSTRUMENTS).sort((a, b) => a.localeCompare(b));
-    return [ALL, FAVOURITES, RECENT, ...(count.has(INSTRUMENTS) ? [INSTRUMENTS] : []), ...collections, ...categories].map((g) => ({
+    return [...(essentials.size ? [ESSENTIALS_GROUP] : []), ALL, FAVOURITES, RECENT, ...(count.has(INSTRUMENTS) ? [INSTRUMENTS] : []), ...collections, ...categories].map((g) => ({
       name: g,
-      count: g === ALL ? entries.length : g === FAVOURITES ? favourites.size : g === RECENT ? recent.length : (count.get(g) ?? 0),
+      count: g === ESSENTIALS_GROUP ? essentials.size : g === ALL ? entries.length : g === FAVOURITES ? favourites.size : g === RECENT ? recent.length : (count.get(g) ?? 0),
     }));
-  }, [entries, favourites, recent]);
+  }, [entries, favourites, recent, essentials]);
 
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const inGroup = (e: Entry) =>
       group === ALL ||
+      (group === ESSENTIALS_GROUP && essentials.has(e.key)) ||
       (group === FAVOURITES && favourites.has(e.key)) ||
       (group === RECENT && recent.includes(e.key)) ||
       (group === INSTRUMENTS && !!e.info.instrument) ||
       (!e.info.instrument && e.info.category === group) ||
       !!e.info.tags?.includes(group);
-    const list = entries.filter((e) => (words.length ? true : inGroup(e)) && words.every((w) => `${e.info.name} ${e.info.category} ${e.info.about} ${e.family.label} ${(e.info.tags ?? []).join(' ')}`.toLowerCase().includes(w)));
+    // (An essential is found by its role too: "transient shaper", "envelope filter")
+    const role = (e: Entry) => essentials.get(e.key)?.role ?? '';
+    const list = entries.filter((e) => (words.length ? true : inGroup(e)) && words.every((w) => `${e.info.name} ${role(e)} ${e.info.category} ${e.info.about} ${e.family.label} ${(e.info.tags ?? []).join(' ')}`.toLowerCase().includes(w)));
     if (group === RECENT && !words.length) list.sort((a, b) => recent.indexOf(a.key) - recent.indexOf(b.key));
-    // A search shows plugins named for it first, then those of that kind, then the rest
+    if (group === ESSENTIALS_GROUP && !words.length) list.sort((a, b) => shelf.indexOf(a.key) - shelf.indexOf(b.key));
+    // A search shows plugins named for it first (or an essential by its role), then those of that kind, then the rest
     const rank = (e: Entry) => {
-      const name = e.info.name.toLowerCase();
+      const name = `${e.info.name} ${role(e)}`.toLowerCase();
       if (words.every((w) => name.includes(w))) return 0;
       return words.every((w) => `${name} ${e.info.category}`.toLowerCase().includes(w)) ? 1 : 2;
     };
     if (words.length) list.sort((a, b) => rank(a) - rank(b));
     return list;
-  }, [entries, query, group, favourites, recent]);
+  }, [entries, query, group, favourites, recent, essentials, shelf]);
 
   const toggleFavourite = (key: string) => {
     const next = new Set(favourites);
@@ -147,7 +158,10 @@ export const PluginBrowser: React.FC<{ trackId: string | null; category?: string
             {shown.length === 0 && (
               <li className="p-4 text-forge-muted">{group === FAVOURITES && !query ? 'Star a plugin to keep it here.' : 'Nothing matches.'}</li>
             )}
-            {shown.map((e) => (
+            {shown.map((e) => {
+              // On the Essentials shelf a plugin goes by what it does, its own name under it
+              const essential = group === ESSENTIALS_GROUP && !query ? essentials.get(e.key) : undefined;
+              return (
               <li key={e.key} className="flex items-start gap-2 p-2 rounded-md border border-forge-border bg-forge-bg/60 hover:border-fuchsia-400/50">
                 <button
                   type="button"
@@ -161,13 +175,13 @@ export const PluginBrowser: React.FC<{ trackId: string | null; category?: string
                 </button>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline gap-2">
-                    <span className="font-semibold text-forge-text">{e.info.name}</span>
+                    <span className="font-semibold text-forge-text">{essential ? essential.role : e.info.name}</span>
                     {e.family.gpl && <GplTag />}
                     <span className="text-[10px] text-forge-muted truncate">
-                      {e.info.instrument ? `Instrument · ${e.info.category}` : e.info.category} · {e.family.label}
+                      {essential ? `${e.info.name} · ${e.family.label}` : `${e.info.instrument ? `Instrument · ${e.info.category}` : e.info.category} · ${e.family.label}`}
                     </span>
                   </div>
-                  <p className="text-forge-muted leading-snug">{e.info.about}</p>
+                  <p className="text-forge-muted leading-snug">{essential ? essential.about : e.info.about}</p>
                 </div>
                 {e.family.family === 'fledge' && e.info.instrument && <FledgeTourButton size="large" className="!w-7 !h-7" />}
                 <button
@@ -181,7 +195,8 @@ export const PluginBrowser: React.FC<{ trackId: string | null; category?: string
                   {e.info.instrument ? 'New track' : 'Add'}
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </div>
         <p className="text-[10px] text-forge-muted">

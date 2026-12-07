@@ -15,6 +15,23 @@
  * nor clicks: this chorusing keeps the tail from ringing metallically. Left and right are two
  * different rows of the mixing matrix, so they're decorrelated.
  *
+ * Shimmer (0 to 1, off unless asked for): four of the sixteen lines feed back an octave higher
+ * than they hear, so every pass round the loop lifts a little of the tail up an octave and the
+ * wash climbs into a bright halo above the music. Each of the four shifts with two read taps that
+ * run through a short delay line at twice the speed it's written, half a grain apart, each faded
+ * in and out (sin^2, so the two always add up to 1) so its jump back is never heard. The grain is
+ * in seconds, and the shifted sound is first softened above 4 kHz (fewer harsh fold-backs) and
+ * kept clear of anything under 80 Hz (a steady offset would shift to itself for ever), so it
+ * sounds the same at any sample rate. The octave is mixed in at a constant power (the line's own
+ * sound turned down as its octave comes up), and only as much as makes the tail climb about three
+ * octaves over the decay at full shimmer: a long tail climbs slowly and a short one fast, so the
+ * octave doesn't drain the sound it comes from (a pure tone keeps about 90% of its RT60, noise
+ * more; scripts/shimmer.test.mjs). The little the shifting loses on each pass (its faded taps)
+ * is made up in the damping, but never by more than twice the decay: every line still loses
+ * something on every pass, so the loop never gains energy. Frozen, the shimmer bows out (a held
+ * tail climbing for ever would end as a whistle). At 0 the shifting isn't run at all: the reverb
+ * is exactly, sample for sample, what it was before there was a shimmer.
+ *
  * The room runs at half the sample rate (halfband filters down and back up): what reaches the
  * reverb is already damped above 5.5 kHz (busEffects.ts), so the top octave would only cost time.
  *
@@ -39,9 +56,10 @@ export interface LushKernel {
    * Process `frames` samples (an even number, as Web Audio's 128 is). `decay`: the middle's RT60
    * in seconds (Infinity holds the tail); `high`: how much shorter the highs ring (0.1 to 1);
    * `size`: the room's size (0.5 to 2, 1 as designed); `freeze`: 1 holds the tail as it is and
-   * takes no new sound. Every change is smoothed.
+   * takes no new sound; `shimmer`: how much of the tail climbs an octave (0 to 1; absent: 0).
+   * Every change is smoothed.
    */
-  process: (inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array, frames: number, decay: number, high: number, size: number, freeze: number) => void;
+  process: (inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array, frames: number, decay: number, high: number, size: number, freeze: number, shimmer?: number) => void;
   /** Whether it's resting (no sound in, the tail gone): it then costs almost nothing. */
   idle: () => boolean;
 }
@@ -94,6 +112,8 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
   // Interleave short and long, so neighbours in the matrix differ
   const order = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];
   const lineBase = new Float64Array(order.map((k) => base[k]));
+  // (their mean length, for the shimmer: how often the tail goes round)
+  const lineMean = lineBase.reduce((a, b) => a + b, 0) / N;
   // The drift: about a quarter of a millisecond each way, each line at its own slow rate
   const modDepth = 0.00025 * fs;
   const maxSize = 2;
@@ -146,6 +166,36 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
   const z = new Float64Array(N * SUB);
   const xL = new Float64Array(SUB);
   const xR = new Float64Array(SUB);
+
+  // The shimmer (see the header): which lines shift (one in each group of four), their delay
+  // lines and the 4 kHz softening ahead of them, the grain (90 ms) and its fade
+  const shOf = new Int32Array(N).fill(-1);
+  shOf[0] = 0;
+  shOf[5] = 1;
+  shOf[10] = 2;
+  shOf[15] = 3;
+  const SH = 4;
+  // (Even, so the second tap is a whole number of samples behind the first)
+  const shGrain = 2 * Math.max(8, Math.round(0.045 * fs));
+  const shHalf = shGrain >> 1;
+  const shMask = pow2(shGrain + 2) - 1;
+  const shMem = new Float32Array(SH * (shMask + 1));
+  const shLp = new Float64Array(SH);
+  const shLo = new Float64Array(SH);
+  // (and nothing under 80 Hz: a steady offset would shift to itself, and the room's top to it)
+  const cShLow = 1 - Math.exp((-2 * Math.PI * 80) / fs);
+  const shWin = new Float64Array(shGrain);
+  for (let i = 0; i < shGrain; i++) shWin[i] = Math.sin((Math.PI * i) / shGrain) ** 2;
+  let shWrite = 0;
+  let shStep = 0;
+  let shimmerNow = 0;
+  let shimmerLive = false;
+  const SHIFT_KEEP = 0.75;
+  // The most of each of the four lines that is its octave (in amplitude; the rest is its own sound)
+  const SHIMMER_MAX = 0.6;
+  // How far the tail climbs, all the way up: on average this many octaves (energy-weighted) over
+  // the decay the room is set to, so a long tail climbs slowly and a short one fast
+  const CLIMB = 3;
 
   // Hadamard rows: the sound goes in along two (one per side), and the sides hear two others, so
   // all four are orthogonal; the sides' rows come free out of the mixing below
@@ -219,16 +269,20 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
   const top = 1 - 1e-7;
   // Each line's gains for this block (from the smoothed decay, highs, size and freeze), and the
   // output gain that matches the hall's level
-  const setGains = (rt: number, high: number, size: number, frozen: number) => {
+  const setGains = (rt: number, high: number, size: number, frozen: number, loss: number) => {
     const t = Math.min(rt, 12);
     let energy = 0;
     for (let i = 0; i < N; i++) {
       const len = lineBase[i] * size;
       const fall = (d: number) => (d > 1e5 ? 1 : Math.exp((-6.907755 * len) / (d * fs)));
+      // With the shimmer, the middle and highs ring longer by what it takes from each pass (`loss`,
+      // the log of the amplitude it keeps), but never more than twice as long, so every line
+      // still loses something on every pass; without it, exactly as before
+      const madeUp = (d: number) => (loss === 0 || d > 1e5 ? fall(d) : Math.exp((-6.907755 * len * Math.max(1 / (2 * d), 1 / d + (loss * fs) / (6.907755 * len))) / fs));
       const hold = (g: number) => Math.min(top, g + (top - g) * frozen);
       gLow[i] = hold(fall(rt * lowMult));
-      gMid[i] = hold(fall(rt));
-      gHigh[i] = hold(fall(rt * high));
+      gMid[i] = hold(madeUp(rt));
+      gHigh[i] = hold(madeUp(rt * high));
       energy += TILT_LOW * TILT_LOW * lowShare * series(len, t * lowMult) + midShare * series(len, t) + TILT_HIGH * TILT_HIGH * (1 - lowShare - midShare) * series(len, t * high);
     }
     energy /= N * N;
@@ -263,9 +317,17 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
     inHistR.fill(0);
     outHistL.fill(0);
     outHistR.fill(0);
+    shMem.fill(0);
+    shLp.fill(0);
+    shLo.fill(0);
+    // (The shimmer wakes as it first started, as an export's fresh room does)
+    shWrite = 0;
+    shStep = 0;
+    shimmerNow = 0;
+    shimmerLive = false;
   };
 
-  const process = (inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array, frames: number, decay: number, high: number, size: number, freeze: number) => {
+  const process = (inL: Float32Array, inR: Float32Array, outL: Float32Array, outR: Float32Array, frames: number, decay: number, high: number, size: number, freeze: number, shimmer = 0) => {
     // Silent in: count how long, and rest once the tail has died away
     let inPeak = 0;
     for (let i = 0; i < frames; i++) {
@@ -313,7 +375,32 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
     }
     freezeNow += (frozen - freezeNow) * k;
     if (Math.abs(freezeNow - frozen) < 1e-4) freezeNow = frozen;
-    const gainTarget = setGains(rtNow, highNow, sizeNow, freezeNow);
+    // The shimmer, smoothed the same way, and at exactly 0 not run at all (see the header)
+    const shimmerTarget = shimmer > 0 ? Math.min(1, shimmer) : 0;
+    shimmerNow += (shimmerTarget - shimmerNow) * k;
+    if (Math.abs(shimmerNow - shimmerTarget) < 1e-4) shimmerNow = shimmerTarget;
+    // How much of the four lines is their octave (`lift`, in amplitude; the rest, `own`, is their
+    // own sound, so the two together keep the energy): enough that the tail climbs CLIMB octaves
+    // over the decay at full shimmer. Each trip round, SH / N of the lines pass SHIFT_KEEP x lift^2
+    // of their energy up an octave, so a long decay needs only a little, a short one more; never
+    // more than SHIMMER_MAX (more, and the octave drowns the sound it comes from)
+    const pass = (lineMean * sizeNow) / fs;
+    const wanted = (shimmerNow * CLIMB * pass) / ((SH / N) * SHIFT_KEEP * Math.min(rtNow, 12));
+    const lift = Math.sqrt(Math.min(SHIMMER_MAX * SHIMMER_MAX, wanted)) * (1 - freezeNow);
+    const own = Math.sqrt(1 - lift * lift);
+    if (lift > 0 && !shimmerLive) {
+      // Waking: nothing left over from the last time it ran
+      shMem.fill(0);
+      shLp.fill(0);
+      shLo.fill(0);
+    }
+    shimmerLive = lift > 0;
+    // What a pass round the loop loses to the shimmer, made up in the lines' damping so the tail
+    // lasts as long as asked: the octave's two faded taps keep on average SHIFT_KEEP of its energy
+    // (and none of it is in step with the sound, so own^2 + lift^2 is the whole), and the matrix
+    // shares that loss among all sixteen
+    const shimmerLoss = lift > 0 ? 0.5 * Math.log(1 - (SH / N) * (1 - SHIFT_KEEP) * lift * lift) : 0;
+    const gainTarget = setGains(rtNow, highNow, sizeNow, freezeNow, shimmerLoss);
     const gainStart = gainNow === 0 ? gainTarget : gainNow;
     const gainStep = (gainTarget - gainStart) / M;
     const inGain = 1 - freezeNow;
@@ -441,14 +528,42 @@ export function createLushKernel(sampleRate: number, options: LushOptions = {}):
           }
         }
       }
-      // ...and back into the lines, with the new sound
+      // ...and back into the lines, with the new sound (and the shimmer's four an octave up)
       for (let j = 0; j < N; j++) {
         const o = offsets[j];
         const m = masks[j];
         const bl = inLv[j];
         const br = inRv[j];
         const r = j * SUB;
-        for (let t = 0; t < len; t++) mem[o + ((pos + t) & m)] = 0.25 * z[r + t] + bl * xL[t] + br * xR[t];
+        const q = shimmerLive ? shOf[j] : -1;
+        if (q < 0) {
+          for (let t = 0; t < len; t++) mem[o + ((pos + t) & m)] = 0.25 * z[r + t] + bl * xL[t] + br * xR[t];
+          continue;
+        }
+        const so = q * (shMask + 1);
+        let lp = shLp[q];
+        let lo = shLo[q];
+        let w = shWrite;
+        let step = shStep;
+        for (let t = 0; t < len; t++) {
+          const y = 0.25 * z[r + t];
+          lp += cHigh * (y - lp);
+          lo += cShLow * (lp - lo);
+          shMem[so + (w & shMask)] = lp - lo;
+          // Two taps half a grain apart, each read back twice as fast as it's written: the delay
+          // shrinks a sample a sample, from a grain to one, then jumps back while faded out
+          const step2 = step < shHalf ? step + shHalf : step - shHalf;
+          const up = shWin[step] * shMem[so + ((w - 1 - shGrain + step) & shMask)] + shWin[step2] * shMem[so + ((w - 1 - shGrain + step2) & shMask)];
+          mem[o + ((pos + t) & m)] = own * y + lift * up + bl * xL[t] + br * xR[t];
+          w++;
+          if (++step === shGrain) step = 0;
+        }
+        shLp[q] = lp;
+        shLo[q] = lo;
+      }
+      if (shimmerLive) {
+        shWrite = (shWrite + len) & 0x3fffffff;
+        shStep = (shStep + len) % shGrain;
       }
       pos += len;
 
@@ -510,7 +625,7 @@ export const LUSH_PROCESSOR = 'bbx-lush-reverb';
 
 /**
  * The AudioWorklet module: the kernel above with k-rate `decay` (seconds), `high` (the highs'
- * decay as a fraction of the middle's), `size` and `freeze` params, and `low` and `preDelay`
+ * decay as a fraction of the middle's), `size`, `freeze` and `shimmer` params, and `low` and `preDelay`
  * in processorOptions. A 'dispose' message stops it for good.
  */
 export const LUSH_WORKLET_SOURCE = `
@@ -522,6 +637,7 @@ class LushProcessor extends AudioWorkletProcessor {
       { name: 'high', defaultValue: 0.5, minValue: 0.1, maxValue: 1, automationRate: 'k-rate' },
       { name: 'size', defaultValue: 1, minValue: 0.5, maxValue: 2, automationRate: 'k-rate' },
       { name: 'freeze', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'shimmer', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
     ];
   }
   constructor(options) {
@@ -542,7 +658,7 @@ class LushProcessor extends AudioWorkletProcessor {
     if (this.silence.length < frames) this.silence = new Float32Array(frames);
     const inL = input && input.length > 0 ? input[0] : this.silence;
     const inR = input && input.length > 1 ? input[1] : inL;
-    this.kernel.process(inL, inR, outL, outR, frames, parameters.decay[0], parameters.high[0], parameters.size[0], parameters.freeze[0]);
+    this.kernel.process(inL, inR, outL, outR, frames, parameters.decay[0], parameters.high[0], parameters.size[0], parameters.freeze[0], parameters.shimmer ? parameters.shimmer[0] : 0);
     return this.alive;
   }
 }

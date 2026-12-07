@@ -144,8 +144,15 @@ export interface TrackFx {
     on: boolean;
     /** Tail length to -60 dB, REVERB_DECAY_MIN to REVERB_DECAY_MAX s */
     decay: number;
-    /** ms before the tail starts, 0 to 200 */
+    /** ms before the tail starts, 0 to 200 (set aside while `preSync` is set) */
     preDelay: number;
+    /**
+     * The pre-delay as a note value of the song's starting tempo (REVERB_SYNC_TIMES; tempo changes
+     * along the ruler don't move it); absent: `preDelay` ms.
+     */
+    preSync?: ReverbSyncTime;
+    /** The designed room it plays (INSERT_ROOM_STYLES); absent: 'chamber', the room every Reverb insert had before. */
+    roomStyle?: InsertRoomStyle;
     /** Low-pass on the tail, ECHO_TONE_MIN to ECHO_TONE_MAX Hz (darker is warmer) */
     tone: number;
     /** Wet mix, 0 to 1 */
@@ -209,6 +216,50 @@ export interface TrackFx {
     /** The crossover, MONO_LOW_MIN to MONO_LOW_MAX Hz */
     freq: number;
   };
+  /**
+   * Utility (effects/utility.ts): a trim, stereo width, mono, a polarity flip per side and a
+   * left/right swap, after the Volume lane and before Mono bass. Absent: off.
+   */
+  utility?: UtilityFx;
+}
+
+/** The Utility insert's settings (see TrackFx.utility). */
+export interface UtilityFx {
+  on: boolean;
+  /** Trim, -UTILITY_GAIN_MAX to +UTILITY_GAIN_MAX dB */
+  gain: number;
+  /** Stereo width, 0 (mono) to UTILITY_WIDTH_MAX: 1 leaves it as it is */
+  width: number;
+  /** Both sides the same (their average), whatever the width */
+  mono: boolean;
+  /** The left side's polarity flipped */
+  flipL: boolean;
+  /** The right side's polarity flipped */
+  flipR: boolean;
+  /** Left and right swapped */
+  swap: boolean;
+}
+
+/** The Utility as it's first switched on: changes nothing until a setting moves. */
+export const DEFAULT_UTILITY: UtilityFx = { on: false, gain: 0, width: 1, mono: false, flipL: false, flipR: false, swap: false };
+export const UTILITY_GAIN_MAX = 24;
+export const UTILITY_WIDTH_MAX = 2;
+
+/** A saved Utility read back safely (out-of-range numbers held in range); absent stays absent. */
+export function normalizeUtility(raw: unknown): UtilityFx | undefined {
+  if (raw === undefined) return undefined;
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const num = (v: unknown, fallback: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback);
+  const d = DEFAULT_UTILITY;
+  return {
+    on: r.on === true,
+    gain: num(r.gain, d.gain, -UTILITY_GAIN_MAX, UTILITY_GAIN_MAX),
+    width: num(r.width, d.width, 0, UTILITY_WIDTH_MAX),
+    mono: r.mono === true,
+    flipL: r.flipL === true,
+    flipR: r.flipR === true,
+    swap: r.swap === true,
+  };
 }
 
 /** The Saturation insert as it's first switched on. */
@@ -218,23 +269,79 @@ export const DEFAULT_MONO_LOW: NonNullable<TrackFx['monoLow']> = { on: false, fr
 export const MONO_LOW_MIN = 40;
 export const MONO_LOW_MAX = 300;
 
-/** The shapes a parametric EQ band can take. */
-export const PEQ_TYPES = ['lowcut', 'lowshelf', 'bell', 'notch', 'highshelf', 'highcut'] as const;
+/**
+ * The shapes a parametric EQ band can take. A tilt turns the lows down and the highs up (or the
+ * other way) around its frequency: a low shelf and a high shelf there, half its gain each.
+ */
+export const PEQ_TYPES = ['lowcut', 'lowshelf', 'bell', 'notch', 'highshelf', 'highcut', 'tilt'] as const;
 export type PeqType = (typeof PEQ_TYPES)[number];
+/** How steep a cut can be, dB per octave: 12 is one filter, and each 12 more is another (see audio/peq.ts stagesOf). */
+export const PEQ_SLOPES = [12, 24, 36, 48] as const;
+export type PeqSlope = (typeof PEQ_SLOPES)[number];
 export interface PeqBand {
   on: boolean;
   type: PeqType;
-  /** Hz, 20 to 20000 */
+  /** Hz, 20 to 20000 (a tilt's pivot) */
   freq: number;
-  /** dB, -24 to +24 (bells and shelves) */
+  /** dB, -24 to +24 (bells, shelves and tilts; a tilt's from its lowest lows to its highest highs) */
   gain: number;
-  /** Width as Q, 0.1 to 18 (bells, notches and cuts; shelves have a fixed slope) */
+  /** Width as Q, 0.1 to 18 (bells, notches and cuts; shelves and tilts have a fixed slope) */
   q: number;
+  /** A cut's steepness, dB per octave (low and high cuts only). Absent: 12, as every cut was before there was a choice. */
+  slope?: PeqSlope;
 }
-export const PEQ_MAX_BANDS = 6;
+export const PEQ_MAX_BANDS = 8;
+/** The most filters a parametric EQ runs: eight bands, each at most a 48 dB cut (four filters). */
+export const PEQ_MAX_STAGES = 32;
 export const PEQ_GAIN_MAX = 24;
 export const PEQ_Q_MIN = 0.1;
 export const PEQ_Q_MAX = 18;
+
+/** A parametric EQ: a track's Pro EQ insert, or the master's EQ. */
+export interface PeqSettings {
+  on: boolean;
+  bands: PeqBand[];
+}
+
+/**
+ * A parametric EQ's bands from a file (older projects, hand-edited files): at most PEQ_MAX_BANDS,
+ * every field in range; `fallback` when there's no list at all. A slope is kept only on a cut and
+ * only when it isn't 12 (absent means 12), so a file from before there were slopes saves as it was.
+ */
+export function normalizePeqBands(raw: unknown, fallback: PeqBand[]): PeqBand[] {
+  if (!Array.isArray(raw)) return fallback;
+  const num = (v: unknown, dflt: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt);
+  return raw.slice(0, PEQ_MAX_BANDS).map((item) => {
+    const b = typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : {};
+    const type = PEQ_TYPES.includes(b.type as PeqType) ? (b.type as PeqType) : 'bell';
+    const cut = type === 'lowcut' || type === 'highcut';
+    const slope = cut && PEQ_SLOPES.includes(b.slope as PeqSlope) && b.slope !== 12 ? (b.slope as PeqSlope) : undefined;
+    return {
+      on: b.on !== false,
+      type,
+      freq: num(b.freq, 1000, 20, 20000),
+      gain: num(b.gain, 0, -PEQ_GAIN_MAX, PEQ_GAIN_MAX),
+      q: num(b.q, 1, PEQ_Q_MIN, PEQ_Q_MAX),
+      ...(slope ? { slope } : {}),
+    };
+  });
+}
+
+/**
+ * True when two parametric EQs are set the same, every band (on or off) included: its bands can be
+ * edited while it's off, and those edits must reach the song. Absent is only the same as absent.
+ */
+export function samePeq(a: PeqSettings | undefined, b: PeqSettings | undefined): boolean {
+  if (!a || !b) return a === b;
+  return (
+    a.on === b.on &&
+    a.bands.length === b.bands.length &&
+    a.bands.every((p, i) => {
+      const q = b.bands[i];
+      return p.on === q.on && p.type === q.type && p.freq === q.freq && p.gain === q.gain && p.q === q.q && (p.slope ?? 12) === (q.slope ?? 12);
+    })
+  );
+}
 
 export interface MbcBand {
   /** dB, -60 to 0 */
@@ -263,6 +370,14 @@ export const ECHO_FEEDBACK_MAX = 0.9;
 export const REVERB_DECAY_MIN = 0.3;
 export const REVERB_DECAY_MAX = 12;
 export const REVERB_PREDELAY_MAX = 200;
+/** The designed rooms a track's Reverb insert can be (effects/roomIR.ts ROOM_STYLES), the default first. */
+export const INSERT_ROOM_STYLES = ['chamber', 'hall', 'plate', 'church', 'studio'] as const;
+export type InsertRoomStyle = (typeof INSERT_ROOM_STYLES)[number];
+/** Reverb insert pre-delays as note values of the tempo. */
+export const REVERB_SYNC_TIMES = ['1/64', '1/32', '1/16', '1/8'] as const;
+export type ReverbSyncTime = (typeof REVERB_SYNC_TIMES)[number];
+/** Each one in quarter notes. */
+export const REVERB_SYNC_BEATS: Record<ReverbSyncTime, number> = { '1/64': 1 / 16, '1/32': 0.125, '1/16': 0.25, '1/8': 0.5 };
 export const LOFI_TONE_MIN = 1000;
 export const LOFI_TONE_MAX = 20000;
 
@@ -393,6 +508,9 @@ export function normalizeTrackFx(raw: unknown): TrackFx {
       tone: num(rev.tone, d.reverb.tone, ECHO_TONE_MIN, ECHO_TONE_MAX),
       mix: num(rev.mix, d.reverb.mix, 0, 1),
       ...(typeof rev.room === 'string' && rev.room ? { room: rev.room } : {}),
+      // (The chamber is the room when none is set: kept as nothing, as older songs have it)
+      ...(INSERT_ROOM_STYLES.includes(rev.roomStyle as InsertRoomStyle) && rev.roomStyle !== 'chamber' ? { roomStyle: rev.roomStyle as InsertRoomStyle } : {}),
+      ...(REVERB_SYNC_TIMES.includes(rev.preSync as ReverbSyncTime) ? { preSync: rev.preSync as ReverbSyncTime } : {}),
     },
     human: {
       on: hum.on === true,
@@ -400,21 +518,7 @@ export function normalizeTrackFx(raw: unknown): TrackFx {
       dynamics: num(hum.dynamics, d.human.dynamics, 0, 1),
       pitch: num(hum.pitch, d.human.pitch, 0, 1),
     },
-    peq: {
-      on: peq.on === true,
-      bands: Array.isArray(peq.bands)
-        ? peq.bands.slice(0, PEQ_MAX_BANDS).map((raw) => {
-            const b = obj(raw);
-            return {
-              on: b.on !== false,
-              type: oneOf(b.type, PEQ_TYPES, 'bell' as PeqType),
-              freq: num(b.freq, 1000, 20, 20000),
-              gain: num(b.gain, 0, -PEQ_GAIN_MAX, PEQ_GAIN_MAX),
-              q: num(b.q, 1, PEQ_Q_MIN, PEQ_Q_MAX),
-            };
-          })
-        : d.peq.bands,
-    },
+    peq: { on: peq.on === true, bands: normalizePeqBands(peq.bands, d.peq.bands) },
     mbc: {
       on: mbc.on === true,
       lowFreq: num(mbc.lowFreq, d.mbc.lowFreq, 40, 1000),
@@ -437,6 +541,8 @@ export function normalizeTrackFx(raw: unknown): TrackFx {
       ? { saturate: { on: obj(r.saturate).on === true, amount: num(obj(r.saturate).amount, DEFAULT_SATURATE.amount, 0, 1), mix: num(obj(r.saturate).mix, DEFAULT_SATURATE.mix, 0, 1) } }
       : {}),
     ...(r.monoLow !== undefined ? { monoLow: { on: obj(r.monoLow).on === true, freq: num(obj(r.monoLow).freq, DEFAULT_MONO_LOW.freq, MONO_LOW_MIN, MONO_LOW_MAX) } } : {}),
+    // (Kept only once it's been used, as the bus inserts are)
+    ...(r.utility !== undefined ? { utility: normalizeUtility(r.utility) } : {}),
   };
 }
 
@@ -455,6 +561,11 @@ export interface MasterFx {
   room?: string;
   /** The kind of room the generated reverb is (see effects/roomIR.ts); absent: a concert hall */
   roomStyle?: RoomStyle;
+  /**
+   * Shimmer, 0 to 1: how much of the Lush room's tail climbs an octave (effects/lushReverb.ts).
+   * Heard only in the 'lush' room; absent: 0, the room as it always was.
+   */
+  shimmer?: number;
 }
 
 export const DEFAULT_MASTER_FX: MasterFx = { reverbDecay: 2.4, delayTime: '8n', delayFeedback: 0.35 };
@@ -549,6 +660,11 @@ export interface MasterSettings {
   monoLow?: boolean;
   /** The Loud master (effects/loudMaster.ts): mono lows, a sub tilt, the clipper and the limiter pushed to a loudness target. Absent: off. */
   loud?: LoudSettings;
+  /**
+   * The master EQ: a parametric EQ on the whole mix, before the glue compressor (see engine.ts
+   * createMixChain). Kept once it has been used; absent: off, as projects from before it had it.
+   */
+  eq?: PeqSettings;
 }
 
 /** Where a Loud master is aimed (see LOUD_TARGETS in effects/loudMaster.ts). */
@@ -654,6 +770,7 @@ export function normalizeMasterSettings(raw: unknown): MasterSettings {
     // Absent in projects from before it existed: off, as they sounded
     ...(r.monoLow === true ? { monoLow: true } : {}),
     ...(r.loud !== undefined ? { loud: normalizeLoud(r.loud) } : {}),
+    ...(r.eq !== undefined ? { eq: { on: obj(r.eq).on === true, bands: normalizePeqBands(obj(r.eq).bands, defaultPeqBands()) } } : {}),
   };
 }
 
@@ -684,7 +801,8 @@ export function sameMasterSettings(a: MasterSettings, b: MasterSettings): boolea
     a.level === b.level &&
     sameClipper(a.clipper, b.clipper) &&
     !!a.monoLow === !!b.monoLow &&
-    sameLoud(a.loud, b.loud)
+    sameLoud(a.loud, b.loud) &&
+    samePeq(a.eq, b.eq)
   );
 }
 
@@ -768,6 +886,12 @@ export interface Track {
   ring?: number;
   /** False: a wind or brass player who never runs out of breath (held notes hold at full level); absent: they breathe */
   breathe?: false;
+  /** A recorded piano's mics (the Piano panel, see pianoFeel.ts): close, or out in the room; absent: the player's, as recorded */
+  pianoMic?: 'close' | 'room';
+  /** A recorded piano's key and damper sounds, 0 (off) to 2 (double); absent: as recorded (1) */
+  mechanics?: number;
+  /** A recorded piano's soft pedal (una corda) down: every note darker, rounder and a little quieter; absent: up */
+  softPedal?: true;
   /** The Sub enhancer: a clean sine under every note (see bassTools.ts); absent: off */
   subLayer?: SubLayer;
 }
@@ -1199,6 +1323,44 @@ export interface Clip {
   stepLanes?: StepLane[];
   /** Glide between chords: each note of a chord slides into its note in the next (see chordGlide.ts; absent: off) */
   glide?: ClipGlide;
+  /**
+   * An arpeggio that stays editable (see clipArp.ts): the chords it was made from and its settings.
+   * It's live only while the clip's notes are still the ones it wrote (`sig`); any other edit of
+   * the notes leaves them as they are and the settings no longer change them. Absent: none.
+   */
+  arp?: ClipArp;
+}
+
+/** The arpeggiator's patterns (see chordTools.ts ARP_STYLES). */
+export type ArpStyle = 'up' | 'down' | 'upDown' | 'downUp' | 'converge' | 'pinky' | 'thumb' | 'random' | 'played';
+
+/** An arpeggio's settings: what the piano roll's ARP controls set. */
+export interface ArpSettings {
+  style: ArpStyle;
+  /** Over how many octaves the chord climbs (1 to 3) */
+  octaves: number;
+  /** How often a note plays, in bars (1/16 = 16ths) */
+  rateBars: number;
+  /** Each note's length as a share of the rate (0.1 to 4: past 1 the notes overlap) */
+  gate: number;
+  /** Each note rings on until its pitch comes round again (or the chord ends), the roll swelling toward its top; `gate` is then unused */
+  ring?: true;
+  /** The off-beat step of each pair plays late, as a clip's swing (0 straight, 0.5 a triplet shuffle, up to 0.75) */
+  swing?: number;
+  /** A player's unevenness, 0 to 1: notes a hair late and a little louder or softer, the same each time (from `seed`) */
+  human?: number;
+  /** The seed of Random and of the unevenness, kept so the same settings always give the same notes */
+  seed: number;
+}
+
+/** A clip's editable arpeggio: its settings, the notes it was made from and the notes it wrote. */
+export interface ClipArp extends ArpSettings {
+  /** The clip's notes before the arpeggio (the chords, and any other notes) */
+  source: NoteEvent[];
+  /** The ids of the source notes arpeggiated (the chords selected then); absent: every chord */
+  only?: string[];
+  /** The signature of the notes it wrote (arpSig): while the clip's notes match it, the arpeggio is live */
+  sig: string;
 }
 
 /** A clip's glide between chords (see chordGlide.ts): each glide's time, the bass's its own. */
@@ -1634,17 +1796,27 @@ export function barsToDuration(bars: number): string {
   return NAMED_TICKS[ticks] ?? `${ticks}i`;
 }
 
+/**
+ * A note's duration as the instruments can play it. Tone reads only whole bars ("1m", "2m"): it
+ * takes "0.25m" or "1.5m" as that many seconds, so a part of a bar (as songs from the assistant
+ * before 2026-12 wrote) becomes the same length in ticks or notation ("0.25m" is "4n"), the length
+ * durationToBars reads and the piano roll shows. Every other duration is returned as it is.
+ */
+export function playableDuration(duration: string): string {
+  return /^\d+\.\d+m$/.test(duration) ? barsToDuration(writtenBars(duration)) : duration;
+}
+
 /** The lengths a note's duration can be written in: notation, "b:q:s", ticks, whole bars. */
 const NOTE_DURATION = /^(\d+(\.\d+)?m|\d+:\d+(\.\d+)?(:\d+(\.\d+)?)?|\d+[nt]\.?|\d+i)$/;
 
 /**
- * A note's duration from a file, a link or a stinger: as written when the app can read it and
- * it's no longer than the whole timeline; one longer is the whole timeline (TOTAL_BARS bars), and
+ * A note's duration from a file, a link or a stinger: as written when the app can read it (a part
+ * of a bar, "0.5m", as playableDuration writes it) and it's no longer than the whole timeline; one longer is the whole timeline (TOTAL_BARS bars), and
  * one the app can't read plays as a 16th rather than breaking playback.
  */
 export function readNoteDuration(raw: unknown): string {
   if (typeof raw !== 'string' || !NOTE_DURATION.test(raw)) return '16n';
-  return writtenBars(raw) > TOTAL_BARS ? barsToDuration(TOTAL_BARS) : raw;
+  return writtenBars(raw) > TOTAL_BARS ? barsToDuration(TOTAL_BARS) : playableDuration(raw);
 }
 
 let uidCounter = 0;

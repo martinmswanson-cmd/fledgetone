@@ -248,7 +248,7 @@ const RuntimeKitButton: React.FC = () => {
 };
 
 /** Instruments that suit a stinger (the stinger's own is offered too). */
-const STINGER_INSTRUMENTS: InstrumentKey[] = ['brass', 'brassSection', 'chipLead', 'pluck', 'keys', 'lead', 'supersaw', 'glockenspiel', 'celesta', 'musicBox', 'marimba', 'xylophone', 'kalimba', 'steelDrums', 'chimes', 'slowStrings', 'choir', 'warmPad'];
+const STINGER_INSTRUMENTS: InstrumentKey[] = ['brass', 'brassSection', 'chipLead', 'pluck', 'keys', 'lead', 'supersaw', 'glockenspiel', 'celesta', 'musicBoxTine', 'marimba', 'xylophone', 'kalimba', 'steelDrums', 'chimes', 'slowStrings', 'choir', 'warmPad'];
 
 /**
  * Stingers: short cues the game plays over the music (a win, an item found). Each fires on the

@@ -4,7 +4,7 @@ import { createLightPingPong, type LightPingPong } from './lightFx';
 import { decodeSound } from '../soundLibrary';
 import { normalizedLevel, ROOM_RATE, ROOM_STYLES, roomChannels, roomChannelsSoon, type RoomStyle } from './roomIR';
 import { LUSH_PROCESSOR, LUSH_WORKLET_SOURCE } from './lushReverb';
-import { dampingMakeup, LUSH_PRE_DELAY, lushDecay, RECORDED_ROOM_DAMP_HZ, REVERB_DAMP_HZ, REVERB_FILTER_Q, REVERB_LOW_CUT_HZ } from './lushAfter';
+import { dampingMakeup, LUSH_PRE_DELAY, lushDecay, lushShimmer, RECORDED_ROOM_DAMP_HZ, REVERB_DAMP_HZ, REVERB_FILTER_Q, REVERB_LOW_CUT_HZ } from './lushAfter';
 import { createWorkletNode, loadWorklet } from '../worklets';
 import { delaySeconds, designedDecay, ROOM_MAX_SECONDS } from '../effectTails';
 
@@ -299,6 +299,7 @@ export function createBusEffects(destination: Tone.InputNode, fx: MasterFx, bpm:
           processorOptions: { low: lushDesign.low, preDelay: LUSH_PRE_DELAY },
         });
         lush.parameters.get('high')!.value = lushDesign.high;
+        lush.parameters.get('shimmer')!.value = lushShimmer(current.shimmer);
         damp.connect(lush);
         Tone.connect(lush, lushOut);
       }
@@ -372,7 +373,10 @@ export function createBusEffects(destination: Tone.InputNode, fx: MasterFx, bpm:
       }
       // (From the lush reverb to a room still being made: the lush plays on until it's ready)
       if (!(lushOn && !wantsLush(next) && roomComing === roomToken)) setLush(wantsLush(next));
-      if (lush) lush.parameters.get('decay')!.value = lushDecay(next.reverbDecay);
+      if (lush) {
+        lush.parameters.get('decay')!.value = lushDecay(next.reverbDecay);
+        lush.parameters.get('shimmer')!.value = lushShimmer(next.shimmer);
+      }
       delay.setDelayTime(delaySeconds(next.delayTime, tempo), 0.05);
       delay.setFeedback(Math.max(0, Math.min(0.8, next.delayFeedback)), 0.05);
     },

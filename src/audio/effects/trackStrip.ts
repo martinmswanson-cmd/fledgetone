@@ -7,7 +7,8 @@
 import { controlRun, planControlEvents, type ControlRun } from '../controlEvents';
 import * as Tone from 'tone';
 import { nativeOutputOf } from '../nativeNodes';
-import { pumpHears, type AutomationParam, type GateRate, type PumpTrigger, type Track } from '../../store/timelineTypes';
+import { pumpHears, type AutomationParam, type GateRate, type PeqBand, type PumpTrigger, type Track } from '../../store/timelineTypes';
+import { listenFilterOf } from '../peq';
 import { shapePoints } from './duckShape';
 import { GATE_TICKS } from '../../store/timelineTypes';
 import { activeLanes, parseParam, specOf } from '../automation';
@@ -23,6 +24,7 @@ import { createDelayLink, fixedDelay, glidingDelay, type DelayLink } from './del
 import { glideAt, planGlide, type Glide } from '../delayGlide';
 import type { PathDelays } from '../delayCompensation';
 import { createBassDrive, type BassDriveUnit } from './bassDrive';
+import { createUtility, type UtilityUnit } from './utility';
 import {
   atControlTime,
   createLightChorus,
@@ -30,7 +32,7 @@ import {
   createLightEq3,
   createLightMbc,
   createLightPeq,
-  peqActiveBands,
+  peqActiveStages,
   type LightMbc,
   type LightPeq,
   createLightFilter,
@@ -50,7 +52,7 @@ import {
  * One mixer channel per track:
  *   input -> Distortion -> Bass Drive -> EQ3 -> Pro EQ -> Compressor -> makeup gain -> Multiband
  *         -> Saturation -> Chorus -> Lo-fi -> Filter -> Delay -> Reverb -> Gate
- *         -> Pump -> (Volume lane) -> Mono bass -> (alignment delay) -> solo -> pan -> fader -> level (Intensity, mute)
+ *         -> Pump -> (Volume lane) -> Utility -> Mono bass -> (alignment delay) -> solo -> pan -> fader -> level (Intensity, mute)
  *   level -> duck -> (dry delay) -> master bus, plus post-fader sends to the shared reverb and
  *   delay; sends to returns (each with its own delay, when it needs one) after the pan or the duck.
  *
@@ -73,9 +75,9 @@ import {
  * Tone.Channel gave a mono source (-3 dB at the centre), sample for sample, ramps included. So a
  * mono source (spread to both sides first) pans exactly as before, and a stereo one keeps its
  * width while the pan turns down the side it moves away from. The synthesized drum kits are
- * folded to mono at the end of the inserts, where that panner used to fold them: their noise is
- * stereo, but they were voiced hearing it folded, and their inserts heard it in stereo. The
- * Designed Kit and the kits built on it (whose only stereo is the hats', cymbals' and shakers'
+ * folded to mono at the end of the inserts (only a Utility comes after), where that panner used
+ * to fold them: their noise is stereo, but they were voiced hearing it folded, and their inserts
+ * heard it in stereo. The Designed Kit and the kits built on it (whose only stereo is the hats', cymbals' and shakers'
  * noise, spread on purpose: see drumSynth.ts renderDrumStereo) are folded only under
  * KIT_WIDTH_FROM_HZ, so that width reaches the mix and the kick, snare and toms stay in the middle.
  *
@@ -122,8 +124,16 @@ export interface TrackStrip {
   spectrum: (out: Float32Array) => number;
   /** The track's sound now, its last samples into `out` (as many as fit, up to 4096); returns how many (0 while asleep). */
   waveform: (out: Float32Array) => number;
+  /** The track's sound as it comes in, before its effects (the Pro EQ's Pre spectrum), like `spectrum`. Built on first use. */
+  inputSpectrum: (out: Float32Array) => number;
   /** The multiband compressor's gain reduction per band now (dB), or null when it's off. */
   mbcReduction: () => [number, number, number] | null;
+  /**
+   * Hear only the part of the sound one Pro EQ band works on (listenFilterOf in peq.ts), as it
+   * comes into the EQ (before any band cuts it); null to hear it all again. Live only:
+   * monitoring, like solo, never saved or exported.
+   */
+  listenPeq: (band: PeqBand | null) => void;
   /** The song's tempo, which the Delay insert's echoes follow. */
   setTempo: (bpm: number) => void;
   /** Play into `target` (a bus track's strip input) instead of where it plays now (the master bus at first). */
@@ -421,7 +431,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
    */
   /** Let go of the screen's analysers (asleep, nothing reaches them) */
   const taps = new Set<() => void>();
-  const screenTap = (fftSize: number, smoothing?: number) => {
+  const screenTap = (fftSize: number, smoothing?: number, from: Tone.ToneAudioNode | AudioNode = duck) => {
     let node: AnalyserNode | null = null;
     let lastRead = 0;
     let timer = 0;
@@ -432,7 +442,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         return;
       }
       try {
-        Tone.disconnect(duck, node);
+        Tone.disconnect(from, node);
       } catch {
         // The strip was let go
       }
@@ -442,7 +452,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     taps.add(() => {
       if (!node) return;
       try {
-        Tone.disconnect(duck, node);
+        Tone.disconnect(from, node);
       } catch {
         // The strip was let go
       }
@@ -454,7 +464,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         node = raw.createAnalyser();
         node.fftSize = fftSize;
         if (smoothing !== undefined) node.smoothingTimeConstant = smoothing;
-        duck.connect(node as unknown as Tone.InputNode);
+        Tone.connect(from, node);
       }
       if (!timer) timer = window.setTimeout(check, 500);
       return node;
@@ -462,15 +472,33 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   };
   const meterTap = screenTap(512);
   const spectrumTap = screenTap(4096, 0.75);
+  /** The sound coming in, before the inserts (the Pro EQ's Pre spectrum): only while it's shown */
+  const inputSpectrumTap = screenTap(4096, 0.75, head);
 
   let distortion: LightDistortion | null = null;
   let bassDrive: BassDriveUnit | null = null;
   let eq: LightEq3 | null = null;
   let peq: LightPeq | null = null;
+  /**
+   * The Pro EQ's band listen (listenPeq): one filter that lets through only the part of the sound
+   * the band works on. It takes the EQ's place in the chain while it's there, so it hears the sound
+   * the EQ would get: a band already cut, or a cut, is heard as it comes in, not as what's left of
+   * it. (The EQ itself stays built, out of the chain, and comes back with a crossfade.) Live only,
+   * made while someone listens: an export builds its strips from the song, which never has it.
+   */
+  let peqListen: (Unit & { filter: BiquadFilterNode }) | null = null;
   let mbc: LightMbc | null = null;
   /** The bus inserts (busInserts.ts): Saturation after the dynamics, Mono bass at the end of the inserts. */
   let saturate: SaturationInsert | null = null;
   let monoLow: MonoBassInsert | null = null;
+  /**
+   * The Utility (utility.ts): after the Volume lane, so its width also takes in the reverb's tail
+   * and the pumped sound, and before Mono bass, so the lows go to the middle after any widening.
+   * On a drum kit that's folded to mono (`fold`), after the fold instead: folded after it, its
+   * width and swap would do nothing and a flipped side would cancel the kit (the Designed Kit's
+   * kick, snare and toms). It only moves when the instrument changes to or from a kit.
+   */
+  let utility: UtilityUnit | null = null;
   let compressor: Tone.Compressor | null = null;
   let makeup: Tone.Gain | null = null;
   /** The Compressor and its makeup gain as one insert. */
@@ -485,9 +513,10 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   let lofi: LightLofi | null = null;
   let echo: EchoUnit | null = null;
   let reverb: ReverbUnit | null = null;
-  /** The tempo the Delay follows, and its settings as last applied. */
+  /** The tempo the Delay (and a Reverb's pre-delay in time) follows, and their settings as last applied. */
   let tempo = 120;
   let echoSettings: Track['fx']['echo'] | null = null;
+  let reverbSettings: Track['fx']['reverb'] | null = null;
   let gateUnit: LightGate | null = null;
   let gateRate: GateRate | null = null;
   /** The drum kits' fold to mono, after the other inserts (see above), and which: all of it, or under KIT_WIDTH_FROM_HZ. */
@@ -631,7 +660,8 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     if (distortion) next.push(distortion);
     if (bassDrive) next.push(bassDrive);
     if (eq) next.push(eq);
-    if (peq) next.push(peq);
+    if (peqListen) next.push(peqListen);
+    else if (peq) next.push(peq);
     if (compressorUnit) next.push(compressorUnit);
     if (mbc) next.push(mbc);
     if (saturate) next.push(saturate);
@@ -643,8 +673,11 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     if (gateUnit) next.push(gateUnit);
     if (pump) next.push(pump);
     if (laneGain) next.push({ input: laneGain.node, output: laneGain.node });
+    // (On a drum kit the Utility comes after the kit's fold, or the fold would undo it: see `utility`)
+    if (utility && !fold) next.push(utility);
     if (monoLow) next.push(monoLow);
     if (fold) next.push(fold);
+    if (utility && fold) next.push(utility);
     if (tailDelay) next.push(tailDelay);
     const unchanged = next.length === chain.length && next.every((ins, i) => ins.input === chain[i].input && ins.output === chain[i].output);
     const before = linksOf(chain);
@@ -801,7 +834,8 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
           echo?.set(fx.echo, tempo, ramp);
           break;
         case 'reverb':
-          reverb?.set(fx.reverb, ramp);
+          reverbSettings = fx.reverb;
+          reverb?.set(fx.reverb, tempo, ramp);
           break;
         case 'gate':
           gateUnit?.setShape(fx.gate.depth, fx.gate.length);
@@ -993,11 +1027,38 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       if (bpm === tempo) return;
       tempo = bpm;
       if (echo && echoSettings) echo.set(echoSettings, tempo, 0.05);
+      if (reverb && reverbSettings?.preSync) reverb.set(reverbSettings, tempo, 0.05);
     },
     setOutput: (target) => {
       if (target === output) return;
       if (awake) dryLink.retarget(target);
       output = target;
+    },
+    listenPeq: (band) => {
+      // Live only (an export's strip is never asked)
+      if (!barrier) return;
+      if (!band) {
+        if (!peqListen) return;
+        const old = peqListen;
+        peqListen = null;
+        rewire([old]);
+        return;
+      }
+      const want = listenFilterOf(band);
+      const nyquist = raw.sampleRate / 2;
+      if (peqListen && peqListen.filter.type === want.type) {
+        const at = now();
+        smoothSet(peqListen.filter.frequency, Math.min(want.freq, nyquist - 1), at, 0.01);
+        smoothSet(peqListen.filter.Q, want.q, at, 0.01);
+        return;
+      }
+      const filter = raw.createBiquadFilter();
+      filter.type = want.type;
+      filter.frequency.value = Math.min(want.freq, nyquist - 1);
+      filter.Q.value = want.q;
+      const old = peqListen;
+      peqListen = { input: filter, output: filter, filter, dispose: () => filter.disconnect() };
+      rewire(old ? [old] : []);
     },
     // (The browser's own node: a plugin's node, which it plays into, is one too)
     keyTap: () => nativeOutputOf(merge as unknown as Tone.ToneAudioNode),
@@ -1066,12 +1127,12 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         version++;
       }
 
-      const peqBands = fx.peq?.on ? peqActiveBands(fx.peq.bands) : 0;
-      if (peqBands > 0) {
-        // A band switched on or off: a new EQ with a filter per band that's on (see createLightPeq)
-        const fresh = !peq || peq.count !== peqBands;
+      const peqFilters = fx.peq?.on ? peqActiveStages(fx.peq.bands) : 0;
+      if (peqFilters > 0) {
+        // A band switched on or off, a slope or a tilt: a new EQ with the filters the bands need (see createLightPeq)
+        const fresh = !peq || peq.count !== peqFilters;
         if (fresh && peq) retired.push(peq);
-        if (fresh) peq = createLightPeq(peqBands);
+        if (fresh) peq = createLightPeq(peqFilters);
         peq!.set(fx.peq!.bands, fresh ? 0 : ramp);
       } else if (peq) {
         retired.push(peq);
@@ -1092,6 +1153,14 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       } else if (saturate) {
         retired.push(saturate);
         saturate = null;
+      }
+
+      if (fx.utility?.on) {
+        if (utility) utility.set(fx.utility, ramp);
+        else utility = createUtility(raw, fx.utility);
+      } else if (utility) {
+        retired.push(utility);
+        utility = null;
       }
 
       if (fx.monoLow?.on) {
@@ -1172,11 +1241,13 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       }
 
       if (fx.reverb?.on) {
-        if (reverb) reverb.set(fx.reverb, ramp);
-        else reverb = createReverb(fx.reverb);
+        reverbSettings = fx.reverb;
+        if (reverb) reverb.set(fx.reverb, tempo, ramp);
+        else reverb = createReverb(fx.reverb, tempo);
       } else if (reverb) {
         retired.push(reverb);
         reverb = null;
+        reverbSettings = null;
       }
 
       if (fx.gate?.on) {
@@ -1268,6 +1339,15 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       if (out.length >= node.frequencyBinCount) node.getFloatFrequencyData(out.subarray(0, node.frequencyBinCount) as Float32Array<ArrayBuffer>);
       return node.frequencyBinCount;
     },
+    inputSpectrum: (out) => {
+      if (!awake) {
+        out.fill(-Infinity);
+        return Math.min(out.length, 2048);
+      }
+      const node = inputSpectrumTap();
+      if (out.length >= node.frequencyBinCount) node.getFloatFrequencyData(out.subarray(0, node.frequencyBinCount) as Float32Array<ArrayBuffer>);
+      return node.frequencyBinCount;
+    },
     waveform: (out) => {
       if (!awake) return 0;
       const node = spectrumTap();
@@ -1348,7 +1428,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       dryLink.dispose();
       sends.forEach((x) => x.out.dispose());
       tailDelay?.dispose();
-      [...leaving, distortion, bassDrive, eq, peq, mbc, saturate, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
+      [...leaving, distortion, bassDrive, eq, peq, peqListen, mbc, saturate, utility, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
       [barrier, left, split, right, merge, far?.shelf, far?.trim].forEach((n) => n?.disconnect());
     },
   };

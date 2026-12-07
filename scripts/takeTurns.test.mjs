@@ -225,6 +225,21 @@ test('two notes played in turn each play their takes in turn, and a chord plays 
   assert.equal(second[1].turns[1][0], 0);
 });
 
+test("one string player's chord counts only its outer two notes (a double stop), bowed or short strokes", () => {
+  // (the same chord twice: a note that sounded the first time plays its next take the second)
+  const chords = [0, Q].map((tick) => ({ tick, notes: ['C2', 'G2', 'E3', 'C4'].map((note) => ({ note, velocity: 0.8, duration: '8n' })), seeds: [1, 2, 3, 4], place: placeOfTick(tick) }));
+  const sounding = (key) => {
+    const l = loudnessOf(0.8, INSTRUMENTS[key].samples.layers);
+    const [a, b] = trackTakes(key, false, undefined, chords);
+    return a.turns.map((x, i) => b.turns[i][l] > x[l]);
+  };
+  assert.equal(INSTRUMENTS.realSoloCelloShort.doubleStops, true);
+  assert.equal(INSTRUMENTS.realSoloCelloShort.bowed, undefined);
+  assert.deepEqual(sounding('realSoloCelloShort'), [true, false, false, true]);
+  // (a section plays every note of it)
+  assert.deepEqual(sounding('realCelloShort'), [true, true, true, true]);
+});
+
 test("a guitar strums a song's chord by the song's strums before it, the same from wherever playback begins", () => {
   // Chords on every 8th at 120 BPM (a quarter of a second apart): down, up, down, up from the song's start
   const chord = (tick, extra = {}) => ['C3', 'E3', 'G3'].map((note) => ({ tick, note, velocity: 0.7, ...extra }));
