@@ -27,6 +27,8 @@
 //   for none. LONG_FX: inserts (or "all") the same way under LONG's notes. Default: none.
 // - STARTERS: starter songs, their first STARTER_BARS bars (default 8). Default:
 //   lofi,latin,celtic,plaza,eastern,lofi+eq ("+eq": with a master EQ on); "none" for none.
+//   "lofi:lush" plays the starter through the Lush master reverb; "lofi:shimmer" through the
+//   Lush reverb with its shimmer at 0.6 (and "lofi:lush+eq" both).
 // THREADS sets how many parts a mix may render in at once (1: in one piece; default: the
 // browser's choice). Each line also carries a hash of the render, so two runs of this script (say
 // with THREADS=1 and without) can be compared too. PAGES (default 2) also renders every case once
@@ -41,7 +43,7 @@ try { playwright = require('playwright'); } catch { playwright = require('/opt/n
 const APP = process.env.APP_URL || 'http://localhost:5200/';
 const RUNS = Math.max(2, Number(process.env.RUNS || 2));
 const list = (v, fallback) => (v === undefined || v === '' ? fallback : v === 'none' ? [] : v.split(','));
-const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'reverb:hall', 'reverb:plate', 'reverb:church', 'reverb:studio', 'human', 'peq', 'peq:steep', 'peq:tilt', 'mbc', 'bassDrive', 'saturate', 'monoLow'];
+const INSERTS = ['distortion', 'compressor', 'chorus', 'filter', 'pump', 'lofi', 'gate', 'echo', 'reverb', 'reverb:hall', 'reverb:plate', 'reverb:church', 'reverb:studio', 'human', 'peq', 'peq:steep', 'peq:tilt', 'mbc', 'bassDrive', 'saturate', 'monoLow', 'utility'];
 
 // In the page: build case `c`, render it `runs` times, and compare
 const RENDER = async ({ c, runs, threads }) => {
@@ -100,17 +102,22 @@ const RENDER = async ({ c, runs, threads }) => {
     'peq:steep': { on: true, bands: [{ on: true, type: 'lowcut', freq: 90, gain: 0, q: 0.7071, slope: 48 }, { on: true, type: 'bell', freq: 400, gain: 4, q: 1.5 }, { on: true, type: 'notch', freq: 1200, gain: 0, q: 6 }, { on: true, type: 'highcut', freq: 4000, gain: 0, q: 2, slope: 36 }, { on: true, type: 'lowcut', freq: 40, gain: 0, q: 0.7071, slope: 24 }, { on: true, type: 'bell', freq: 2500, gain: -3, q: 1 }, { on: true, type: 'highshelf', freq: 8000, gain: 2, q: 0.7 }, { on: true, type: 'lowshelf', freq: 150, gain: 2, q: 0.7 }] },
     'peq:tilt': { on: true, bands: [{ on: true, type: 'tilt', freq: 900, gain: 8, q: 1 }, { on: true, type: 'highcut', freq: 9000, gain: 0, q: 0.7071, slope: 24 }] },
     bassDrive: { ...defaultBassDrive(), on: true }, saturate: { on: true, amount: 0.6, mix: 0.7 }, monoLow: { on: true, freq: 150 },
+    utility: { on: true, gain: -3, width: 1.6, mono: false, flipL: false, flipR: true, swap: true },
   };
 
   let song;
   if (c.kind === 'starter') {
     const { createStarter } = await import('/src/store/starters.ts');
-    // ("lofi+eq": the starter with a master EQ, steep cuts and a tilt among its bands)
-    const [id, withEq] = c.id.split('+');
+    // ("lofi+eq": the starter with a master EQ, steep cuts and a tilt among its bands;
+    // "lofi:lush" and "lofi:shimmer": through the Lush master reverb, the second with its shimmer)
+    const [head, withEq] = c.id.split('+');
+    const [id, room] = head.split(':');
     const p = createStarter(id);
     const eq = { on: true, bands: [{ on: true, type: 'lowcut', freq: 35, gain: 0, q: 0.7071, slope: 24 }, { on: true, type: 'tilt', freq: 1000, gain: -2.5, q: 1 }, { on: true, type: 'bell', freq: 3000, gain: -2, q: 2 }, { on: true, type: 'highcut', freq: 17000, gain: 0, q: 0.7071, slope: 48 }] };
     const master = withEq === 'eq' ? { ...T.normalizeMasterSettings(p.master), eq } : p.master;
-    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx: p.masterFx ?? T.DEFAULT_MASTER_FX, master };
+    const fx = p.masterFx ?? T.DEFAULT_MASTER_FX;
+    const masterFx = room === 'lush' ? { ...fx, roomStyle: 'lush' } : room === 'shimmer' ? { ...fx, roomStyle: 'lush', shimmer: 0.6 } : fx;
+    song = { tracks: p.tracks, clips: p.clips, bpm: p.bpm, tempoPoints: p.tempoPoints, swing: p.swing ?? 0, startBar: 1, endBar: 1 + c.bars, masterFx, master };
   } else if (c.kind === 'insert') {
     const [fxKey, room] = c.fx.split(':');
     const t = track('t', c.key, { fx: { ...T.defaultTrackFx(), [fxKey]: ON[c.fx] ?? (room ? { ...ON[fxKey], roomStyle: room, preSync: '1/16' } : ON[fxKey]) } });

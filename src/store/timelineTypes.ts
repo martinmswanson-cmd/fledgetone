@@ -216,6 +216,50 @@ export interface TrackFx {
     /** The crossover, MONO_LOW_MIN to MONO_LOW_MAX Hz */
     freq: number;
   };
+  /**
+   * Utility (effects/utility.ts): a trim, stereo width, mono, a polarity flip per side and a
+   * left/right swap, after the Volume lane and before Mono bass. Absent: off.
+   */
+  utility?: UtilityFx;
+}
+
+/** The Utility insert's settings (see TrackFx.utility). */
+export interface UtilityFx {
+  on: boolean;
+  /** Trim, -UTILITY_GAIN_MAX to +UTILITY_GAIN_MAX dB */
+  gain: number;
+  /** Stereo width, 0 (mono) to UTILITY_WIDTH_MAX: 1 leaves it as it is */
+  width: number;
+  /** Both sides the same (their average), whatever the width */
+  mono: boolean;
+  /** The left side's polarity flipped */
+  flipL: boolean;
+  /** The right side's polarity flipped */
+  flipR: boolean;
+  /** Left and right swapped */
+  swap: boolean;
+}
+
+/** The Utility as it's first switched on: changes nothing until a setting moves. */
+export const DEFAULT_UTILITY: UtilityFx = { on: false, gain: 0, width: 1, mono: false, flipL: false, flipR: false, swap: false };
+export const UTILITY_GAIN_MAX = 24;
+export const UTILITY_WIDTH_MAX = 2;
+
+/** A saved Utility read back safely (out-of-range numbers held in range); absent stays absent. */
+export function normalizeUtility(raw: unknown): UtilityFx | undefined {
+  if (raw === undefined) return undefined;
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const num = (v: unknown, fallback: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback);
+  const d = DEFAULT_UTILITY;
+  return {
+    on: r.on === true,
+    gain: num(r.gain, d.gain, -UTILITY_GAIN_MAX, UTILITY_GAIN_MAX),
+    width: num(r.width, d.width, 0, UTILITY_WIDTH_MAX),
+    mono: r.mono === true,
+    flipL: r.flipL === true,
+    flipR: r.flipR === true,
+    swap: r.swap === true,
+  };
 }
 
 /** The Saturation insert as it's first switched on. */
@@ -497,6 +541,8 @@ export function normalizeTrackFx(raw: unknown): TrackFx {
       ? { saturate: { on: obj(r.saturate).on === true, amount: num(obj(r.saturate).amount, DEFAULT_SATURATE.amount, 0, 1), mix: num(obj(r.saturate).mix, DEFAULT_SATURATE.mix, 0, 1) } }
       : {}),
     ...(r.monoLow !== undefined ? { monoLow: { on: obj(r.monoLow).on === true, freq: num(obj(r.monoLow).freq, DEFAULT_MONO_LOW.freq, MONO_LOW_MIN, MONO_LOW_MAX) } } : {}),
+    // (Kept only once it's been used, as the bus inserts are)
+    ...(r.utility !== undefined ? { utility: normalizeUtility(r.utility) } : {}),
   };
 }
 
@@ -515,6 +561,11 @@ export interface MasterFx {
   room?: string;
   /** The kind of room the generated reverb is (see effects/roomIR.ts); absent: a concert hall */
   roomStyle?: RoomStyle;
+  /**
+   * Shimmer, 0 to 1: how much of the Lush room's tail climbs an octave (effects/lushReverb.ts).
+   * Heard only in the 'lush' room; absent: 0, the room as it always was.
+   */
+  shimmer?: number;
 }
 
 export const DEFAULT_MASTER_FX: MasterFx = { reverbDecay: 2.4, delayTime: '8n', delayFeedback: 0.35 };

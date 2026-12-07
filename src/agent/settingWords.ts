@@ -21,6 +21,7 @@ export const INSERT_LABELS: Readonly<Record<string, string>> = {
   mbc: 'Multiband compressor',
   saturate: 'Saturation',
   monoLow: 'Mono bass',
+  utility: 'Utility',
   bassDrive: 'Bass Drive',
 };
 
@@ -84,6 +85,12 @@ const SETTING_WORDS: Readonly<Record<string, string>> = {
   monoBass: 'mono bass',
   softness: 'softness',
   ceiling: 'ceiling',
+  gain: 'gain',
+  width: 'width',
+  mono: 'mono',
+  flipL: 'left polarity flip',
+  flipR: 'right polarity flip',
+  swap: 'left and right swap',
 };
 
 /**

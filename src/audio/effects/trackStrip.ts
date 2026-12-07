@@ -24,6 +24,7 @@ import { createDelayLink, fixedDelay, glidingDelay, type DelayLink } from './del
 import { glideAt, planGlide, type Glide } from '../delayGlide';
 import type { PathDelays } from '../delayCompensation';
 import { createBassDrive, type BassDriveUnit } from './bassDrive';
+import { createUtility, type UtilityUnit } from './utility';
 import {
   atControlTime,
   createLightChorus,
@@ -51,7 +52,7 @@ import {
  * One mixer channel per track:
  *   input -> Distortion -> Bass Drive -> EQ3 -> Pro EQ -> Compressor -> makeup gain -> Multiband
  *         -> Saturation -> Chorus -> Lo-fi -> Filter -> Delay -> Reverb -> Gate
- *         -> Pump -> (Volume lane) -> Mono bass -> (alignment delay) -> solo -> pan -> fader -> level (Intensity, mute)
+ *         -> Pump -> (Volume lane) -> Utility -> Mono bass -> (alignment delay) -> solo -> pan -> fader -> level (Intensity, mute)
  *   level -> duck -> (dry delay) -> master bus, plus post-fader sends to the shared reverb and
  *   delay; sends to returns (each with its own delay, when it needs one) after the pan or the duck.
  *
@@ -74,9 +75,9 @@ import {
  * Tone.Channel gave a mono source (-3 dB at the centre), sample for sample, ramps included. So a
  * mono source (spread to both sides first) pans exactly as before, and a stereo one keeps its
  * width while the pan turns down the side it moves away from. The synthesized drum kits are
- * folded to mono at the end of the inserts, where that panner used to fold them: their noise is
- * stereo, but they were voiced hearing it folded, and their inserts heard it in stereo. The
- * Designed Kit and the kits built on it (whose only stereo is the hats', cymbals' and shakers'
+ * folded to mono at the end of the inserts (only a Utility comes after), where that panner used
+ * to fold them: their noise is stereo, but they were voiced hearing it folded, and their inserts
+ * heard it in stereo. The Designed Kit and the kits built on it (whose only stereo is the hats', cymbals' and shakers'
  * noise, spread on purpose: see drumSynth.ts renderDrumStereo) are folded only under
  * KIT_WIDTH_FROM_HZ, so that width reaches the mix and the kick, snare and toms stay in the middle.
  *
@@ -490,6 +491,14 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
   /** The bus inserts (busInserts.ts): Saturation after the dynamics, Mono bass at the end of the inserts. */
   let saturate: SaturationInsert | null = null;
   let monoLow: MonoBassInsert | null = null;
+  /**
+   * The Utility (utility.ts): after the Volume lane, so its width also takes in the reverb's tail
+   * and the pumped sound, and before Mono bass, so the lows go to the middle after any widening.
+   * On a drum kit that's folded to mono (`fold`), after the fold instead: folded after it, its
+   * width and swap would do nothing and a flipped side would cancel the kit (the Designed Kit's
+   * kick, snare and toms). It only moves when the instrument changes to or from a kit.
+   */
+  let utility: UtilityUnit | null = null;
   let compressor: Tone.Compressor | null = null;
   let makeup: Tone.Gain | null = null;
   /** The Compressor and its makeup gain as one insert. */
@@ -664,8 +673,11 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
     if (gateUnit) next.push(gateUnit);
     if (pump) next.push(pump);
     if (laneGain) next.push({ input: laneGain.node, output: laneGain.node });
+    // (On a drum kit the Utility comes after the kit's fold, or the fold would undo it: see `utility`)
+    if (utility && !fold) next.push(utility);
     if (monoLow) next.push(monoLow);
     if (fold) next.push(fold);
+    if (utility && fold) next.push(utility);
     if (tailDelay) next.push(tailDelay);
     const unchanged = next.length === chain.length && next.every((ins, i) => ins.input === chain[i].input && ins.output === chain[i].output);
     const before = linksOf(chain);
@@ -1143,6 +1155,14 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
         saturate = null;
       }
 
+      if (fx.utility?.on) {
+        if (utility) utility.set(fx.utility, ramp);
+        else utility = createUtility(raw, fx.utility);
+      } else if (utility) {
+        retired.push(utility);
+        utility = null;
+      }
+
       if (fx.monoLow?.on) {
         if (monoLow) monoLow.set(fx.monoLow, ramp);
         else monoLow = createMonoBass(fx.monoLow);
@@ -1408,7 +1428,7 @@ export function createTrackStrip(bus: Tone.InputNode, busFx: BusEffects, opts: {
       dryLink.dispose();
       sends.forEach((x) => x.out.dispose());
       tailDelay?.dispose();
-      [...leaving, distortion, bassDrive, eq, peq, peqListen, mbc, saturate, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
+      [...leaving, distortion, bassDrive, eq, peq, peqListen, mbc, saturate, utility, monoLow, compressorUnit, chorus, lofi, filter, echo, reverb, gateUnit, pump, fold, laneGain?.node, input, solo, fader, level, duck, reverbSend, delaySend, ...[...sends.values()].map((x) => x.gain)].forEach((n) => n?.dispose());
       [barrier, left, split, right, merge, far?.shelf, far?.trim].forEach((n) => n?.disconnect());
     },
   };

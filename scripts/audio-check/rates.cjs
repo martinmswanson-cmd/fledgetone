@@ -23,10 +23,13 @@
 //   Saturation insert, the FX sub drop): where the first sound is mustn't move with the rate (it
 //   came up to 4.7 ms sooner at 96 kHz, 3.3 ms later at 32 kHz). Within 0.1 ms. (Not checked on
 //   the rooms' cases: a soft first sound, the harp's, crosses the threshold up to 0.2 ms apart.)
+// - The Utility insert after a Chorus (width, a polarity flip, the swap): plain gains, so the same at
+//   every rate. Within 0.1 dB.
 // - Rooms built from a repeatable noise (a guitar's studio room, a harp's or violin's stage, the
-//   song's reverb, a track's Reverb insert in each of its rooms): made sample by sample at each
+//   song's reverb (the Lush room too, and with its shimmer), a track's Reverb insert in each of its rooms): made sample by sample at each
 //   rate, each rate had another room (a note's body moved up to 6.5 dB). One note per render: its
-//   attack (0-50 ms), body (50-300 ms) and, for the reverbs, 0.3-1 s and 1-1.9 s. Within 0.2 dB.
+//   attack (0-50 ms), body (50-300 ms) and, for the reverbs, 0.3-1 s and 1-1.9 s. Within 0.2 dB
+//   (the Lush room: within 3.5 dB, see LUSH_LIMIT).
 // It exits with 1 when any case is off by more. APP_URL overrides http://localhost:5200/. Needs
 // Playwright with Chromium.
 let playwright;
@@ -41,6 +44,12 @@ const load = () => { try { return fs.readFileSync('/proc/loadavg', 'utf8').split
 
 const BASS_LIMIT = 0.1;
 const ROOM_LIMIT = 0.2;
+/**
+ * The Lush room is a network of delay lines a whole number of samples long (primes, different at
+ * each rate), so one note sets its echoes ringing a little differently at each rate: up to about
+ * 3 dB in a window, the same with its shimmer as without. Its cases check it stays there.
+ */
+const LUSH_LIMIT = 3.5;
 /** How far the first sound may move from the 44.1 kHz render's (ms) */
 const MOVE_LIMIT = 0.1;
 const BASS_WINDOWS = [['whole', null, null], ['attack', 0, 0.05], ['rest', 0.05, 0.45]];
@@ -63,6 +72,7 @@ const CASES = [
   ['synthDesigner Reese bass + Sub enhancer', 'synthDesigner', ['C2'], { subLayer: { mode: 'octave', level: 0.5, decay: 0 }, preset: 'Reese bass' }, BASS_WINDOWS, BASS_LIMIT, 4, true],
   ['Distortion insert', 'pluck', ['E3'], { fx: { distortion: { on: true, amount: 0.5 } } }, NOTE_WINDOWS, BASS_LIMIT, 2, true],
   ['Saturation insert', 'pluck', ['E3'], { fx: { saturate: { on: true, amount: 0.6, mix: 0.8 } } }, NOTE_WINDOWS, BASS_LIMIT, 2, true],
+  ['Utility insert', 'pluck', ['E3'], { fx: { chorus: { on: true, rate: 1.5, depth: 0.6, mix: 0.5 }, utility: { on: true, gain: -3, width: 1.6, mono: false, flipL: false, flipR: true, swap: true } } }, NOTE_WINDOWS, BASS_LIMIT, 2, true],
   ['realGuitar amp', 'realGuitar', ['E3'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1, true],
   ['realLeadGuitar amp (two stages)', 'realLeadGuitar', ['E3'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1, true],
   ['fx sub drop', 'fx', ['G3'], {}, NOTE_WINDOWS, BASS_LIMIT, 1, true],
@@ -72,6 +82,8 @@ const CASES = [
   ['realFolkHarp stage', 'realFolkHarp', ['D3', 'G#4', 'D4'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1],
   ['realViolin stage', 'realViolin', ['E4', 'A4'], {}, NOTE_WINDOWS, ROOM_LIMIT, 1],
   ['song reverb', 'realGrandPiano', ['B3', 'E4'], { reverbSend: 1 }, TAIL_WINDOWS, ROOM_LIMIT, 1],
+  ['song reverb lush', 'realGrandPiano', ['B3', 'E4'], { reverbSend: 1, masterFx: { roomStyle: 'lush' } }, TAIL_WINDOWS, LUSH_LIMIT, 1],
+  ['song reverb lush + shimmer', 'realGrandPiano', ['B3', 'E4'], { reverbSend: 1, masterFx: { roomStyle: 'lush', shimmer: 0.6 } }, TAIL_WINDOWS, LUSH_LIMIT, 1],
   ['Reverb insert', 'realGrandPiano', ['B3', 'E4'], { reverb: { on: true, mix: 0.3 } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
   ['Reverb insert hall', 'realGrandPiano', ['B3'], { reverb: { on: true, mix: 0.3, roomStyle: 'hall' } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
   ['Reverb insert plate', 'realGrandPiano', ['B3'], { reverb: { on: true, mix: 0.3, roomStyle: 'plate' } }, TAIL_WINDOWS, ROOM_LIMIT, 1],
@@ -97,7 +109,7 @@ const RENDER = async ({ c, note, rates, master }) => {
   // Hits a bar apart (2 s at 120 BPM), each a quarter note
   const notes = Array.from({ length: hits }, (_, k) => ({ id: 'n' + k, note, startOffset: k, duration: '4n', velocity: 0.9 }));
   const bars = hits + 1;
-  const song = { tracks: [track], clips: [{ id: 'c', trackId: 't', name: 'c', startBar: 1, lengthBars: bars, isSelected: false, notes }], bpm: 120, swing: 0, startBar: 1, endBar: 1 + bars, masterFx: T.DEFAULT_MASTER_FX, master: T.defaultMasterSettings() };
+  const song = { tracks: [track], clips: [{ id: 'c', trackId: 't', name: 'c', startBar: 1, lengthBars: bars, isSelected: false, notes }], bpm: 120, swing: 0, startBar: 1, endBar: 1 + bars, masterFx: { ...T.DEFAULT_MASTER_FX, ...(extra.masterFx ?? {}) }, master: T.defaultMasterSettings() };
   const out = [];
   for (const sampleRate of rates) {
     const a = await ex.renderArrangement({ ...song, ending: 'exact', sampleRate, bypassMaster: !master });

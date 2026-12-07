@@ -89,6 +89,7 @@ const showTrackPanel = (name: string) => () => {
 /** Quick ways into the plugin browser, on a category. */
 const PLUGIN_SHORTCUTS = [
   { label: 'Instruments', category: 'Instruments' },
+  { label: 'Essentials', category: 'Essentials' },
   { label: 'Reverbs', category: 'Reverb' },
   { label: 'Delays and ambience', category: 'Ambience' },
   { label: 'Saturation and warmth', category: 'Saturation' },
@@ -287,6 +288,7 @@ const MENUS: MenuDef[] = [
         { label: 'EQ', run: showTrackPanel('eq') },
         { label: 'Pro EQ (big)', run: () => (t ? ui().openDock('eq') : NEED_TRACK) },
         { label: 'Multiband compressor', run: showTrackPanel('Multiband') },
+        { label: 'Utility: gain, width, polarity', run: showTrackPanel('Utility') },
         { label: 'Human feel', run: showTrackPanel('Human') },
         { label: 'Duck others under this track', run: showTrackPanel('Duck others under this') },
         { label: 'Automation', run: () => (t ? tl().showAutomation(t.id, true) : NEED_TRACK), disabled: !t },
