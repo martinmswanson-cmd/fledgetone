@@ -355,7 +355,9 @@ are the credits of the sound sources and the owner's name and contact in `TERMS.
   hook into `connect` and the sources' `onended` / `'ended'` listeners, so new code gets them by
   using those as usual. An effect whose own oscillator sweeps a delay or filter between notes (a
   chorus) is kept switched on in an export with `keepOn` (`keepOn.ts`): else the browser stops it,
-  sweep and all, while nothing plays, for a different time in each render. Run
+  sweep and all, while nothing plays, for a different time in each render. What an export
+  decodes and copies is kept per song for a few seconds after it (`exportSongs.ts`), so an export
+  never depends on what another song's export left held. Run
   `scripts/audio-check/repeat.cjs` after touching an instrument or effect.
 - **Code inlined into a worklet or a Worker as text sees no module constants.** A function sent as
   source text (`fn.toString()`) works in the dev server, then fails in a production build, where
