@@ -23,7 +23,7 @@ import { showToast } from '../components/timeline/toastStore';
 import { editorOf, usePlayPosition, usePocket } from './pocketStore';
 import { useSelection } from './pocketCell';
 import { sectionPlace } from './pocketGrid';
-import { PocketGrid } from './PocketGrid';
+import { PocketGrid } from './PocketSongGrid';
 import { DRAWER_SIZES, PocketDrawer, setTool } from './PocketDrawer';
 import { PocketSheets, StartScreen } from './PocketSheets';
 import { startErrorLog } from '../support/problemReport';
