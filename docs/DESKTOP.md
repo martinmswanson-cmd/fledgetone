@@ -72,8 +72,10 @@ with **File › Save** there and **File › Open** here.
 3. Check the draft, then publish it. Installed copies update within six hours.
 
 The **Desktop app** workflow (`.github/workflows/desktop.yml`) builds the installer on GitHub's
-Windows machines when run by hand (Actions › Desktop app › Run workflow) and keeps it as a
-download for 14 days. It never publishes a release by itself.
+Windows machines for every pull request that changes the desktop app, and when run by hand
+(Actions › Desktop app › Run workflow, which GitHub offers only once the file is on the default
+branch). The installer is the run's download (Summary › Artifacts) for 14 days. It never
+publishes a release by itself.
 
 ## Signing
 

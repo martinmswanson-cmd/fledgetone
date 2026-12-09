@@ -1,9 +1,17 @@
-# The desktop app's Windows installer (docs/DESKTOP.md), built on GitHub's Windows machines when run
-# by hand (Actions > Desktop app > Run workflow). The installer is kept as this run's download for
-# 14 days; nothing is published as a release from here.
+# The desktop app's Windows installer (docs/DESKTOP.md), built on GitHub's Windows machines: on a
+# pull request that changes the desktop app (so it can be tried before merging), and by hand
+# (Actions > Desktop app > Run workflow, once this file is on the default branch). The installer is
+# kept as the run's download for 14 days; nothing is published as a release from here.
 name: Desktop app
 
 on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'scripts/build-desktop.mjs'
+      - 'scripts/desktopVersion.mjs'
+      - 'src/native/desktopApp.ts'
+      - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
 permissions:
