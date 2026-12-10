@@ -30,7 +30,7 @@ const CLI = join(ROOT, 'tools/cli');
 const SDK = join(CLI, 'node_modules/@modelcontextprotocol/sdk');
 const haveCli = existsSync(join(SDK, 'package.json'));
 const skip = haveCli ? false : 'tools/cli dependencies are not installed (run npm install in tools/cli)';
-const ARGS = ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0'];
+const ARGS = ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0'];
 
 const work = mkdtempSync(join(tmpdir(), 'fledgetone-mcp-'));
 copyFileSync(join(ROOT, 'scripts/fixtures/agent-song.fledgetone.json'), join(work, 'song.fledgetone.json'));
@@ -52,7 +52,7 @@ test('the tools, file mode, the live tools without a studio, and the guide', { s
   try {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    for (const n of ['studio_status', 'connect_studio', 'get_song', 'get_notes', 'get_automation', 'get_view', 'wait_for_changes', 'listen', 'suggest', 'preview_suggestion', 'get_suggestion', 'withdraw_suggestion', 'say', 'point_at', 'list_instruments', 'list_presets', 'list_starters', 'list_params', 'check_file', 'diff_files'])
+    for (const n of ['studio_status', 'connect_studio', 'get_song', 'get_notes', 'get_automation', 'get_view', 'list_plugins', 'get_plugin', 'wait_for_changes', 'listen', 'suggest', 'preview_suggestion', 'get_suggestion', 'withdraw_suggestion', 'say', 'point_at', 'list_instruments', 'list_presets', 'list_starters', 'list_params', 'check_file', 'diff_files'])
       assert.ok(names.includes(n), `no ${n} tool`);
     assert.ok(!names.some((n) => /accept/.test(n)), 'there is never an accept tool');
 
@@ -80,7 +80,7 @@ test('the tools, file mode, the live tools without a studio, and the guide', { s
     const overSong = await client.callTool({ name: 'suggest', arguments: { file: 'song.fledgetone.json', out: 'song.fledgetone.json', title: 'x', explanation: '', ops } });
     assert.ok(overSong.isError);
 
-    for (const [name, args] of [['get_view', {}], ['get_song', {}], ['say', { text: 'hello' }], ['suggest', { title: 'x', explanation: 'y', ops }], ['listen', { fromBar: 1, toBar: 5 }]]) {
+    for (const [name, args] of [['get_view', {}], ['get_song', {}], ['say', { text: 'hello' }], ['suggest', { title: 'x', explanation: 'y', ops }], ['listen', { fromBar: 1, toBar: 5 }], ['list_plugins', {}], ['get_plugin', { trackId: 'track-1' }]]) {
       const r = await client.callTool({ name, arguments: args });
       assert.ok(r.isError, name);
       assert.equal(text(r), 'No studio is connected — call connect_studio and ask the user to type the code in Fledgetone.', name);

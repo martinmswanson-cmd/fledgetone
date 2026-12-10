@@ -24,7 +24,7 @@
  * a code (the budget is taken before any HMAC is worked out, one at a time), a code lasts ten
  * minutes, and 60 bits is far beyond guessing in that time.
  *
- * Only pages from the allowed origins may connect (the published app, and the dev server with
+ * Only pages from the allowed origins may connect (the published app, the desktop app, and the dev server with
  * --dev), and only at 127.0.0.1:<port> by that exact Host (so another site's DNS name pointed at
  * 127.0.0.1 is refused).
  */
@@ -108,6 +108,8 @@ export const STUDIO_METHODS = {
   get_notes: 'read',
   get_automation: 'read',
   get_view: 'see',
+  list_plugins: 'read',
+  get_plugin: 'read',
   preview_suggestion: 'read',
   suggest: 'suggest',
   get_suggestion: 'suggest',
@@ -267,8 +269,11 @@ export interface PairResult {
 
 // ---------- Who may connect ----------
 
-/** The published app's origin. */
-export const APP_ORIGINS = ['https://fledgetone.com'] as const;
+/**
+ * The published app's origin, and the desktop app's: it serves its page from a scheme of its own
+ * (app://fledgetone, desktop/main.cjs), which no website can take as its origin.
+ */
+export const APP_ORIGINS = ['https://fledgetone.com', 'app://fledgetone'] as const;
 /** The dev server's origins (only with --dev). */
 export const DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5200', 'http://127.0.0.1:5200'] as const;
 
