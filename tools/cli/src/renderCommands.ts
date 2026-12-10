@@ -24,6 +24,7 @@ import { againstFrom, againstInPage, browserOptions, hearingFlags, hearingLines,
 
 export { browserOptions } from './hearingCommands';
 import { maxOf } from '../../../src/support/minMax';
+import { isNativeUrl } from '../../../src/audio/plugins/nativeAddress';
 
 const say = printOut;
 const r1 = (v: number | null) => (v === null ? '-' : (Math.round(v * 10) / 10).toFixed(1));
@@ -127,6 +128,17 @@ export interface RenderResult {
 }
 
 /**
+ * Why this song can't be rendered here, or null: it plays plugins installed on the computer (VST3),
+ * which only the Fledgetone desktop app plays (this helper renders in a browser, which can't). Said
+ * up front, by name, rather than as a failed render.
+ */
+export function computerPluginWhy(song: Pick<ProjectSnapshot, 'tracks'>): string | null {
+  const names = song.tracks.filter((t) => !t.isMuted && t.plugin && isNativeUrl(t.plugin.url)).map((t) => `"${t.name}" (${t.plugin!.name})`);
+  if (!names.length) return null;
+  return `${names.join(', ')} ${names.length === 1 ? 'plays a plugin' : 'play plugins'} installed on the computer, which only the Fledgetone desktop app plays: a song file can't be rendered here with ${names.length === 1 ? 'it' : 'them'}. Open the song in the desktop app and listen there (connect_studio), or mute ${names.length === 1 ? 'that track' : 'those tracks'} to hear the rest.`;
+}
+
+/**
  * Render a song file: its mixdown to `out` and/or its stems into a folder (writes checked first:
  * plain files only, nothing overwritten unless `overwrite`). Returns what was rendered, with the
  * files written in place of the page's ids.
@@ -136,6 +148,8 @@ export async function renderSongFile(plan: RenderPlan, browser: BrowserOptions):
   const raw = readJson(plan.song);
   const end = songEndBar(song);
   if (end <= 1) throw new UsageError(`${basename(plan.song)} has no clips on a track that sounds: there's nothing to render`);
+  const plugins = computerPluginWhy(song);
+  if (plugins) throw new UsageError(plugins);
   if (plan.stems) mkdirSync(plan.stems.dir, { recursive: true });
   const range = plan.fromBar !== undefined ? { fromBar: plan.fromBar, toBar: plan.toBar } : {};
   const common = { ...range, sampleRate: plan.sampleRate, bitDepth: plan.bitDepth, ...(plan.target !== undefined ? { target: plan.target } : {}) };
@@ -312,6 +326,8 @@ export async function listenSongFile(
     if (!applied.ok) throw new UsageError(`the ops can't be applied: ${applied.errors.map((e) => `op ${e.op}${e.path ? ` (${e.path})` : ''}: ${e.message}`).join('; ')}`);
     after = applied.song;
   }
+  const plugins = computerPluginWhy(after ?? song);
+  if (plugins) throw new UsageError(plugins);
   if (opts.limits) {
     if (toBar - fromBar > opts.limits.maxBars) throw new UsageError(`At most ${opts.limits.maxBars} bars at a time.`);
     const seconds = Math.max(secondsBetween(song, fromBar, toBar), after ? secondsBetween(after, fromBar, toBar) : 0);
