@@ -8,7 +8,8 @@
 //   fledge-host --play --file <bundle.vst3> --uid <8 hex> --rate <Hz> --block <frames> --in <name> --out <name>
 //       Loads the plugin and plays it for the studio over the app's two channels (Pipe.h): JSON
 //       messages and render requests come in on --in, sound and answers go out on --out. It
-//       quits when the app closes the channels or says "quit".
+//       quits when the app closes the channels or says "quit". With --offline it plays for a render
+//       (an export): asked for its sound as fast as it can make it, not as the studio plays.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Pipe.h"
@@ -83,7 +84,7 @@ public:
         if (! fledge::findPlugin (file, uid, description))
             error = "it isn't in " + file + " any more";
         else
-            error = runner->load (description);
+            error = runner->load (description, args.contains ("--offline"));
         if (error.isNotEmpty())
         {
             output.writeJson (jsonOf (message ("error", error)).toStdString());
