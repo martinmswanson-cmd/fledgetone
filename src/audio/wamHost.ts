@@ -2,6 +2,8 @@ import { initializeWamHost } from '@webaudiomodules/sdk';
 import type { WamPlugin } from '../store/timelineTypes';
 import { createBuiltinInstance, isBuiltinUrl, type BuiltinControls } from './plugins/builtinHost';
 import { createStartStates, whenSavedWins } from './pluginStartState';
+import { isNativeUrl } from './plugins/nativeAddress';
+import { createNativeInstance } from './plugins/nativeHost';
 
 /**
  * Hosting Web Audio Modules (WAM 2.0): third-party instruments and effects, each an ES module at
@@ -9,7 +11,8 @@ import { createStartStates, whenSavedWins } from './pluginStartState';
  * live one, or an export's offline one) and is wired into Tone's graph through the native nodes
  * Tone's wrappers keep. Plugins are code from elsewhere, so one named by an opened project only
  * loads once the person has allowed its URL (adding a plugin yourself allows it). The app's own
- * built-in plugins (`builtin:` addresses) are made by plugins/builtinHost.ts instead.
+ * built-in plugins (`builtin:` addresses) are made by plugins/builtinHost.ts instead, and the plugins
+ * installed on the computer (`native:` addresses, desktop app only) by plugins/nativeHost.ts.
  */
 
 /** The parts of a WAM instance the host uses. */
@@ -138,10 +141,13 @@ export function normalizePluginUrl(url: string): string | null {
 
 export class PluginBlockedError extends Error {}
 
-/** Load the plugin at `url` into `ctx` with `state`. Rejects for a URL not yet allowed, a load error, or a timeout. */
-export async function loadWam(ctx: BaseAudioContext, url: string, state?: unknown, checkAllowed = true): Promise<WamInstance> {
+/** Load the plugin at `url` (called `name` on its track) into `ctx` with `state`. Rejects for a URL not yet allowed, a load error, or a timeout. */
+export async function loadWam(ctx: BaseAudioContext, url: string, state?: unknown, checkAllowed = true, name?: string): Promise<WamInstance> {
   // The app's own plugins (plugins/builtinHost.ts): nothing to allow
   if (isBuiltinUrl(url)) return createBuiltinInstance(ctx, url, state);
+  // Plugins installed on the computer: the person installed them, and adds them from the
+  // computer's own list, so there's no address to allow (and a song can't name a file to run)
+  if (isNativeUrl(url)) return createNativeInstance(ctx, url, state, name);
   if (checkAllowed && !isPluginUrlAllowed(url)) {
     if (!blocked.has(url)) {
       blocked.add(url);

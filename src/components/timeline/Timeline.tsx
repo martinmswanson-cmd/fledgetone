@@ -24,6 +24,8 @@ import { ClipContextMenu } from './ClipContextMenu';
 import { TakesDialog } from './TakesDialog';
 import { Modal } from './Modal';
 import { PluginPermissionBar, PluginUrlDialog, PluginWindow } from './PluginDialogs';
+import { InstalledPluginDialog } from './InstalledPluginDialog';
+import { onNativePluginStopped } from '../../audio/plugins/nativeHost';
 import { AnalyserWindow } from './AnalyserWindow';
 import { TunerWindow } from './TunerWindow';
 import { PluginBrowser } from './PluginBrowser';
@@ -66,6 +68,8 @@ import { installLiveInput } from '../../audio/liveInput';
 
 // A plugin that fails to load says why
 onPluginError((message) => showToast(message));
+// So does one installed on the computer that stops by itself (desktop app)
+onNativePluginStopped((message) => showToast(message));
 /**
  * What takes Space itself when focused: a checkbox or switch ticks with it, and a Suggestions
  * panel button reached from the keyboard presses with it (after a click, focus is on the panel
@@ -606,7 +610,8 @@ export const Timeline: React.FC = () => {
           onClose={() => useUiStore.getState().setPluginBrowser(null)}
         />
       )}
-      {pluginDialog && <PluginUrlDialog trackId={pluginDialog.trackId} onClose={() => useUiStore.getState().setPluginDialog(null)} />}
+      {pluginDialog && !pluginDialog.installed && <PluginUrlDialog trackId={pluginDialog.trackId} onClose={() => useUiStore.getState().setPluginDialog(null)} />}
+      {pluginDialog?.installed && <InstalledPluginDialog onClose={() => useUiStore.getState().setPluginDialog(null)} />}
       {analyserOpen && <AnalyserWindow onClose={closeAnalyser} />}
       {tunerOpen && <TunerWindow onClose={closeTuner} />}
       {pluginWindow && (

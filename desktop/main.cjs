@@ -6,9 +6,10 @@
  * The page is served at app://fledgetone/, a scheme of the app's own marked secure, so it is a
  * secure context: AudioWorklet, Web MIDI, the microphone, saving files in place and storage all
  * work as on the site, and its songs and settings are kept by the app (not shared with a browser).
- * The page runs sandboxed with no Node: the preload (preload.cjs) only tells it that it is the
- * desktop app and which version. What it may do is in policy.cjs, how files are served in
- * serve.cjs. Updates come from the repository's GitHub releases (updater.cjs).
+ * The page runs sandboxed with no Node: the preload (preload.cjs) tells it that it is the desktop
+ * app and which version, and offers it the plugins installed on the computer (VST3, each played by
+ * a fledge-host program: pluginHost.cjs). What it may do is in policy.cjs, how files are served
+ * in serve.cjs. Updates come from the repository's GitHub releases (updater.cjs).
  */
 'use strict';
 
@@ -19,6 +20,7 @@ const { Readable } = require('node:stream');
 const { SCHEME, ORIGIN, fileFor, headersFor, rangeOf } = require('./serve.cjs');
 const { allowPermission, routeForNewWindow, allowNavigation, originOf } = require('./policy.cjs');
 const { startUpdates } = require('./updater.cjs');
+const { startPluginHost } = require('./pluginHost.cjs');
 
 /** The installed web build. */
 const WEB_ROOT = path.join(__dirname, 'web');
@@ -135,6 +137,8 @@ async function start() {
   Menu.setApplicationMenu(null);
   protocol.handle(SCHEME, serve);
   applyPermissions(session.defaultSession);
+  // Only the app's own page may ask for the computer's plugins
+  startPluginHost((event) => originOf(event.senderFrame?.url ?? '') === ORIGIN);
   createWindow();
   startUpdates();
   app.on('activate', () => {

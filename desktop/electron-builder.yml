@@ -14,8 +14,15 @@ files:
   - policy.cjs
   - updater.cjs
   - package.json
+  - pluginHost.cjs
+  - hostFrames.cjs
   - web/**
   - build/icon.png
+# The plugin host (desktop/native/fledge-host, built by scripts/build-desktop.mjs): in
+# resources/fledge-host/, where pluginHost.cjs looks for it in an installed app
+extraResources:
+  - from: native/fledge-host/build/fledge-host_artefacts/Release/fledge-host.exe
+    to: fledge-host/fledge-host.exe
 # Next to the program, where anyone who has the app can read them: the GPL, the name and logo
 # terms, where the source is, and every bundled library's and sound's notices. (electron-builder
 # adds Electron's own LICENSE.electron.txt and Chromium's LICENSES.chromium.html beside them.)
@@ -28,6 +35,9 @@ extraFiles:
     to: SOURCE.txt
   - from: web/third-party-licenses.txt
     to: third-party-licenses.txt
+  # (The licence JUCE is used under in the plugin host: third-party-licenses.txt says why)
+  - from: native/fledge-host/LICENSE-AGPL-3.0.txt
+    to: LICENSE-AGPL-3.0.txt
 win:
   target:
     - target: nsis

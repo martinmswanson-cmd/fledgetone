@@ -1,4 +1,5 @@
 import { isNativeApp } from '../../native/nativeApp';
+import { nativePluginsApi } from '../../native/desktopApp';
 import { BUS_PRESETS } from '../../store/busPresets';
 import { isBus } from '../../store/buses';
 import { toolShortcutLabel } from '../../store/toolShortcuts';
@@ -314,7 +315,9 @@ const MENUS: MenuDef[] = [
           divider: i === 0,
         })),
         ...open.map((p, i) => ({ label: `Open ${p.name}`, run: () => ui().setPluginWindow({ trackId: t!.id, pluginId: p.id }), divider: i === 0 })),
-        { label: 'Instrument from a web address (WAM)…', run: () => ui().setPluginDialog({ trackId: null }), divider: true },
+        // (The desktop app: the plugins installed on this computer)
+        ...(nativePluginsApi() ? [{ label: 'Instrument installed on this computer (VST3)…', run: () => ui().setPluginDialog({ trackId: null, installed: true }), divider: true }] : []),
+        { label: 'Instrument from a web address (WAM)…', run: () => ui().setPluginDialog({ trackId: null }), divider: !nativePluginsApi() },
         { label: 'Effect from a web address (WAM)…', run: () => (fxTrack ? ui().setPluginDialog({ trackId: fxTrack.id }) : NEED_TRACK), disabled: !fxTrack },
       ];
     },
