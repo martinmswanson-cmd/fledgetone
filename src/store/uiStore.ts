@@ -107,9 +107,9 @@ interface UiState {
   /** The plugin whose window is open */
   pluginWindow: { trackId: string; pluginId: string } | null;
   setPluginWindow: (target: { trackId: string; pluginId: string } | null) => void;
-  /** The add-a-plugin dialog: for a new Plugin track (null) or an effect on a track */
-  pluginDialog: { trackId: string | null } | null;
-  setPluginDialog: (target: { trackId: string | null } | null) => void;
+  /** The add-a-plugin dialog: for a new Plugin track (null) or an effect on a track; `installed`: from the plugins installed on the computer (desktop app), not a web address */
+  pluginDialog: { trackId: string | null; installed?: boolean } | null;
+  setPluginDialog: (target: { trackId: string | null; installed?: boolean } | null) => void;
   /** The built-in plugin browser: effects go on `trackId` (else the selected track); opened on `category` */
   pluginBrowser: { trackId: string | null; category?: string } | null;
   setPluginBrowser: (target: { trackId: string | null; category?: string } | null) => void;
