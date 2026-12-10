@@ -52,6 +52,8 @@ public:
     juce::var getState();
     bool setState (const juce::String& base64);
     juce::var parameters();
+    juce::var programs();
+    bool setProgram (int index);
     void showEditor();
     void closeEditor();
 

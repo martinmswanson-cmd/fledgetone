@@ -155,6 +155,10 @@ private:
             ok = runner->setState (m["data"].toString());
         else if (type == "params")
             reply->setProperty ("params", runner->parameters());
+        else if (type == "programs")
+            reply->setProperty ("programs", runner->programs());
+        else if (type == "setProgram")
+            ok = runner->setProgram (static_cast<int> (m["index"]));
         else if (type == "showEditor")
             runner->showEditor();
         else if (type == "closeEditor")

@@ -351,6 +351,34 @@ juce::var PluginRunner::parameters()
     return list;
 }
 
+/** The plugin's own preset list, as VST3 offers it to hosts ("programs"). Many plugins list
+ *  none and keep their presets inside their own window, so an empty list is normal. */
+juce::var PluginRunner::programs()
+{
+    auto* o = new juce::DynamicObject();
+    juce::Array<juce::var> names;
+    if (plugin != nullptr)
+    {
+        const auto count = plugin->getNumPrograms();
+        // (A plugin may claim thousands: the list stays short enough to send)
+        for (int i = 0; i < juce::jmin (count, 4096); ++i)
+            names.add (plugin->getProgramName (i));
+        o->setProperty ("count", count);
+        o->setProperty ("current", plugin->getCurrentProgram());
+    }
+    o->setProperty ("names", names);
+    return juce::var (o);
+}
+
+bool PluginRunner::setProgram (int index)
+{
+    const std::scoped_lock guard (lock);
+    if (plugin == nullptr || index < 0 || index >= plugin->getNumPrograms())
+        return false;
+    plugin->setCurrentProgram (index);
+    return true;
+}
+
 void PluginRunner::showEditor()
 {
     if (plugin == nullptr)
