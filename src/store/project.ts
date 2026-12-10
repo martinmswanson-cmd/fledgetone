@@ -462,9 +462,13 @@ function pluginState(state: unknown): unknown {
   return table ? { ...rest, table } : rest;
 }
 
-/** A plugin on a track, or null if it's unreadable. */
+/**
+ * A plugin on a track, or null if it's unreadable. Its address is a web plugin's URL, one of the
+ * app's own (`builtin:`), or one installed on a computer (`native:vst3/<id>`, played by the
+ * desktop app: kept everywhere else too, so the song plays it again back on that computer).
+ */
 function parsePlugin(v: unknown): WamPlugin | null {
-  if (!isObj(v) || !isStr(v.id) || !isStr(v.url) || !/^(https?:\/\/|builtin:)/.test(v.url)) return null;
+  if (!isObj(v) || !isStr(v.id) || !isStr(v.url) || !/^(https?:\/\/|builtin:|native:vst3\/[0-9a-f]{8}$)/i.test(v.url)) return null;
   return {
     id: v.id,
     url: v.url,
