@@ -98,6 +98,40 @@ const notices = [...new Set(prod)].sort().map((dir) => {
 const list = join(web, 'third-party-licenses.txt');
 writeFileSync(list, `${readFileSync(list, 'utf8').trimEnd()}\n\n\n${notices.join('\n\n\n')}\n`);
 
+// 4b. The plugin host (desktop/native/fledge-host: plays VST3 plugins installed on the computer),
+// built in Release with CMake, and its notices: JUCE under the AGPLv3 (its full text travels as
+// LICENSE-AGPL-3.0.txt, see electron-builder.yml), the VST3 SDK's MIT notice, Steinberg's
+// trademark, and the libraries inside JUCE's modules that the host is built with. The texts come
+// from the JUCE source the build fetched, so they match the version inside the program.
+const host = join(desktop, 'native', 'fledge-host');
+const cmake = process.env.CMAKE ?? 'cmake';
+run(`${cmake} -S . -B build -DCMAKE_BUILD_TYPE=Release`, { cwd: host });
+run(`${cmake} --build build --config Release`, { cwd: host });
+const juce = join(host, 'build', '_deps', 'juce-src');
+const modules = join(juce, 'modules');
+const part = (title, file) => `${title}\n${'='.repeat(60)}\n${readFileSync(file, 'utf8').trim()}`;
+const hostNotices = [
+  [
+    'fledge-host (the plugin host), in the desktop app',
+    '='.repeat(60),
+    "fledge-host is part of Fledgetone (GPL-3.0-or-later). It is built with the JUCE framework, which it",
+    'uses under the GNU Affero General Public License, version 3 (LICENSE-AGPL-3.0.txt, next to the',
+    "program). The GPL, version 3, section 13 allows the two to be combined; fledge-host's source is in",
+    'this repository (SOURCE.txt), in desktop/native/fledge-host.',
+    '',
+    'VST is a registered trademark of Steinberg Media Technologies GmbH.',
+  ].join('\n'),
+  part('JUCE (AGPLv3), in the plugin host', join(juce, 'LICENSE.md')),
+  part('VST3 SDK (MIT), in the plugin host', join(modules, 'juce_audio_processors_headless', 'format_types', 'VST3_SDK', 'LICENSE.txt')),
+  part('zlib, in the plugin host (inside JUCE)', join(modules, 'juce_core', 'zip', 'zlib', 'README')),
+  part('libpng, in the plugin host (inside JUCE)', join(modules, 'juce_graphics', 'image_formats', 'pnglib', 'LICENSE')),
+  // (The IJG's terms ask that the documentation say this software is based in part on their work)
+  part('jpeglib, in the plugin host (inside JUCE): this software is based in part on the work of the Independent JPEG Group', join(modules, 'juce_graphics', 'image_formats', 'jpglib', 'README')),
+  part('HarfBuzz, in the plugin host (inside JUCE)', join(modules, 'juce_graphics', 'fonts', 'harfbuzz', 'COPYING')),
+  part('SheenBidi (Apache 2.0), in the plugin host (inside JUCE)', join(modules, 'juce_graphics', 'unicode', 'sheenbidi', 'LICENSE')),
+];
+writeFileSync(list, `${readFileSync(list, 'utf8').trimEnd()}\n\n\n${hostNotices.join('\n\n\n')}\n`);
+
 // 5. The installer (Windows), or with FLEDGETONE_DESKTOP_TARGET=dir a plain folder for this system
 const target = process.env.FLEDGETONE_DESKTOP_TARGET === 'dir' ? ['--dir'] : ['--win', 'nsis', '--x64'];
 run(`npx electron-builder ${target.join(' ')} --publish ${process.env.FLEDGETONE_DESKTOP_PUBLISH ?? 'never'} -c.extraMetadata.version=${version}`, { cwd: desktop });
