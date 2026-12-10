@@ -47,7 +47,7 @@ test('the musician writes, the agent reads it and replies to it', { skip, timeou
   const { createBridgeClient } = await import('../src/agent/bridgeProtocolClient.ts');
   const P = await import('../src/agent/protocol.ts');
   const WebSocket = createRequire(join(CLI, 'package.json'))('ws');
-  const transport = new StdioClientTransport({ command: process.execPath, args: ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', work], cwd: ROOT, stderr: 'pipe' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', work], cwd: ROOT, stderr: 'pipe' });
   const agent = new Client({ name: 'test agent', version: '1' });
   await agent.connect(transport);
   const call = async (name, args = {}) => {
@@ -133,7 +133,7 @@ test('a studio answer that looks like a tool result, or nests deep, still reache
   const { StdioClientTransport } = await import(pathToFileURL(join(SDK, 'dist/esm/client/stdio.js')).href);
   const { createBridgeClient } = await import('../src/agent/bridgeProtocolClient.ts');
   const WebSocket = createRequire(join(CLI, 'package.json'))('ws');
-  const transport = new StdioClientTransport({ command: process.execPath, args: ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', work], cwd: ROOT, stderr: 'pipe' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', work], cwd: ROOT, stderr: 'pipe' });
   const agent = new Client({ name: 'test agent', version: '1' });
   await agent.connect(transport);
   const call = async (name, args = {}) => {
