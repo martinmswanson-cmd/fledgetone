@@ -98,6 +98,7 @@ For how the parts fit together see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md);
 | Ducking under a proxy track | `src/store/duck.ts` (curve from the proxies' clips), `track.duckProxy`; a `duck` gain after each strip's Intensity level, driven as a hidden lane by `automationSchedule.ts` (`update(tracks, duck)`), live via `setLiveDuck` and in renders from `opts`; `DuckProxyPanel` in `InsertFx.tsx` |
 | Web runtime (bos-player.js) and its kit | `src/runtime/player.ts` (`loadSong`), built by `npm run build:runtime` (`vite.runtime.config.ts`) into `dist-runtime/bos-player.js`, which `src/audio/runtimeKit.ts` imports with `?raw`; `dev` and `build` run it first. Keep `timelineStore` out of `src/audio` (the runtime would carry the whole app store) |
 | Lo-fi and Gate inserts | `createLightLofi` / `createLightGate` in `effects/lightFx.ts`; the Gate is chopped by the strip's beat clock (`createPumpClock`) |
+| The Windows desktop app (Electron) | `desktop/` (`main.cjs` window, `app://fledgetone/` scheme and permissions; `serve.cjs` and `policy.cjs` pure and tested in `scripts/desktopServe.test.mjs`; `updater.cjs`; `electron-builder.yml`), built by `scripts/build-desktop.mjs` (`npm run build:desktop`); the page's side in `src/native/desktopApp.ts`; docs/DESKTOP.md |
 | Genre starters, build-up & drop | `src/store/starters.ts`, `src/store/buildDrop.ts` (action `addBuildAndDrop`) |
 | Audio clips, sound library (IndexedDB), Slicer | `audioClipSchedule.ts`, `soundLibrary.ts`, `slicing.ts`, `src/store/audioClips.ts` |
 | MIDI keyboard, recording, metronome | `midi.ts`, `recorder.ts`, `metronome.ts`, `src/store/recording.ts` |
@@ -992,7 +993,11 @@ Violin and Erhu; drag a `.fledgetone.json` onto the page to open it; a one-time 
   kits; live mod-wheel vibrato while playing (it's recorded, and plays back, but isn't heard live).
 - Notation: editing in the staff, triplets and second voices (it shows one voice per staff on a
   16th grid); a whole-song score.
-- A desktop app in Rust, once the web version peaks (on hold for now).
+- The desktop app's native plugin engine (VST3, then CLAP) for Fledgetone Pro: the Windows app
+  itself exists (`desktop/`, docs/DESKTOP.md); the next step is a JUCE helper process that hosts
+  plugins and sends their sound into the studio, reached as `native:` plugin addresses beside the
+  WAM and `builtin:` ones, with agent tools to add plugins, pick presets and set parameters.
+  A whole engine in Rust stays on hold.
 - Time-stretch and vocal tuning run on the main thread (about 0.2 s and 1 s per 30 s of audio):
   a Worker would keep the page smooth on long takes.
 - The FMOD and Wwise scripts haven't been run against the real tools (none here): each step

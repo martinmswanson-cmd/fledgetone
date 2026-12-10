@@ -1,0 +1,24 @@
+{
+  "name": "fledgetone-desktop",
+  "productName": "Fledgetone",
+  "description": "Fledgetone, the music studio, as a desktop app",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "author": "the Fledgetone authors",
+  "homepage": "https://fledgetone.com",
+  "repository": "github:martinmswanson-cmd/fledgetone",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "dist:dir": "electron-builder --dir --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  }
+}

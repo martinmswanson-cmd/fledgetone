@@ -15,6 +15,7 @@
  * <meta name="fledgetone-build" content="single">.
  */
 import { isNativeApp } from '../native/nativeApp';
+import { desktopInfo, isDesktopApp } from '../native/desktopApp';
 import { create } from 'zustand';
 import { flushAutosave, useTimelineStore } from '../store/timelineStore';
 import { useRenderBusy } from '../audio/renderBusy';
@@ -120,6 +121,23 @@ export function reloadToUpdate(): string | undefined {
 }
 
 /** After the reload into a new version: What's new, once (it opens at the running version's entries). */
+/** The desktop app's version when it last ran (to show What's new once after it updates itself). */
+const DESKTOP_VERSION_KEY = 'fledgetone.desktopVersion';
+
+/** In the desktop app: What's new, the first time it opens after an update (not after the first install). */
+function whatsNewInDesktop(): void {
+  const now = desktopInfo()?.version;
+  if (!now) return;
+  let before: string | null = null;
+  try {
+    before = localStorage.getItem(DESKTOP_VERSION_KEY);
+    localStorage.setItem(DESKTOP_VERSION_KEY, now);
+  } catch {
+    return;
+  }
+  if (before && before !== now) useUiStore.getState().setDialog('changes');
+}
+
 function whatsNewAfterUpdate(): void {
   let pending: string | null = null;
   try {
@@ -213,6 +231,14 @@ export function startPwa(): void {
   if (isNativeApp()) {
     usePwa.setState({ installed: true });
     void checkPersistence(true);
+    return;
+  }
+  // (The desktop app is installed already and updates itself: no service worker, no install
+  // prompt. Its storage is the app's own, kept for good)
+  if (isDesktopApp()) {
+    usePwa.setState({ installed: true });
+    void checkPersistence(true);
+    whatsNewInDesktop();
     return;
   }
   reloadOnMissingParts();

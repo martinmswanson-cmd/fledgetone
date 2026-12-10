@@ -1,0 +1,57 @@
+# How the desktop app is packaged (electron-builder): a Windows installer for now. See
+# docs/DESKTOP.md. scripts/build-desktop.mjs fills web/ and build/icon.png and sets the version
+# before this runs.
+appId: com.fledgetone.desktop
+productName: Fledgetone
+copyright: Copyright (C) 2026 the Fledgetone authors
+directories:
+  output: dist
+  buildResources: build
+files:
+  - main.cjs
+  - preload.cjs
+  - serve.cjs
+  - policy.cjs
+  - updater.cjs
+  - package.json
+  - web/**
+  - build/icon.png
+# Next to the program, where anyone who has the app can read them: the GPL, the name and logo
+# terms, where the source is, and every bundled library's and sound's notices. (electron-builder
+# adds Electron's own LICENSE.electron.txt and Chromium's LICENSES.chromium.html beside them.)
+extraFiles:
+  - from: ../LICENSE
+    to: LICENSE.txt
+  - from: ../TRADEMARKS.md
+    to: TRADEMARKS.md
+  - from: web/SOURCE.txt
+    to: SOURCE.txt
+  - from: web/third-party-licenses.txt
+    to: third-party-licenses.txt
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  # Signing: set CSC_LINK / CSC_KEY_PASSWORD (a certificate), or azureSignOptions here, when
+  # there is one (docs/DESKTOP.md, "Signing"). Unsigned builds work; Windows warns before the
+  # first run.
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Fledgetone
+  artifactName: Fledgetone-Setup-${version}.${ext}
+  # Uninstalling keeps the person's songs and settings (they're in the app's own data folder)
+  deleteAppDataOnUninstall: false
+linux:
+  # (Only for trying the app on Linux while developing it: npm run dist:dir)
+  target: dir
+  category: AudioVideo
+publish:
+  provider: github
+  owner: martinmswanson-cmd
+  repo: fledgetone
+  releaseType: draft

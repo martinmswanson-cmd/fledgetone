@@ -20,8 +20,9 @@ give permission to use the **Fledgetone** name or logo as the name or logo of so
   Fledgetone, or is endorsed by it.
 - Use a name or logo confusingly similar to Fledgetone's.
 
-If you fork Fledgetone, change the name in `index.html`, `package.json` and the app's title and
-about text, and replace the logo files above. Your fork is still under the GPL, of course: keep
+If you fork Fledgetone, change the name in `index.html`, `package.json`, the desktop app's
+`desktop/package.json` and `desktop/electron-builder.yml` (and its update source there, `publish`),
+and the app's title and about text, and replace the logo files above. Your fork is still under the GPL, of course: keep
 the licence and the copyright notices.
 
 Not sure whether something's fine? Open an issue and ask.
