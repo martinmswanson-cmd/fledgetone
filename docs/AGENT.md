@@ -64,7 +64,8 @@ certificate of its own) so recordings can download.
 
 Songs with plugins from other sites (not Fledgetone's built-in ones) aren't rendered: the helper
 doesn't run plugins from the internet, and says which tracks use them. Export those songs from
-the studio instead.
+the studio instead. Nor are songs with plugins installed on your computer (VST3): only the
+desktop app plays those, so listen there (with the studio connected).
 
 Options of `fledgetone mcp`:
 
@@ -479,6 +480,8 @@ These are limits of the tool, measured, not advice:
 | `get_notes {file?, trackId?, clipId?, fromBar?, toBar?, cursor?}` | Notes with their ids, 2000 at a time |
 | `get_automation {file?, trackId?, param?}` | Automation lanes with every point |
 | `get_view` | What you have open and selected (if you allow it) |
+| `list_plugins {rescan?}` | The plugins installed on your computer (VST3), from the desktop app: `id` (for `add_plugin_track`), name, vendor, and whether each is an instrument. A studio in a browser has none and says so |
+| `get_plugin {trackId, settings?, query?}` | A Plugin track's plugin as it plays now: its parameters (`id`, `name`, `value` 0 to 1, `default`; 200 at a time, `query` finds the rest by name) and, with `settings: true`, its whole settings as the plugin gives them (text, for `set_plugin_state`). Not playing yet (just added, still loading): with `settings: true`, the settings the song keeps for it, `playing: false` and no parameters; without, an error that says so |
 | `wait_for_changes {since?, timeoutSeconds?}` | Waits (up to 25 seconds) for an edit, a selection, a suggestion accepted or dismissed, or a message from you (`user_message`). The helper keeps the last 200 events, and your messages apart from them (an edit never pushes one out); if some after `since` were dropped unread, the answer has `missed: true` and a hint: call `get_messages` and answer its `unanswered` |
 | `listen {fromBar, toBar, suggestionId? \| ops?}` | Renders up to 64 bars (90 seconds) in the studio and measures it: loudness, true peak, balance, findings. Notes held into the range are heard, as the song plays them, and so is the release of one that ends just before it (it renders from up to 8 bars earlier and measures only the range, what the master's limiter and clipper did included; a note the sustain pedal holds counts, one a trim hides doesn't). One at a time, 10 a minute, never while the song plays ("busy", also when Play is pressed during one), and only if you allow listening |
 | `listen {file, fromBar, toBar, perTrack?, suggestion? \| ops?}` | The same for a song file, rendered on your computer with no studio open, bar by bar, with each track's own with `perTrack`, and before and after with a suggestion file or ops (see [Hearing a song file](#hearing-a-song-file)) |
@@ -748,7 +751,8 @@ suggestion adds at most 5000 notes, copies of clips (linked or not) included.
 Linked clips (clips that share a pattern, `linkedTo` in the song summary) follow each other: change
 the notes of one and its copies change too, as in the studio.
 
-Suggestions can't (in this version): change swing, add sounds, audio clips, video or plugins,
+Suggestions can't (in this version): change swing, add sounds, audio clips, video, or plugins
+other than those installed on your computer (see [Plugins installed on your computer](#plugins-installed-on-your-computer)),
 change recorded takes, the clip launcher, the game parts, insert or delete bars, or the shared
 reverb and delay.
 
@@ -823,7 +827,7 @@ Audio clips and take folders play recordings: ops can't change them.
 
 **`add_track`** `{instrument, name?, ref?}`: a new track with the instrument's usual starting
 settings. `instrument` is a key from `list_instruments` (instruments that need sound files or a
-plugin can't be added).
+plugin can't be added here: a plugin installed on your computer is added with `add_plugin_track`).
 
 ```json
 { "op": "add_track", "instrument": "realCello", "name": "Cello", "ref": "cello" }
@@ -885,6 +889,49 @@ above 0 starts slow and speeds up, below 0 starts fast and settles.
 ```json
 { "op": "remove_automation", "trackId": "track-1", "param": "filterCutoff" }
 ```
+
+### Plugins installed on your computer
+
+These need the Fledgetone desktop app (Windows), where you've installed the plugins. An agent
+finds them with `list_plugins` and reads one that's playing with `get_plugin`.
+
+**`add_plugin_track`** `{plugin, name?, state?, ref?}`: a new Plugin track playing the installed
+plugin `plugin` (its `id` from `list_plugins`, or its address `native:vst3/<id>`), named `name`,
+starting from `state` (settings as `get_plugin` gives them) or the plugin's own start. Only
+plugins installed on the computer: never a web plugin's address.
+
+```json
+{ "op": "add_plugin_track", "plugin": "5fa2c0d1", "name": "Strings", "ref": "strings" }
+```
+
+**`set_plugin_state`** `{trackId, state}`: the plugin's whole settings (the text `get_plugin`
+gives with `settings: true`): a sound saved from it, for one. What they hold is the plugin's
+own: the change says only that its settings change.
+
+**`set_plugin_params`** `{trackId, params: {"<parameter id>": value}}`: holds each parameter at
+`value` (0 to 1 of its range) for the whole song, as a lane with one point (so it shows, and you
+can draw it). For a parameter that moves, draw its lane with `set_automation` and
+`param: "plugin:<parameter id>"`.
+
+```json
+{ "op": "set_plugin_params", "trackId": "track-3", "params": { "12": 0.8, "40": 0.25 } }
+```
+
+**`set_clip_lane`** `{clipId, lane, points: [{at, value}]}`: a clip's controller lane, as a MIDI
+keyboard's wheels and pedals play it (replacing the one there; no points takes it away). `at` is
+bars from the clip's start. `lane` is `bend` (semitones, -12 to 12), `mod` (the mod wheel, CC 1,
+0 to 1), `vibrato`, `sustain` (the pedal: 0 up, 1 down), or any controller as `cc<number>`
+(`cc11` expression, `cc2` breath, `cc74` brightness; 0 to 1 is 0 to 127). Every instrument
+hears them; a plugin hears each as its controller, which many sample libraries use for dynamics
+(CC 1) and expression (CC 11). `get_song` lists each clip's lanes and their points' counts.
+
+```json
+{ "op": "set_clip_lane", "clipId": "clip-7", "lane": "mod", "points": [{ "at": 0, "value": 0.3 }, { "at": 1, "value": 0.9 }, { "at": 2, "value": 0.4 }] }
+```
+
+**Hearing them.** `listen` with the studio renders in the desktop app, plugins and all, as its
+Export does. A song file with such a track (not muted) can't be rendered by the helper (`listen`
+with `file`, `render_file`): it says which tracks, and to listen in the desktop app instead.
 
 ### Tempo
 
@@ -957,8 +1004,8 @@ first, and `omitted` says what):
 | `loop` | `{inBar, outBar, on}` |
 | `markers` | `[{id, name, bar, seconds, heldTo: "bar" \| "time"}]` |
 | `sections` | `[{name, fromBar, toBar}]`, from the markers (or every 4 or 8 bars without any) |
-| `tracks` | `[{id, name, instrument: {key, name, category}, role, volumeDb, pan, mute, solo, reverbSend, delaySend, distance?, eq?, output?, sends?, inserts: [{insert, settings}], automation: [{param, label, fromBar, toBar, pointCount, points}], synthPreset?, folder?, stemGroup?, mixTrack?}]`. `role` is drums, bass, pad, lead, fx or other; `inserts` lists those that are on, with the settings that differ from their defaults |
-| `clips` | `[{id, trackId, name, startBar, lengthBars, kind: "notes" \| "audio" \| "takes", notes, range?, linkedTo?}]`: `notes` is how many, `range` the lowest to highest pitch ("C2-G3") or the drum rows |
+| `tracks` | `[{id, name, instrument: {key, name, category}, role, volumeDb, pan, mute, solo, reverbSend, delaySend, distance?, eq?, output?, sends?, inserts: [{insert, settings}], automation: [{param, label, fromBar, toBar, pointCount, points}], synthPreset?, folder?, stemGroup?, mixTrack?, plugin?}]`. `role` is drums, bass, pad, lead, fx or other; `inserts` lists those that are on, with the settings that differ from their defaults; `plugin` (a Plugin track) is `{name, address, onComputer}` |
+| `clips` | `[{id, trackId, name, startBar, lengthBars, kind: "notes" \| "audio" \| "takes", notes, range?, linkedTo?, lanes?}]`: `notes` is how many, `range` the lowest to highest pitch ("C2-G3") or the drum rows, `lanes` its controller lanes with how many points each (`{"mod": 3, "cc11": 5}`) |
 | `master` | `{levelDb, glue, ott, width, loud?, clipper?, monoLow}` |
 | `omitted` | What was left out to stay small |
 
@@ -1048,7 +1095,7 @@ why the code is long, why it's good for one pairing only, and why the studio nev
 to anything that hasn't proved itself first (so a program waiting on the port gets nothing it
 could guess from).
 
-**Requests** (helper to studio): `get_song`, `get_notes`, `get_automation`, `get_view`,
+**Requests** (helper to studio): `get_song`, `get_notes`, `get_automation`, `get_view`, `list_plugins`, `get_plugin`,
 `preview_suggestion`, `suggest`, `get_suggestion`, `withdraw_suggestion`, `listen`, `say`,
 `point_at`. Each needs what you allowed: reading for the gets, previews, `say` (with `replyTo`) and `point_at`;
 seeing your selection for `get_view`; suggesting for the suggestion requests; listening for
