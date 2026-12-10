@@ -228,7 +228,6 @@ SETS = [
     S('solo-violin', 'vsco', [(rf'Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_{NOTE}_(?P<layer>[pf])\.wav', 0)], ['p', 'f'], 'sustain', xloop=True),
     S('harp', 'vsco', [(rf'Strings/Harp/KSHarp_{NOTE}_(?P<layer>mp|mf|f)\.wav', 0)], ['mp|mf|f'], 'ringing', cap=14.0, tail=True),
     # ---- woodwinds (VSCO 2 CE) ----
-    S('flute', 'vsco', [(rf'Woodwinds/Flute/susvib/LDFlute_susvib_{NOTE}_(?P<layer>v1)_(?P<take>1)\.wav', 1)], ['v1'], 'sustain'),
     S('flute-staccato', 'vsco', [(rf'Woodwinds/Flute/stac/LDFlute_stac_{NOTE}_(?P<layer>v[123])_(?P<take>rr[12])\.wav', 1)], ['v1', 'v2', 'v3'], 'short'),
     S('oboe', 'vsco', [(rf'Woodwinds/Oboe/Vib/Oboe_Vib_{NOTE}_(?P<layer>v[13])_Main\.wav', 1)], ['v1', 'v3'], 'sustain'),
     S('clarinet', 'vsco', [(rf'Woodwinds/Clarinet/susLong/DCClar_susLong_{NOTE}_(?P<layer>v[123])_rr1_sum\.wav', 1)], ['v1', 'v2', 'v3'], 'sustain'),
@@ -348,6 +347,10 @@ SETS = [
     # in an anechoic room (the app adds the room): the soprano sax with vibrato, alto and bass
     # flutes, bass clarinet
     S('soprano-sax', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/sopranosaxophone/SopSax.Vib.zip', xloop=True),
+    # The concert flute with vibrato (the 2000 recordings, Sonja Feig: every semitone B3 to C7 at
+    # pp, mf and ff), in place of VSCO's ten notes at one loudness, which the app had to stretch
+    # up to three semitones (its vibrato sped up and slowed down with them)
+    S('concert-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/flute/flute.vib.zip', xloop=True),
     S('alto-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/altoflute/AltoFlute.zip', xloop=True),
     S('bass-flute', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/bassflute/BassFlute.zip', xloop=True),
     S('bass-clarinet', 'iowa', [], ['pp', 'mf', 'ff'], 'sustain', cap=4.5, iowa='Woodwinds/bassclarinet/BassClarinet.zip', xloop=True),

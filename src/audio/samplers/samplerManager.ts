@@ -1574,6 +1574,10 @@ const BOW_ATTACK_FASTEST = 0.02;
 const RE_PICK = 0.08;
 /** A note shorter than this (seconds) is played straight, without the vibrato (InstrumentDef.vibrato) */
 const VIBRATO_SHORTEST = 0.33;
+/** How far the vibrato's rate drifts over a held note (a share of it, either way) */
+const VIBRATO_RATE_DRIFT = 0.06;
+/** How far the vibrato's depth swells and eases over a held note (a share of it, either way) */
+const VIBRATO_DEPTH_DRIFT = 0.18;
 /** How much the vibrato moves the level too (a share of it, either way): the bow's contact and the body's resonances follow the hand */
 const VIBRATO_LEVEL = 0.035;
 /**
@@ -2035,9 +2039,25 @@ function samplerVoice(
     depth.gain.setValueAtTime(0, when + delay);
     depth.gain.linearRampToValueAtTime(legato ? 0.8 : 1, when + delay + (legato ? 0.25 : 0.5));
     if (legato) depth.gain.linearRampToValueAtTime(1, when + delay + 0.6);
-    osc.connect(depth);
+    // A player's hand never holds one rate and depth for long: both drift slowly, each with its own
+    // slow wave (a few seconds per swing, rates differing note to note), so a held note's vibrato
+    // breathes rather than ticking like a machine's. Oscillators from the note's start, so live
+    // and the export drift alike
+    const drift = raw.createOscillator();
+    drift.frequency.value = 0.23 + 0.06 * noteJitter(note, at, 89);
+    const driftRate = raw.createGain();
+    driftRate.gain.value = rate * VIBRATO_RATE_DRIFT;
+    drift.connect(driftRate).connect(osc.frequency);
+    const swell = raw.createOscillator();
+    swell.frequency.value = 0.17 + 0.05 * noteJitter(note, at, 97);
+    const swellDepth = raw.createGain();
+    swellDepth.gain.value = VIBRATO_DEPTH_DRIFT;
+    const depthNow = raw.createGain();
+    depthNow.gain.value = 1;
+    swell.connect(swellDepth).connect(depthNow.gain);
+    osc.connect(depthNow).connect(depth);
     const swing = cents * (0.75 + 0.35 * Math.max(0, Math.min(1, loudness))) * (1 + 0.12 * noteJitter(note, at, 83));
-    const nodes: AudioNode[] = [osc, depth];
+    const nodes: AudioNode[] = [osc, depth, drift, driftRate, swell, swellDepth, depthNow];
     for (const [src, base] of [[s.src, s.base], ...(s.pair ? [[s.pair.src, s.pair.base] as const] : [])] as Array<readonly [AudioBufferSourceNode, number]>) {
       const k = raw.createGain();
       k.gain.value = base * (2 ** (swing / 1200) - 1);
@@ -2050,12 +2070,16 @@ function samplerVoice(
     nodes.push(wobble);
     s.wobble = wobble;
     osc.start(when);
+    drift.start(when);
+    swell.start(when);
     // Let go with the note (whichever of its recordings runs out last)
     let left = sourcesOf(s).length;
     for (const src of sourcesOf(s))
       src.addEventListener('ended', () => {
         if (--left) return;
         osc.stop();
+        drift.stop();
+        swell.stop();
         for (const n of nodes) n.disconnect();
       });
   };
@@ -2223,7 +2247,8 @@ function samplerVoice(
         const turns = song?.turns?.[notes.indexOf(note)];
         const s = from ? start(note, at2, velocity, Math.max(bowed.skip, LEGATO_SKIP), LEGATO_FADE, end, 'legato', 1, turns) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
         if (s) releaseAt(s, end);
-        if (s && from) slide(from, s, at);
+        // (A wind player's slur changes note at once: no finger slides between them)
+        if (s && from && bowed.slide !== false) slide(from, s, at);
       }
       if (from) {
         const g = from.gain.gain;
