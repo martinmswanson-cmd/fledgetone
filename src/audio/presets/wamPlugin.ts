@@ -28,6 +28,7 @@ import { isBuiltinUrl } from '../plugins/builtinHost';
 import { NAMED_PARAM, paramNamesOf } from '../plugins/paramNames';
 import { resetsFresh } from '../ccHold';
 import { bendStamp } from '../bendWindow';
+import { NativeRenderError } from '../plugins/nativeHost';
 
 /**
  * A Plugin track's instrument (a WAM loaded from its URL) and the WAM effects on a track. Both
@@ -61,7 +62,7 @@ function release(plugin: WamPlugin, inst: WamInstance, ctx: BaseAudioContext): v
 }
 
 /** Load `plugin` into `ctx`, from its latest settings (after any instance of it being let go has given them). */
-const loadPlugin = (ctx: BaseAudioContext, plugin: WamPlugin) => whenRetired(plugin.id).then(() => loadWam(ctx, plugin.url, startingState(plugin)));
+const loadPlugin = (ctx: BaseAudioContext, plugin: WamPlugin) => whenRetired(plugin.id).then(() => loadWam(ctx, plugin.url, startingState(plugin), true, plugin.name));
 
 export function createPluginInstrument(output: Tone.InputNode, plugin: WamPlugin | undefined): TrackInstrument {
   const out = new Tone.Gain(1).connect(output);
@@ -223,7 +224,12 @@ export function createPluginInstrument(output: Tone.InputNode, plugin: WamPlugin
           }
           if (isLive(ctx)) registerLiveWam(plugin.id, loaded);
         },
-        (err) => report(plugin, err)
+        (err) => {
+          // An export can't play a plugin installed on this computer yet: fail the export with the
+          // reason instead of leaving that track silent in the file
+          if (err instanceof NativeRenderError) throw err;
+          report(plugin, err);
+        }
       )
     : Promise.resolve();
 

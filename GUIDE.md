@@ -790,6 +790,19 @@ The app can also load **Web Audio Modules** (WAM 2): instruments and effects oth
 
 Plugins are programs from their sites, so only load ones you trust. A project you open that uses plugins plays without them at first, and a bar at the top names the sites: **Load plugins** allows them (remembered in this browser). Plugins need an internet connection (the site they come from), and a plugin that fails to load says why and stays silent (an effect lets the sound through). A plugin is only as good as its maker made it: one that's slow can make playback stutter, and freezing its track helps.
 
+### Plugins installed on your computer (VST3, desktop app)
+
+The Windows app can play **VST3 instruments** installed on your computer (in `C:\Program Files\Common Files\VST3`): Surge XT, Vital, Dexed, Spitfire LABS and Splice INSTRUMENT, for example. This is a first version.
+
+- **Plugins › Instrument installed on this computer (VST3)…** lists the plugins it finds (the first look takes a few seconds; **Look again** after installing one). Pick an instrument and it becomes a new track, and its own window opens. Effects are listed but can't be added yet.
+- You write notes for it, play it from the on-screen piano, the computer keyboard or a MIDI keyboard, and the song plays it like any other track.
+- **Its window** is the plugin's own, in a window of its own that stays on top. Choose its sounds and presets there. Reopen it from the track's plug icon (**Show … window**).
+- **Its settings** (the sound you chose included) are read from it every few seconds and saved with the song, and reopening the song brings them back. The song keeps which plugin it was, so it plays again on any computer that has it installed.
+- **Timing**: notes in a song play exactly on time. Notes you play live come about 25 to 35 ms late, because the plugin's sound is made a little ahead and passed into the studio.
+- **Exports can't play these plugins yet.** Exporting a song that has one says so; mute that track to export the rest. On the web (and on phones) such a track is silent and says it needs the desktop app.
+- **Splice INSTRUMENT** needs the Splice app open and signed in. It doesn't offer its presets to other programs, so choose its sounds in its own window: the song remembers the one you chose.
+- Each plugin runs as a program of its own, so if one crashes the studio keeps going and that track goes quiet (a message says so).
+
 ### Where your sounds live
 
 Sound files (audio clips, the Slicer and the Sampler) are kept in this browser, once each, shared between tracks and projects, so a big file doesn't fill up autosave. **Save** puts the sounds inside the `.fledgetone.json` file, so a saved project opens complete on any computer, and opening it puts the sounds back into the browser. The Audio, Slicer and Sampler panels show how much the browser holds, and **Free unused** deletes the sounds no project on screen (or in another tab), restorable session or kept version (**File › Versions…**) uses. If a sound a song uses isn't in the browser any more when you **Save**, the message says how many couldn't go in the file. A clip whose sound was freed shows "Sound not in this browser" until you load the sound again or reopen the project file.
@@ -1545,6 +1558,8 @@ Fledgetone can be installed as an app from fledgetone.com: it opens in a window 
 - Firefox on a computer doesn't install web apps; Fledgetone works in it as a web page.
 
 In the installed app, the Help menu no longer offers it. The installed app and the web page share everything: your autosave, your sounds and the kept recordings. A one-file copy of Fledgetone (an HTML file opened from your computer) can't be installed; Help › Install Fledgetone tells you to open fledgetone.com instead.
+
+**The Windows app.** Fledgetone is also a program for Windows, installed from its download like any other: it has its own window and Start menu entry, plays the same songs, and is the start of Fledgetone Pro (later versions will load your VST plugins). It keeps its songs, sounds and settings apart from your browser's, so move a song across with **File › Save** in one and **File › Open** in the other. It updates itself: a new version downloads in the background and is installed the next time you close it, and **What's new** opens the first time after. Recordings not included in the download load from fledgetone.com the first time they play, then work offline. Until the app is signed, Windows may warn before its first run: choose **More info › Run anyway**.
 
 **New versions.** Fledgetone looks for a new version when it opens and about every half hour while it's open (only while you're online, and not while a song plays or an export renders). A new version downloads quietly in the background; then a bar across the top of the page says **Version … is ready** with a **Reload** button (in Pocket too). Nothing changes until you click it: your work is autosaved first, the app reloads into the new version, your song opens again, and **What's new** opens at the new version's changes. If a new version arrives while you play or export, the notice waits until you stop. Close it with **×** to carry on: the new version opens next time you start Fledgetone. Only the files that changed are downloaded.
 

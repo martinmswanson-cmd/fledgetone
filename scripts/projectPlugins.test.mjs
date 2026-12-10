@@ -48,6 +48,18 @@ test('built-in and web plugins survive saving and opening a project', () => {
   assert.equal(t.pluginFx[0].bypass, true);
 });
 
+test('a plugin installed on the computer (native:vst3/<id>) survives saving and opening, with its settings', () => {
+  const p = { name: 'Native', bpm: 120, swing: 0, loopRegion: { inBar: 1, outBar: 5, enabled: false }, tracks: [], clips: [] };
+  const track = (id, url) => ({ id, name: id, color: '#fff', isMuted: false, isSoloed: false, isArmed: false, volume: 0, pan: 0, eq: { low: 0, mid: 0, high: 0 }, fx: defaultTrackFx(), reverbSend: 0, delaySend: 0, instrumentKey: 'plugin', plugin: { id: `${id}-p`, url, name: 'Surge XT', state: { format: 'vst3', uid: '190e4fbd', data: '12.ABCD' } } });
+  const back = parseProject(JSON.parse(JSON.stringify(serializeProject({ ...p, tracks: [track('ok', 'native:vst3/190e4fbd'), track('upper', 'native:vst3/190E4FBD'), track('long', 'native:vst3/190e4fbd0'), track('path', 'native:vst3/../x')], sounds: [] }))));
+  const ok = back.tracks.find((x) => x.id === 'ok');
+  assert.equal(ok.plugin.url, 'native:vst3/190e4fbd');
+  assert.deepEqual(ok.plugin.state, { format: 'vst3', uid: '190e4fbd', data: '12.ABCD' });
+  assert.equal(back.tracks.find((x) => x.id === 'upper').plugin.url, 'native:vst3/190E4FBD');
+  // Anything else after native: isn't a plugin address
+  for (const id of ['long', 'path']) assert.equal(back.tracks.find((x) => x.id === id)?.plugin, undefined, id);
+});
+
 test('a recorded room for the master reverb survives saving and opening, and is kept with the sounds', async () => {
   const { referencedSoundIds } = await import('../src/store/audioClips.ts');
   const masterFx = { reverbDecay: 3, delayTime: '8n', delayFeedback: 0.3, room: 'hall-sound' };

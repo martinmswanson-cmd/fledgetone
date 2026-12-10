@@ -1,0 +1,43 @@
+# The desktop app's Windows installer (docs/DESKTOP.md), built on GitHub's Windows machines: on a
+# pull request that changes the desktop app (so it can be tried before merging), and by hand
+# (Actions > Desktop app > Run workflow, once this file is on the default branch). The installer is
+# kept as the run's download for 14 days; nothing is published as a release from here.
+name: Desktop app
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'scripts/build-desktop.mjs'
+      - 'scripts/desktopVersion.mjs'
+      - 'src/native/desktopApp.ts'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Build the installer
+        run: npm run build:desktop -- --package
+        env:
+          # (No signing yet: docs/DESKTOP.md, Signing)
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fledgetone-desktop-windows
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/latest.yml
+          retention-days: 14

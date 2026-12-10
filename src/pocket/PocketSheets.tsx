@@ -37,7 +37,7 @@ import { chordGlideSupport, GLIDE_ABOUT, GLIDE_MS_DEFAULT, GLIDE_MS_MAX, GLIDE_M
 import { UndoableRange } from '../components/UndoableRange';
 import { FavouriteStar, pocketInstruments, pocketSounds, selectTrack } from './PocketDrawer';
 import { useMySounds } from '../store/mySounds';
-import { goToSection } from './PocketGrid';
+import { goToSection } from './PocketSongGrid';
 import { sectionChordPlan } from './pocketGrid';
 import { addVocalTrack } from './PocketVocals';
 import { bounceSection, resampleSection } from './pocketBounce';

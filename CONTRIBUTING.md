@@ -426,7 +426,9 @@ licence as permissive (BSD, Apache-2.0, ISC), not the GPL or LGPL.
 - **The name and logo** aren't covered by the GPL; see `TRADEMARKS.md`.
 - **The published build** (`build:site`, as Netlify runs it for fledgetone.com: the home page at
   `/`, the app at `/app/`) has the GPL plugins, since this repository publishes the app's source
-  with them; `build:single` leaves them out and `build:full` has them. Anywhere you publish a build
+  with them; `build:single` leaves them out and `build:full` has them, and so does the desktop
+  app (`build:desktop`, docs/DESKTOP.md), which carries `SOURCE.txt` naming the commit it was
+  built from. Anywhere you publish a build
   with `public/fledgetone-plugins/gpl/`, publish its source too (a link to the repository at the
   same commit will do).
 

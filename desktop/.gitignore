@@ -1,0 +1,5 @@
+# Made by scripts/build-desktop.mjs and electron-builder
+node_modules/
+web/
+build/
+dist/

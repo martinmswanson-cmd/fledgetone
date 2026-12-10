@@ -20,6 +20,7 @@ import { exportedWords, formatLufs, notMatchedWords, unmeasured } from '../audio
 import { shareFailureWords } from '../audio/exportFailure';
 import { Card, pill } from './pocketUi';
 import { APP_LINK_BASE, isNativeApp, nativeShareLink } from '../native/nativeApp';
+import { isDesktopApp } from '../native/desktopApp';
 
 /** Hand a file or a link to the phone's share sheet; false where there's none (or it was refused). */
 async function shareSheet(data: ShareData): Promise<boolean> {
@@ -80,7 +81,7 @@ export const PocketShare: React.FC = () => {
       const project = currentProject();
       title = project.name;
       // (From the app, the link opens fledgetone.com: the app's own address is on this phone only)
-      url = await songLink(project, isNativeApp() ? APP_LINK_BASE : `${location.origin}${location.pathname}`, soundFileNames);
+      url = await songLink(project, isNativeApp() || isDesktopApp() ? APP_LINK_BASE : `${location.origin}${location.pathname}`, soundFileNames);
     } finally {
       setLinking(false);
     }
