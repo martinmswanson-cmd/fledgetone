@@ -14,6 +14,7 @@ import { chainTail, feedsMasterDelay, feedsMasterReverb, ownInsertTail, playedTr
 import { secondsBetween, tempoAt, type MeterMap, type Tempo, type TempoMap, type TempoPoint } from './tempoMap';
 import * as Tone from 'tone';
 import { syncBuiltinPlugins } from './plugins/builtinHost';
+import { nativeRenderFailure, syncNativePlugins } from './plugins/nativeHost';
 import { captureWamStates } from './wamHost';
 import { BUS_GAIN, createMixChain } from './engine';
 import { createLimiterKernel, LIMITER_CEILING_DBTP } from './effects/limiter';
@@ -1323,6 +1324,10 @@ async function renderGraphHeld(
     }
   };
 
+  // How far the render's installed plugins make their sound before it starts, and at each step
+  // (syncNativePlugins): to the first suspend, or the end
+  let firstUntil = duration;
+  let until = duration;
   if (typeof native.suspend === 'function') {
     // Suspends land on 128-frame blocks and must come before the last one
     const lastSuspend = (Math.floor((length - 1) / 128) * 128) / sampleRate;
@@ -1346,17 +1351,21 @@ async function renderGraphHeld(
           } else {
             advanceClock(duration);
           }
+          // (Where the render goes on to: the next suspend, or the end)
+          until = next < lastSuspend ? next : duration;
           onProgress?.(at / duration);
         } finally {
           // Never leave the render suspended, or it would hold its memory forever. Built-in
-          // plugins get this step's notes first (they arrive by message: see builtinHost.ts)
-          void syncBuiltinPlugins(native).finally(() => native.resume());
+          // plugins get this step's notes first (they arrive by message: see builtinHost.ts), and
+          // installed plugins make this step's sound (nativeHost.ts)
+          void Promise.all([syncBuiltinPlugins(native), syncNativePlugins(native, until)]).finally(() => native.resume());
         }
       });
     };
     if (RENDER_STEP < lastSuspend) {
       advanceClock(RENDER_STEP + SCHEDULE_LEAD);
       stepAt(RENDER_STEP);
+      firstUntil = RENDER_STEP;
     } else {
       advanceClock(duration);
     }
@@ -1366,7 +1375,7 @@ async function renderGraphHeld(
     advanceClock(duration);
     signal?.addEventListener('abort', release, { once: true });
   }
-  await syncBuiltinPlugins(native);
+  await Promise.all([syncBuiltinPlugins(native), syncNativePlugins(native, firstUntil)]);
   const rendered = await abortable(
     native.startRendering().finally(() => {
       signal?.removeEventListener('abort', release);
@@ -1384,6 +1393,10 @@ async function renderGraphHeld(
     // (The render is done: a node that won't be let go doesn't spoil it)
     console.warn('Letting go of a finished render failed:', err);
   }
+  // An installed plugin that stopped partway left its track silent from there: say so rather than
+  // hand over a file without it
+  const pluginFailed = nativeRenderFailure(native);
+  if (pluginFailed) throw pluginFailed;
   await finishMaster(rendered, limitsAfter, opts, masterDb, plan);
   onProgress?.(1);
   return { rendered, plan, reverbImpulse };
