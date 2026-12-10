@@ -112,17 +112,18 @@ const withTimeout = (promise, ms, what) =>
   Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(what)), ms))]);
 
 /**
- * Start the plugin `uid` for the page in `webContents`, at the studio's `sampleRate`. Resolves to
- * its id and what it says it is; the page gets its sound port as a 'fledgetone-native-port' message.
+ * Start the plugin `uid` for the page in `webContents`, at the studio's `sampleRate` (`offline`: for a
+ * render, see fledge-host's --offline). Resolves to its id and what it says it is; the page gets
+ * its sound port as a 'fledgetone-native-port' message.
  */
-async function open(webContents, uid, sampleRate) {
+async function open(webContents, uid, sampleRate, offline = false) {
   const entry = (await scan()).find((e) => e.uid === uid);
   if (debug) console.log('plugin host: open', uid, sampleRate, entry ? entry.name : 'not installed');
   if (!entry) throw new Error('it isn’t installed on this computer');
   const id = `${process.pid}-${++count}-${crypto.randomBytes(4).toString('hex')}`;
   const inbound = await listenOnce(`fledgetone-${id}-in`);
   const outbound = await listenOnce(`fledgetone-${id}-out`);
-  const args = ['--play', '--file', entry.file, '--uid', entry.uid, '--rate', String(sampleRate), '--block', String(BLOCK), '--in', `fledgetone-${id}-in`, '--out', `fledgetone-${id}-out`];
+  const args = ['--play', '--file', entry.file, '--uid', entry.uid, '--rate', String(sampleRate), '--block', String(BLOCK), '--in', `fledgetone-${id}-in`, '--out', `fledgetone-${id}-out`, ...(offline ? ['--offline'] : [])];
   const child = spawn(hostProgram(), args, { stdio: debug ? 'inherit' : 'ignore', windowsHide: true });
   const p = { id, webContents, child, toHost: null, fromHost: null, port: null, replies: new Map(), next: 0, closed: false };
   playing.set(id, p);
@@ -283,7 +284,7 @@ function startPluginHost(allowed) {
   ipcMain.handle('fledgetone-native:list', guard(async (_e, again) => (await scan(again === true)).map(publicEntry)));
   ipcMain.handle(
     'fledgetone-native:open',
-    guard(async (event, uid, sampleRate) => {
+    guard(async (event, uid, sampleRate, offline) => {
       if (typeof uid !== 'string' || !/^[0-9a-f]{8}$/.test(uid)) throw new Error('not a plugin id');
       if (!Number.isFinite(sampleRate) || sampleRate < 8000 || sampleRate > 384000) throw new Error('not a sample rate');
       const wc = event.sender;
@@ -292,7 +293,7 @@ function startPluginHost(allowed) {
         wc.on('destroyed', () => closeAllOf(wc));
         wc.on('did-start-navigation', (_ev, _url, isInPlace, isMainFrame) => !isInPlace && isMainFrame && closeAllOf(wc));
       }
-      return open(wc, uid, sampleRate);
+      return open(wc, uid, sampleRate, offline === true);
     })
   );
   ipcMain.handle('fledgetone-native:control', guard(async (_e, id, request) => {
