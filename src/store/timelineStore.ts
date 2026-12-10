@@ -3982,6 +3982,19 @@ useTimelineStore.subscribe((state, prev) => {
 });
 
 /** Name the newest undo step `tag` (it keeps the name through undo and redo: see stepPlace). */
+/**
+ * The last undo step changed these plugins' settings: undoing or redoing it gives the playing
+ * plugins the settings it restores (else their settings, read live, would put the others back).
+ */
+export function noteStepPlugins(pluginIds: readonly string[]): void {
+  if (!pluginIds.length) return;
+  useTimelineStore.setState((s) => {
+    if (!s.past.length) return {};
+    const last = s.past[s.past.length - 1];
+    return { past: [...s.past.slice(0, -1), { ...last, plugins: [...new Set([...(last.plugins ?? []), ...pluginIds])] }] };
+  });
+}
+
 export function tagLastStep(tag: string): void {
   useTimelineStore.setState((s) => (s.past.length ? { past: [...s.past.slice(0, -1), { ...s.past[s.past.length - 1], tag }] } : {}));
 }

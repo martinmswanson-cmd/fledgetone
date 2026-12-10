@@ -8,7 +8,7 @@
  * step: the undo and redo histories stay as they are. Only a real click or key press accepts: a
  * click made by a script (an event that isn't trusted) does nothing.
  */
-import { allOrNothing, currentProject, masterFxOf, tagLastStep, useTimelineStore } from '../store/timelineStore';
+import { allOrNothing, currentProject, masterFxOf, noteStepPlugins, tagLastStep, useTimelineStore } from '../store/timelineStore';
 import type { ProjectSnapshot } from '../store/project';
 import { stableJson } from './fingerprint';
 import type { Track } from '../store/timelineTypes';
@@ -84,10 +84,16 @@ export function applyAsOneStep(song: ProjectSnapshot): boolean | 'same' {
   // Plugins the suggestion gave other settings: the playing plugin takes them now (it isn't built
   // again, and its settings read live every few seconds would otherwise put the old ones back)
   const plugins = new Map(before.flatMap((t) => (t.plugin ? [[t.plugin.id, t.plugin] as const] : [])));
+  const given: string[] = [];
   for (const t of tracks) {
     const was = t.plugin ? plugins.get(t.plugin.id) : undefined;
-    if (t.plugin && was && was.url === t.plugin.url && t.plugin.state !== undefined && stableJson(was.state) !== stableJson(t.plugin.state)) restoreWamState(t.plugin.id, t.plugin.state);
+    if (t.plugin && was && was.url === t.plugin.url && t.plugin.state !== undefined && stableJson(was.state) !== stableJson(t.plugin.state)) {
+      restoreWamState(t.plugin.id, t.plugin.state);
+      given.push(t.plugin.id);
+    }
   }
+  // (and Undo and Redo of the step give them back the settings they restore)
+  noteStepPlugins(given);
   return true;
 }
 
