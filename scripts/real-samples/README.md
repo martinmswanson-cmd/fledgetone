@@ -51,7 +51,8 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
   the nylon-string classical guitar (a Raimundo 118, played by Brian Penkrot in 2011 in the
   anechoic chamber, every semitone of every string at pp, mf and ff; the 16-bit 44.1 kHz mono
   files, `Piano_Other/guitar/Guitar.mono.1644.1.zip`), and the soprano and alto saxophones and
-  trumpet (with vibrato), French horn, tenor and bass trombones, tuba, alto and bass flutes and
+  trumpet (with vibrato), the concert flute (with vibrato), French horn, tenor and bass trombones,
+  tuba, alto and bass flutes and
   bass clarinet (the earlier recordings, every semitone at
   pp, mf and ff, one zip each, whose scales name no string). Their terms, from the
   [MIS page](https://theremin.music.uiowa.edu/MIS.html): "Since 1997, these recordings have been

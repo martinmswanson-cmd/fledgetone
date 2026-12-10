@@ -216,9 +216,10 @@ export interface InstrumentDef {
    * new bow attack; and a `solo` instrument plays at most two notes at once (a double stop), the
    * outer two of a chord. A held note's bow comes in over up to `attack` seconds, the softer the
    * longer (a full-velocity note in a few hundredths: see bowAttack in samplerManager.ts), as a
-   * bowed note swells in rather than starting at full level.
+   * bowed note swells in rather than starting at full level. A legato change slides the finger
+   * between the two notes, unless `slide` is false (a wind instrument's slur, played this way too).
    */
-  bowed?: { skip: number; solo?: boolean; attack?: number };
+  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false };
   /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see
@@ -638,8 +639,11 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     samples: real('harp', 1.5), gain: 7,
   },
   realFlute: {
-    key: 'realFlute', name: 'Flute (Real)', blurb: 'A recorded flute with vibrato: soaring melodies', color: '#7dd3fc', category: 'Orchestra', kind: 'sampled', range: realRange('flute'),
-    samples: real('flute', 0.35), gain: 10, taper: [78, 12],
+    key: 'realFlute', name: 'Flute (Real)', blurb: 'A recorded flute with vibrato, every note at three loudnesses: soaring melodies', color: '#7dd3fc', category: 'Orchestra', kind: 'sampled', range: realRange('concert-flute'),
+    // (Recorded dry in an anechoic room, as the alto and bass flutes: the app gives it its room)
+    // Slurred like a bowed line (`bowed`): a note that starts while the last is held changes
+    // note without a new tongued attack, and without a string player's slide (`slide: false`)
+    samples: real('concert-flute', 0.35), gain: 10.5, taper: [78, 12], room: -10, dynamics: true, bowed: { skip: 0.04, solo: true, attack: 0.06, slide: false },
   },
   realFluteShort: {
     key: 'realFluteShort', name: 'Flute Short (Real)', blurb: 'Recorded flute, short tongued notes: soft, medium and loud', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('flute-staccato'),

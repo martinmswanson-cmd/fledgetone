@@ -2,8 +2,8 @@ Recordings for Fledgetone's "(Real)" instruments, converted to MP3.
 How they were made: scripts/real-samples/README.md in the Fledgetone source.
 Generated from src/credits.ts (npm run samples-readme): every folder here, who made it and its licence.
 
-bassoon, cello-spiccato, cello-sustain, chapel-organ, clarinet, flute, flute-staccato, glockenspiel,
-  harp, horn-staccato, marimba, muted-horn, muted-trumpet, oboe, piccolo, pipe-organ, solo-violin,
+bassoon, cello-spiccato, cello-sustain, chapel-organ, clarinet, flute-staccato, glockenspiel, harp,
+  horn-staccato, marimba, muted-horn, muted-trumpet, oboe, piccolo, pipe-organ, solo-violin,
   strings-pizzicato, strings-tremolo, trombone-staccato, trumpet-staccato, violas-spiccato,
   violas-sustain, violins-spiccato, violins-sustain, xylophone:
   Strings, woodwinds (and a piccolo), brass (and a trumpet with a harmon mute and a muted horn),
@@ -22,13 +22,15 @@ balafon, bowed-psaltery, concert-bass-drum, didgeridoo, folk-harp, glass-harp, g
   (https://github.com/sgossner/VCSL) by Versilian Studios (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-alto-flute, alto-sax-vib, bass-clarinet, bass-flute, bass-trombone, cello, contrabass, french-horn,
-  nylon-guitar, soprano-sax, tenor-trombone, trumpet-vib, tuba-iowa, viola, violin:
+alto-flute, alto-sax-vib, bass-clarinet, bass-flute, bass-trombone, cello, concert-flute,
+  contrabass, french-horn, nylon-guitar, soprano-sax, tenor-trombone, trumpet-vib, tuba-iowa, viola,
+  violin:
   Solo violin, viola, cello and double bass, bowed, a nylon-string classical guitar (played by Brian
-  Penkrot), soprano and alto saxophones, alto and bass flutes, bass clarinet, trumpet, French
-  horn, tenor and bass trombones and tuba, from the University of Iowa Musical Instrument Samples
-  (https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and the University of Iowa
-  Electronic Music Studios (split into single notes and converted to MP3, hosted with the app)
+  Penkrot), soprano and alto saxophones, a concert flute with vibrato, alto and bass flutes, bass
+  clarinet, trumpet, French horn, tenor and bass trombones and tuba, from the University of Iowa
+  Musical Instrument Samples (https://theremin.music.uiowa.edu/MIS.html) by Lawrence Fritts and
+  the University of Iowa Electronic Music Studios (split into single notes and converted to MP3,
+  hosted with the app)
   Licence: Free to download and use for any project, without restrictions (the studios' statement)
 
 celesta:
