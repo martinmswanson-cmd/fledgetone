@@ -49,8 +49,10 @@ const KEYS_CLIP = song0.clips.find((c) => c.trackId === KEYS).id;
 const DRUM_CLIP = song0.clips.find((c) => c.trackId === DRUMS).id;
 const MARKER = song0.markers[1].id;
 
-/** Each op, with ops that use it and a check of what it did. */
-const CASES = {
+/** The song with a Plugin track playing an installed plugin (as the studio's Plugins menu adds one). */
+const withPluginTrack = (b) => ({ ...b, tracks: [...b.tracks, { ...b.tracks[0], id: 'track-p', name: 'Synth', instrumentKey: 'plugin', plugin: { id: 'plugin-p', url: 'native:vst3/5fa2c0d1', name: 'Synth' } }] });
+
+/** Each op, with ops that use it and a check of what it did. */const CASES = {
   add_notes: [[{ op: 'add_notes', clipId: BASS_CLIP, notes: [{ pitch: 'D2', start: 0.5, length: 0.25, velocity: 0.7 }, { pitch: 'Bb1', start: 1, length: 0.5 }] }], (s, b) => {
     const c = s.clips.find((x) => x.id === BASS_CLIP);
     assert.equal(c.notes.length, b.clips.find((x) => x.id === BASS_CLIP).notes.length + 2);
@@ -103,7 +105,23 @@ const CASES = {
   }],
   set_instrument: [[{ op: 'set_instrument', trackId: KEYS, instrument: 'synthDesigner' }], (s) => assert.equal(s.tracks.find((x) => x.id === KEYS).instrumentKey, 'synthDesigner')],
   set_synth_preset: [[{ op: 'set_instrument', trackId: KEYS, instrument: 'synthDesigner' }, { op: 'set_synth_preset', trackId: KEYS, preset: 'Supersaw lead' }], (s) => assert.equal(s.tracks.find((x) => x.id === KEYS).synth.unison.voices, 7)],
-  set_automation: [[{ op: 'set_automation', trackId: KEYS, param: 'fx:reverb.mix', points: [{ bar: 9, value: 0.1 }, { bar: 13, value: 0.6, curve: 0.5 }] }], (s) => {
+  add_plugin_track: [[{ op: 'add_plugin_track', plugin: '5FA2C0D1', name: 'Strings', state: '4.ABC DEF' }], (s, b) => {
+    const t = s.tracks.at(-1);
+    assert.equal(s.tracks.length, b.tracks.length + 1);
+    assert.deepEqual([t.instrumentKey, t.name, t.plugin.url, t.plugin.name], ['plugin', 'Strings', 'native:vst3/5fa2c0d1', 'Strings']);
+    // (the settings as a song keeps an installed plugin's: its id with them, spaces dropped)
+    assert.deepEqual(t.plugin.state, { format: 'vst3', uid: '5fa2c0d1', data: '4.ABCDEF' });
+  }],
+  set_plugin_state: [[{ op: 'set_plugin_state', trackId: 'track-p', state: '3.abcd' }], (s) => assert.deepEqual(s.tracks.find((t) => t.id === 'track-p').plugin.state, { format: 'vst3', uid: '5fa2c0d1', data: '3.abcd' }), (b) => withPluginTrack(b)],
+  set_plugin_params: [[{ op: 'set_plugin_params', trackId: 'track-p', params: { 12: 0.8, 40: 1.5 } }], (s) => {
+    const t = s.tracks.find((x) => x.id === 'track-p');
+    // (each held for the whole song by a lane of one point; a value past the range brought into it)
+    assert.deepEqual(t.automation.map((l) => [l.param, l.points]), [['plugin:plugin-p:12', [{ bar: 1, value: 0.8 }]], ['plugin:plugin-p:40', [{ bar: 1, value: 1 }]]]);
+  }, (b) => withPluginTrack(b)],
+  set_clip_lane: [[{ op: 'set_clip_lane', clipId: KEYS_CLIP, lane: 'cc11', points: [{ at: 1, value: 0.9 }, { at: 0, value: 0.3 }, { at: 2, value: 1.4 }] }], (s) => {
+    // In order, in range
+    assert.deepEqual(s.clips.find((c) => c.id === KEYS_CLIP).expression.cc11, [{ at: 0, value: 0.3 }, { at: 1, value: 0.9 }, { at: 2, value: 1 }]);
+  }],  set_automation: [[{ op: 'set_automation', trackId: KEYS, param: 'fx:reverb.mix', points: [{ bar: 9, value: 0.1 }, { bar: 13, value: 0.6, curve: 0.5 }] }], (s) => {
     const t = s.tracks.find((x) => x.id === KEYS);
     const lane = t.automation.find((l) => l.param === 'fx:reverb.mix');
     assert.deepEqual(lane.points, [{ bar: 9, value: 0.1 }, { bar: 13, value: 0.6, curve: 0.5 }]);
@@ -243,7 +261,13 @@ test('things a suggestion may not do are refused in plain words', () => {
     [{ op: 'transpose_notes', clipId: DRUM_CLIP, semitones: 2 }, /drum/],
     [{ op: 'set_synth_preset', trackId: KEYS, preset: 'Supersaw lead' }, /isn't a Synth Designer track/],
     [{ op: 'add_marker', bar: 5 }, /already at bar 5/],
-    [{ op: 'set_automation', trackId: KEYS, param: 'plugin:p1:cutoff', points: [] }, /plugin settings/],
+    [{ op: 'set_automation', trackId: KEYS, param: 'plugin:p1:cutoff', points: [] }, /plugin parameter/],
+    [{ op: 'add_plugin_track', plugin: 'https://example.com/synth/index.js' }, /installed on the computer/],
+    [{ op: 'set_plugin_state', trackId: KEYS, state: '3.abcd' }, /doesn't play a plugin installed/],
+    [{ op: 'set_plugin_params', trackId: KEYS, params: { 1: 0.5 } }, /doesn't play a plugin/],
+    [{ op: 'set_clip_lane', clipId: KEYS_CLIP, lane: 'cc130', points: [] }, /unknown lane/],
+    [{ op: 'add_plugin_track', plugin: '5fa2c0d1', state: '9.abcd' }, /whole/],
+    [{ op: 'set_clip_lane', clipId: KEYS_CLIP, lane: 'mod', points: [{ at: 99, value: 1 }] }, /outside the clip/],
     [{ op: 'add_notes', clipId: BASS_CLIP, notes: [{ pitch: 'C2', start: 40, length: 1 }] }, /outside the clip/],
     [{ op: 'set_track', trackId: KEYS, output: BASS }, /isn't a bus/],
   ];
@@ -720,4 +744,34 @@ test('two tracks with the same name: every caution and note says which by its ro
   // Each name is still marked as a name on the card
   for (const w of both.marked.warnings) assert.match(w, /^\uE000Keys\uE001 \(track [16]\) /);
   for (const w of both.marked.warnings) assert.doesNotMatch(w, /[\uE002\uE003]/);
+});
+
+test('a plugin parameter lane is written "plugin:<parameter id>", for the trackâ€™s own plugin', () => {
+  const out = mustApply(withPluginTrack(base()), [{ op: 'set_automation', trackId: 'track-p', param: 'plugin:7', points: [{ bar: 1, value: 0.2 }, { bar: 5, value: 0.9 }] }]);
+  assert.deepEqual(out.song.tracks.find((t) => t.id === 'track-p').automation.map((l) => l.param), ['plugin:plugin-p:7']);
+  // (and as the song keeps it, for the same plugin only)
+  assert.ok(run(withPluginTrack(base()), [{ op: 'set_automation', trackId: 'track-p', param: 'plugin:plugin-p:7', points: [] }]).ok);
+  assert.equal(run(withPluginTrack(base()), [{ op: 'set_automation', trackId: 'track-p', param: 'plugin:other:7', points: [] }]).ok, false);
+});
+
+test('a clip lane with no points is taken away; an op refers to a plugin track made earlier by its ref', () => {
+  const lane = mustApply(base(), [{ op: 'set_clip_lane', clipId: KEYS_CLIP, lane: 'mod', points: [{ at: 0, value: 0.5 }] }]).song;
+  assert.equal(mustApply(lane, [{ op: 'set_clip_lane', clipId: KEYS_CLIP, lane: 'mod', points: [] }]).song.clips.find((c) => c.id === KEYS_CLIP).expression?.mod, undefined);
+  const out = mustApply(base(), [
+    { op: 'add_plugin_track', plugin: 'native:vst3/5fa2c0d1', name: 'Horns', ref: 'horns' },
+    { op: 'add_clip', trackId: '$horns', startBar: 1, lengthBars: 2, notes: [{ pitch: 'C4', start: 0, length: 1 }], ref: 'phrase' },
+    { op: 'set_clip_lane', clipId: '$phrase', lane: 'cc1', points: [{ at: 0, value: 0.2 }, { at: 1, value: 0.9 }] },
+    { op: 'set_plugin_state', trackId: '$horns', state: '3.abcd' },
+  ]);
+  const t = out.song.tracks.at(-1);
+  assert.equal(t.plugin.state.data, '3.abcd');
+  assert.equal(out.song.clips.at(-1).expression.cc1.length, 2);
+});
+test('a plugin’s settings may be far longer than other text (a sound’s whole settings), up to their own limit', () => {
+  const size = 9000;
+  const long = `${size}.${'A'.repeat(Math.ceil((size * 8) / 6))}`;
+  const out = mustApply(withPluginTrack(base()), [{ op: 'set_plugin_state', trackId: 'track-p', state: long }]);
+  assert.equal(out.song.tracks.find((t) => t.id === 'track-p').plugin.state.data, long);
+  const r = run(withPluginTrack(base()), [{ op: 'add_plugin_track', plugin: '5fa2c0d1', name: `${'x'.repeat(2001)}` }]);
+  assert.equal(r.ok, false);
 });

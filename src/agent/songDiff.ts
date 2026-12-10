@@ -880,7 +880,11 @@ function diffTrack(a: Track, b: Track, tracks: readonly Track[], add: (c: SongCh
   if (!same(a.drumDesign, b.drumDesign)) add({ text: `Changes the designed drum sounds of ${n}.`, ...at });
   if (!same(a.automation, b.automation)) diffLanes(a, b, tracks, add, trackLabel);
   if (!same(a.sends, b.sends)) add({ text: `Changes the sends of ${n} to the returns.`, ...at });
+  // (a plugin's settings are its own data: what they hold isn't known here, only that they change)
+  if (a.plugin && b.plugin && a.plugin.url === b.plugin.url && !same(a.plugin.state, b.plugin.state)) add({ text: `Gives ${n}'s plugin other settings (a sound of its own).`, trackId: b.id, hear: 'song' });
+  const pluginRest = (t: Track) => (t.plugin ? { ...t.plugin, state: undefined } : undefined);
   const known = new Set(['name', 'instrumentKey', 'color', 'volume', 'pan', 'isMuted', 'isSoloed', 'reverbSend', 'delaySend', 'distance', 'output', 'eq', 'fx', 'synth', 'automation', 'sends', 'drumDesign']);
+  if (a.plugin && b.plugin && a.plugin.url === b.plugin.url && same(pluginRest(a), pluginRest(b))) known.add('plugin');
   const other = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !known.has(k) && !same((a as unknown as Record<string, unknown>)[k], (b as unknown as Record<string, unknown>)[k]));
   // (settings not known here: heard anywhere, for all that's known)
   if (other.length) add({ text: `Changes other settings of ${n}${settingList(other)}.`, trackId: b.id, hear: 'song' });

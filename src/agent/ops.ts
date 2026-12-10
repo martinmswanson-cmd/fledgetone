@@ -64,6 +64,8 @@ import { byAgentId, givenKey, givenText as quoted } from './agentText';
 import { insertLabel, masterPartLabel, settingWord, valueWord } from './settingWords';
 import { nm, plainNames, TRACK_REF_CLOSE, TRACK_REF_OPEN } from './names';
 import { fileMade } from '../store/ownFiles';
+import { EXPR_LANES, laneCc, tidyLane, type ExprLane } from '../store/expression';
+import { nativeStateOf, nativeUidOf, nativeUrl, type NativeState } from '../audio/plugins/nativeAddress';
 
 
 /** The version of the op vocabulary this file reads. */
@@ -76,6 +78,8 @@ export const MAX_ADDED_NOTES = LIMITS.maxAddedNotes;
 export const MAX_LANE_POINTS = 2000;
 /** The shortest note or clip, in bars (a 16th note in 4/4). */
 export const MIN_LENGTH = 1 / 16;
+/** The longest plugin settings an op may give (characters of the host's text): a synth sound's are some KB, a sample library's some hundred KB. */
+export const MAX_PLUGIN_STATE = 1_500_000;
 
 /** A note as an op writes it: a pitch ("C#3", or a drum row like "kick" on a drum track), where it starts and how long it is in bars inside its clip, and how hard it's played (0 to 1). */
 export interface OpNote {
@@ -123,6 +127,10 @@ export type Op =
   | { op: 'set_insert'; trackId: string; insert: string; settings: Record<string, unknown> }
   | { op: 'set_instrument'; trackId: string; instrument: string }
   | { op: 'set_synth_preset'; trackId: string; preset: string }
+  | { op: 'add_plugin_track'; plugin: string; name?: string; state?: string; ref?: string }
+  | { op: 'set_plugin_state'; trackId: string; state: string }
+  | { op: 'set_plugin_params'; trackId: string; params: Record<string, number> }
+  | { op: 'set_clip_lane'; clipId: string; lane: string; points: Array<{ at: number; value: number }> }
   | { op: 'set_automation'; trackId: string; param: string; points: Array<{ bar: number; value: number; curve?: number }> }
   | { op: 'remove_automation'; trackId: string; param: string }
   | { op: 'set_tempo'; bpm: number }
@@ -190,7 +198,8 @@ export interface ApplyResult {
 
 export type ApplyOutcome = ApplyResult | { ok: false; errors: OpError[] };
 
-type FieldType = 'string' | 'number' | 'boolean' | 'id' | 'ids' | 'array' | 'object' | 'idOrNull';
+/** ('settings': a plugin's saved settings, text far longer than any name) */
+type FieldType = 'string' | 'settings' | 'number' | 'boolean' | 'id' | 'ids' | 'array' | 'object' | 'idOrNull';
 type Spec = Record<string, [FieldType, boolean]>;
 
 /** Each op's fields: their type and whether they're required. */
@@ -221,6 +230,10 @@ const OP_SPECS: Record<OpName, Spec> = {
   set_insert: { trackId: ['id', true], insert: ['string', true], settings: ['object', true] },
   set_instrument: { trackId: ['id', true], instrument: ['string', true] },
   set_synth_preset: { trackId: ['id', true], preset: ['string', true] },
+  add_plugin_track: { plugin: ['string', true], name: ['string', false], state: ['settings', false], ref: ['string', false] },
+  set_plugin_state: { trackId: ['id', true], state: ['settings', true] },
+  set_plugin_params: { trackId: ['id', true], params: ['object', true] },
+  set_clip_lane: { clipId: ['id', true], lane: ['string', true], points: ['array', true] },
   set_automation: { trackId: ['id', true], param: ['string', true], points: ['array', true] },
   remove_automation: { trackId: ['id', true], param: ['string', true] },
   set_tempo: { bpm: ['number', true] },
@@ -332,6 +345,10 @@ export function checkOpsShape(doc: unknown): OpError[] {
         case 'string':
           if (typeof v !== 'string') bad('text');
           else if (v.length > 2000) bad('at most 2000 characters');
+          break;
+        case 'settings':
+          if (typeof v !== 'string') bad('text');
+          else if (v.length > MAX_PLUGIN_STATE) bad(`at most ${MAX_PLUGIN_STATE} characters`);
           break;
         case 'number':
           if (!isNum(v)) bad('a number');
@@ -733,6 +750,63 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
         replaceTrack(track, { ...track, synth: presetPatch(op.preset) });
         return;
       }
+      case 'add_plugin_track': {
+        // Only a plugin installed on the computer (its id from list_plugins): a web plugin's address
+        // would load code from anywhere, which only the musician chooses to do
+        const uidOf = nativeUidOf(op.plugin) ?? (/^[0-9a-f]{8}$/i.test(op.plugin.trim()) ? op.plugin.trim().toLowerCase() : null);
+        if (!uidOf) throw new OpFail(`${at}.plugin`, `expected the id of a plugin installed on the computer, as list_plugins gives it (8 hex digits, or "native:vst3/<id>")`);
+        const name = cleanName(op.name, `${at}.name`) ?? 'Plugin';
+        const state = op.state === undefined ? undefined : readPluginState(op.state, `${at}.state`, uidOf);
+        const made = makeTrack('plugin', w.tracks, name);
+        const track: Track = { ...made, plugin: { id: uid('plugin'), url: nativeUrl(uidOf), name, ...(state ? { state } : {}) } };
+        w.tracks = [...w.tracks, track];
+        remember(op.ref, 'track', track.id);
+        return;
+      }
+      case 'set_plugin_state': {
+        const track = trackRef(op.trackId, `${at}.trackId`);
+        const uidOf = track.plugin ? nativeUidOf(track.plugin.url) : null;
+        if (!track.plugin || !uidOf) throw new OpFail(`${at}.trackId`, `${nm(track.name)} doesn't play a plugin installed on the computer`);
+        replaceTrack(track, { ...track, plugin: { ...track.plugin, state: readPluginState(op.state, `${at}.state`, uidOf) } });
+        return;
+      }
+      case 'set_plugin_params': {
+        const track = trackRef(op.trackId, `${at}.trackId`);
+        if (!track.plugin) throw new OpFail(`${at}.trackId`, `${nm(track.name)} doesn't play a plugin`);
+        const entries = Object.entries(op.params);
+        if (!entries.length) throw new OpFail(`${at}.params`, 'give at least one parameter: { "<parameter id>": 0 to 1 }');
+        let lanes = track.automation ?? [];
+        for (const [id, value] of entries) {
+          if (!id || id.length > 64 || id.includes(':')) throw new OpFail(`${at}.params.${givenKey(id)}`, 'expected a parameter id as get_plugin lists it');
+          if (!isNum(value)) throw new OpFail(`${at}.params.${givenKey(id)}`, 'expected a number, 0 to 1 of the parameter’s range');
+          // A lane with one point holds the parameter there for the whole song (the song keeps it, and so does an export)
+          const param = `plugin:${track.plugin.id}:${id}` as AutomationParam;
+          const lane = { param, points: [{ bar: 1, value: clamped(value, 0, 1, `${tn(track)} plugin parameter`) }] };
+          lanes = lanes.some((l) => l.param === param) ? lanes.map((l) => (l.param === param ? lane : l)) : [...lanes, lane];
+        }
+        replaceTrack(track, { ...track, automation: lanes });
+        return;
+      }
+      case 'set_clip_lane': {
+        const clip = noteClip(op.clipId, `${at}.clipId`);
+        const lane = op.lane as ExprLane;
+        if (!EXPR_LANES.some((l) => l.lane === lane) && laneCc(op.lane) === null) throw new OpFail(`${at}.lane`, `unknown lane ${quoted(op.lane)}: the lanes are bend, mod, vibrato, sustain, or a controller as "cc<number>" (cc1 to cc119, e.g. "cc11" expression)`);
+        if (op.points.length > MAX_LANE_POINTS) throw new OpFail(`${at}.points`, `at most ${MAX_LANE_POINTS} points in a lane`);
+        const points = op.points.map((raw, i) => {
+          const path = `${at}.points[${i}]`;
+          if (!isObj(raw) || !isNum(raw.at) || !isNum(raw.value)) throw new OpFail(path, 'expected { "at": bars from the clip’s start, "value": its value (0 to 1; bend in semitones, -12 to 12) }');
+          if (raw.at < -EPS || raw.at >= clip.lengthBars - EPS) throw new OpFail(`${path}.at`, `${raw.at} is outside the clip: from 0 to under ${round(clip.lengthBars, 4)} bars into ${nm(clip.name)}`);
+          return { at: raw.at, value: raw.value };
+        });
+        const tidy = tidyLane(points, lane);
+        const expression = { ...clip.expression };
+        if (tidy.length) expression[lane] = tidy;
+        else delete expression[lane];
+        const next: Clip = { ...clip, expression };
+        if (!Object.keys(expression).length) delete next.expression;
+        replaceClip(clip, next);
+        return;
+      }
       case 'set_automation': {
         const track = trackRef(op.trackId, `${at}.trackId`);
         const param = readParam(op.param, `${at}.param`, track);
@@ -951,9 +1025,30 @@ function applyMarked(base: ProjectSnapshot, doc: unknown, opts: { idBase: string
     return value;
   }
 
+  /**
+   * A plugin's settings as an agent gives them, kept as a song keeps them: the host's own text, as
+   * get_plugin reads it (JUCE's: the size in bytes, a dot, then 6 bits a character), checked whole
+   * (a copy cut short would load as other settings, or none).
+   */
+  function readPluginState(value: string, path: string, pluginUid: string): NativeState {
+    const data = value.replace(/\s+/g, '');
+    const m = /^(\d{1,9})\.([.A-Za-z0-9+]+)$/.exec(data);
+    if (!m || m[2].length !== Math.ceil((Number(m[1]) * 8) / 6)) throw new OpFail(path, 'expected the plugin’s settings whole, as get_plugin gives them ("<size>.<text>")');
+    if (data.length > MAX_PLUGIN_STATE) throw new OpFail(path, `the settings are too big: at most ${MAX_PLUGIN_STATE} characters`);
+    return nativeStateOf(pluginUid, data);
+  }
+
   function readParam(value: string, path: string, track: Track): AutomationParam {
+    // A plugin's parameter, as get_plugin names it: "plugin:<parameter id>" (the track's own plugin)
+    if (/^plugin:[^:]+$/.test(value)) {
+      if (!track.plugin) throw new OpFail(path, `${nm(track.name)} doesn't play a plugin`);
+      return `plugin:${track.plugin.id}:${value.slice(7)}` as AutomationParam;
+    }
     if (!isAutomationParam(value)) throw new OpFail(path, `unknown setting ${quoted(value)} (list_params lists them)`);
-    if (value.startsWith('plugin:')) throw new OpFail(path, 'plugin settings are not in this version of the ops');
+    if (value.startsWith('plugin:')) {
+      if (track.plugin && value.startsWith(`plugin:${track.plugin.id}:`)) return value;
+      throw new OpFail(path, `a plugin parameter is written "plugin:<parameter id>" (get_plugin lists them)`);
+    }
     if (value.startsWith('send:')) {
       const to = byAgentId(w.tracks, value.slice(5));
       if (!to || !isReturn(to) || to.id === track.id) throw new OpFail(path, `${quoted(value)}: there's no return track with that id`);

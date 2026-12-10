@@ -24,6 +24,7 @@ import { INSERT_NAMES, insertDefaults } from './ops';
 import { stableJson } from './fingerprint';
 import { agentIdOf, agentLine, byAgentId, cleanForAgent } from './agentText';
 import { maxOf, minOf } from '../support/minMax';
+import { lanesOf } from '../store/expression';
 
 export const AGENT_SONG_SCHEMA = 'fledgetone.agent-song/1';
 /** The most an AgentSong may weigh as JSON. */
@@ -58,6 +59,11 @@ export interface AgentTrack {
   stemGroup?: string;
   /** A bus or a return: holds no clips. */
   mixTrack?: 'bus' | 'return';
+  /**
+   * The plugin it plays (a Plugin track): its name, its address, and whether it's installed on the
+   * computer (a VST3: get_plugin reads its parameters and settings in the desktop app). Never its settings.
+   */
+  plugin?: { name: string; address: string; onComputer: boolean };
 }
 
 export interface AgentClip {
@@ -73,6 +79,8 @@ export interface AgentClip {
   range?: string;
   /** The pattern it shares notes with: every clip with the same linkedTo plays the same notes. */
   linkedTo?: string;
+  /** Its controller lanes (bend, mod, vibrato, sustain, cc<number>), each with how many points. */
+  lanes?: Record<string, number>;
 }
 
 export interface AgentSong {
@@ -152,6 +160,7 @@ function agentTrack(t: Track, tracks: readonly Track[], ids: SongIds): AgentTrac
     ...(t.folder ? { folder: agentLine(t.folder.name) } : {}),
     ...(t.stemGroup ? { stemGroup: t.stemGroup } : {}),
     ...(kind === 'bus' || kind === 'return' ? { mixTrack: kind } : {}),
+    ...(t.plugin ? { plugin: { name: agentLine(t.plugin.name), address: agentLine(t.plugin.url, 300), onComputer: t.plugin.url.startsWith('native:') } } : {}),
   };
 }
 
@@ -218,6 +227,7 @@ export function toAgentSong(p: ProjectSnapshot, opts: { revision?: number; appVe
         notes: playingNotes(c).length,
         ...(range ? { range } : {}),
         ...(c.pattern ? { linkedTo: c.pattern } : {}),
+        ...(lanesOf(c.expression).length ? { lanes: Object.fromEntries(lanesOf(c.expression).map((l) => [l, c.expression?.[l]?.length ?? 0])) } : {}),
       };
     }),
     master: {

@@ -153,3 +153,16 @@ test('a cursor that is not a whole number from a previous call is refused', () =
   for (const cursor of ['1e9', '-5', '1.5', 'abc']) assert.throws(() => agentNotes(p, { cursor }), /cursor/, cursor);
   assert.equal(agentNotes(p, { cursor: '10', limit: 5 }).notes.length, 5);
 });
+
+test('a Plugin track says which plugin and where it is installed, never its settings; a clip lists its controller lanes', () => {
+  const s = createStarter('lofi');
+  const song = {
+    ...s,
+    tracks: [...s.tracks, { ...s.tracks[0], id: 'track-p', name: 'Strings', instrumentKey: 'plugin', plugin: { id: 'plugin-p', url: 'native:vst3/5fa2c0d1', name: 'Splice INSTRUMENT', state: { format: 'vst3', uid: '5fa2c0d1', data: 'SECRETSTATE' } } }],
+    clips: s.clips.map((c, i) => (i === 0 ? { ...c, expression: { mod: [{ at: 0, value: 0.2 }, { at: 1, value: 0.8 }], cc11: [{ at: 0, value: 1 }] } } : c)),
+  };
+  const a = toAgentSong(song);
+  assert.deepEqual(a.tracks.at(-1).plugin, { name: 'Splice INSTRUMENT', address: 'native:vst3/5fa2c0d1', onComputer: true });
+  assert.ok(!JSON.stringify(a).includes('SECRETSTATE'));
+  assert.deepEqual(a.clips[0].lanes, { mod: 2, cc11: 1 });
+});
