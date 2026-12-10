@@ -54,7 +54,8 @@ export interface NativeParam {
 /** The desktop app's plugins (desktop/preload.cjs). */
 export interface NativePluginsApi {
   list: (again?: boolean) => Promise<InstalledPlugin[]>;
-  open: (uid: string, sampleRate: number) => Promise<OpenedPlugin>;
+  /** `offline`: for a render (an export), asked for its sound as fast as it can make it */
+  open: (uid: string, sampleRate: number, offline?: boolean) => Promise<OpenedPlugin>;
   control: (id: string, request: NativeRequest) => Promise<{ ok?: boolean; data?: string; params?: NativeParam[]; programs?: NativePrograms }>;
   close: (id: string) => Promise<void>;
 }

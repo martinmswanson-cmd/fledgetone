@@ -22,8 +22,8 @@ ipcRenderer.on('fledgetone-native-port', (event, data) => {
 const nativePlugins = Object.freeze({
   /** The plugins installed on this computer ({ uid, name, vendor, version, category, instrument, format }[]); `again` looks afresh. */
   list: (again) => ipcRenderer.invoke('fledgetone-native:list', again === true),
-  /** Start plugin `uid` at `sampleRate`: { id, info }, and its port arrives as a window message. */
-  open: (uid, sampleRate) => ipcRenderer.invoke('fledgetone-native:open', String(uid), Number(sampleRate)),
+  /** Start plugin `uid` at `sampleRate` (`offline`: for an export): { id, info }, and its port arrives as a window message. */
+  open: (uid, sampleRate, offline) => ipcRenderer.invoke('fledgetone-native:open', String(uid), Number(sampleRate), offline === true),
   /** Ask a playing plugin for its settings, set them, list its parameters, show or close its window. */
   control: (id, request) => ipcRenderer.invoke('fledgetone-native:control', String(id), request),
   /** Let a playing plugin go. */

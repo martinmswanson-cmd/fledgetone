@@ -25,6 +25,8 @@ The program is `build/fledge-host_artefacts/Release/fledge-host.exe`. `build/` i
 - `fledge-host --play --file <plugin.vst3> --uid <id> --rate <Hz> --block <frames> --in <pipe> --out <pipe>`
   loads that plugin and talks to the app over two named pipes (`\\.\pipe\<name>` on Windows, a
   Unix socket in `$TMPDIR` elsewhere). The app makes the pipes; see `desktop/pluginHost.cjs`.
+  Add `--offline` for an export: the plugin is told it's rendering, not playing live (JUCE's
+  `setNonRealtime`), and the app asks for its sound as fast as it can make it.
 
 ## Files
 

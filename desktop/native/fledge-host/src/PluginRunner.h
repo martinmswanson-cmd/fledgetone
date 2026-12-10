@@ -32,8 +32,12 @@ public:
     PluginRunner (Pipe& out, double sampleRate, int blockSize);
     ~PluginRunner() override;
 
-    /** Load and prepare the plugin (message thread). An empty string, or why it couldn't. */
-    juce::String load (const juce::PluginDescription& description);
+    /**
+     * Load and prepare the plugin (message thread). An empty string, or why it couldn't. With
+     * `offline`, for a render (an export): the plugin is told so (setNonRealtime), so one that streams
+     * its samples from disk loads each in full rather than skip what isn't ready in time.
+     */
+    juce::String load (const juce::PluginDescription& description, bool offline = false);
 
     /** What the app is told once the plugin is ready (name, latency, ...). */
     juce::var describe() const;

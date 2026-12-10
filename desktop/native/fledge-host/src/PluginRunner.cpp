@@ -46,7 +46,7 @@ PluginRunner::~PluginRunner()
     plugin.reset();
 }
 
-juce::String PluginRunner::load (const juce::PluginDescription& d)
+juce::String PluginRunner::load (const juce::PluginDescription& d, bool offline)
 {
     juce::String error;
     auto made = formats.createPluginInstance (d, sampleRate, blockSize, error);
@@ -69,7 +69,7 @@ juce::String PluginRunner::load (const juce::PluginDescription& d)
     }
 
     made->setPlayHead (this);
-    made->setNonRealtime (false);
+    made->setNonRealtime (offline);
     made->prepareToPlay (sampleRate, blockSize);
 
     const auto& params = made->getParameters();

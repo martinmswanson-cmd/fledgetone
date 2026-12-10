@@ -1,11 +1,12 @@
 // Unit tests for plugins installed on the computer (desktop app): the address and the events in
-// src/audio/plugins/nativeAddress.ts, and the AudioWorklet's ring of rendered sound
+// src/audio/plugins/nativeAddress.ts, a render's take of the host's sound (HostTake), and the
+// AudioWorklet's ring of rendered sound
 // (src/audio/plugins/nativeWorklet.ts, run here with stand-ins for the worklet globals).
 // Run with `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { nativeUrl, isNativeUrl, nativeUidOf, frameAt, hostEventOf, nativeStateOf, savedDataFor, NATIVE_RENDER_WORDS } = await import('../src/audio/plugins/nativeAddress.ts');
+const { nativeUrl, isNativeUrl, nativeUidOf, frameAt, hostEventOf, nativeStateOf, savedDataFor, NATIVE_RENDER_WORDS, HostTake } = await import('../src/audio/plugins/nativeAddress.ts');
 const { NATIVE_WORKLET, NATIVE_WORKLET_SOURCE } = await import('../src/audio/plugins/nativeWorklet.ts');
 
 test('an installed plugin has one address, the same on every computer', () => {
@@ -37,7 +38,65 @@ test("a song keeps a plugin's settings for that plugin only", () => {
   assert.equal(savedDataFor('d7709eec', s), null);
   assert.equal(savedDataFor('190e4fbd', { ...s, data: '' }), null);
   assert.equal(savedDataFor('190e4fbd', { values: [1] }), null);
-  assert.match(NATIVE_RENDER_WORDS('Surge XT'), /^Surge XT is a plugin installed on this computer/);
+  // A render that can't play one says which and why, and how to export the rest
+  assert.match(NATIVE_RENDER_WORDS('Surge XT'), /^Surge XT couldn't play in this export: it plays only in the Fledgetone desktop app/);
+  assert.match(NATIVE_RENDER_WORDS('Dexed', 'it isnâ€™t installed on this computer'), /^Dexed couldn't play in this export: it isnâ€™t installed on this computer\. To export the rest of the song now, mute that track\.$/);
+});
+
+/** The host's sound for its frames start on: left start + i, right -(start + i). */
+function hostChunk(start, frames) {
+  const data = new Float32Array(2 * frames);
+  for (let i = 0; i < frames; i++) {
+    data[i] = start + i;
+    data[frames + i] = -(start + i);
+  }
+  return data;
+}
+
+test("a render takes the host's sound by song frame, the plugin's delay taken off", () => {
+  const take = new HostTake(100);
+  assert.equal(take.needs(1000), 1100);
+  // The host renders in whole blocks, so a little past what was asked
+  assert.equal(take.add(0, 1152, 2, hostChunk(0, 1152)), true);
+  assert.equal(take.received, 1152);
+  const [l, r] = take.take(0, 1000);
+  assert.equal(l.length, 1000);
+  // Song frame 0 is the host's frame 100: a note on the beat sounds on it
+  assert.equal(l[0], 100);
+  assert.equal(r[0], -100);
+  assert.equal(l[999], 1099);
+  // The next step follows on exactly: no frame lost or played twice where steps meet
+  assert.equal(take.add(1152, 1152, 2, hostChunk(1152, 1152)), true);
+  const [l2] = take.take(1000, 2000);
+  assert.equal(l2[0], 1100);
+  assert.equal(l2[999], 2099);
+});
+
+test("a render's take keeps the host's sound in order, and a mono plugin plays in both ears", () => {
+  const take = new HostTake(0);
+  // Not following on from what came before
+  assert.equal(take.add(128, 128, 2, hostChunk(128, 128)), false);
+  assert.equal(take.add(0, 128, 2, new Float32Array(10)), false);
+  const mono = new Float32Array(128).map((_, i) => i);
+  assert.equal(take.add(0, 128, 1, mono), true);
+  const [l, r] = take.take(0, 128);
+  assert.deepEqual([...r], [...l]);
+  // Asking past what came is an error, not silence passed off as the plugin's sound
+  assert.throws(() => take.take(128, 256));
+  // Many small chunks, many steps: still every frame once, in order
+  const t2 = new HostTake(7);
+  let sent = 0;
+  const got = [];
+  for (let step = 1; step <= 50; step++) {
+    const to = step * 333;
+    while (t2.received < t2.needs(to)) {
+      assert.equal(t2.add(sent, 128, 2, hostChunk(sent, 128)), true);
+      sent += 128;
+    }
+    got.push(...t2.take((step - 1) * 333, to)[0]);
+  }
+  assert.equal(got.length, 50 * 333);
+  assert.ok(got.every((v, i) => v === i + 7));
 });
 
 /** The worklet's processor, run with stand-ins for what an AudioWorkletGlobalScope gives it. */
