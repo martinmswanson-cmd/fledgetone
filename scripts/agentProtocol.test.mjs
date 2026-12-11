@@ -79,6 +79,8 @@ test('proofs: the studio and the helper prove the same code differently, and a w
 
 test('which pages may connect, and at which address', () => {
   assert.ok(P.originAllowed('https://fledgetone.com'));
+  assert.ok(P.originAllowed('app://fledgetone'));
+  for (const o of ['app://fledgetone.evil', 'app://evil', 'http://fledgetone']) assert.ok(!P.originAllowed(o), o);
   for (const o of ['https://evil.example', 'http://fledgetone.com', 'https://fledgetone.com.evil.example', undefined, '']) assert.ok(!P.originAllowed(o), String(o));
   assert.ok(!P.originAllowed('http://localhost:5173'));
   assert.ok(P.originAllowed('http://localhost:5173', { dev: true }));

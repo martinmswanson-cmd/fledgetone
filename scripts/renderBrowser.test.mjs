@@ -50,7 +50,7 @@ if (skip) console.log(`# renderBrowser: skipped: ${skip}`);
 
 function cli(...args) {
   return new Promise((resolve) => {
-    execFile(process.execPath, ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), ...args], { cwd: work, env, timeout: 240_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) =>
+    execFile(process.execPath, ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), ...args], { cwd: work, env, timeout: 240_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) =>
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr })
     );
   });
@@ -331,7 +331,7 @@ test('before and after a suggestion, through the agent helper: only the bars it 
   copyFileSync(SONG, join(root, 'song.fledgetone.json'));
   const { Client } = await import(pathToFileURL(join(SDK, 'dist/esm/client/index.js')).href);
   const { StdioClientTransport } = await import(pathToFileURL(join(SDK, 'dist/esm/client/stdio.js')).href);
-  const transport = new StdioClientTransport({ command: process.execPath, args: ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', root, '--offline'], cwd: ROOT, env, stderr: 'pipe' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', root, '--offline'], cwd: ROOT, env, stderr: 'pipe' });
   const client = new Client({ name: 'test agent', version: '1' });
   await client.connect(transport);
   const call = async (name, args) => {
@@ -655,7 +655,7 @@ test('stems: never matched to a loudness target (and the summary says so); an MP
 test('Ctrl+C twice: the browser and its folder are cleaned up all the same', { skip, timeout: 120_000 }, async () => {
   const tmpRoot = join(work, 'tmp');
   mkdirSync(tmpRoot);
-  const child = spawn(process.execPath, ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), 'render', SONG, '-o', 'stopped.wav', '--offline', '--verbose'], { cwd: work, env: { ...env, TMPDIR: tmpRoot }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'render', SONG, '-o', 'stopped.wav', '--offline', '--verbose'], { cwd: work, env: { ...env, TMPDIR: tmpRoot }, stdio: ['ignore', 'pipe', 'pipe'] });
   let err = '';
   child.stderr.on('data', (d) => (err += d));
   const deadline = Date.now() + 60_000;

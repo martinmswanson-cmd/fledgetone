@@ -54,7 +54,7 @@ test.after(() => rmSync(tmp, { recursive: true, force: true }));
 
 function cli(...args) {
   return new Promise((resolve) => {
-    execFile(process.execPath, ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), ...args], { cwd: ROOT, timeout: 60_000 }, (err, stdout, stderr) =>
+    execFile(process.execPath, ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), ...args], { cwd: ROOT, timeout: 60_000 }, (err, stdout, stderr) =>
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr })
     );
   });
@@ -299,7 +299,7 @@ test('render_file and listen with a file: only inside --root, never through a li
   const { StdioClientTransport } = await import(pathToFileURL(join(SDK, 'dist/esm/client/stdio.js')).href);
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', work],
+    args: ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'mcp', '--port', '0', '--root', work],
     cwd: ROOT,
     stderr: 'pipe',
     // (no browser is ever reached here: each call is refused first)
@@ -460,7 +460,7 @@ const browserEnv = { ...process.env, FLEDGETONE_CACHE: join(tmp, 'cache') };
 /** The command line, given the time a render takes. */
 function slowCli(...args) {
   return new Promise((resolve) => {
-    execFile(process.execPath, ['--import', join(CLI, 'src/tsHook.mjs'), join(CLI, 'src/fledgetone.ts'), ...args], { cwd: tmp, env: browserEnv, timeout: 240_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) =>
+    execFile(process.execPath, ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), ...args], { cwd: tmp, env: browserEnv, timeout: 240_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) =>
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout, stderr })
     );
   });
@@ -644,4 +644,15 @@ test('measure through the browser: a close-up past the end is refused as for a W
   const both = await slowCli('measure', mp3, '--against', mp3, '--offline', '--json');
   assert.equal(both.code, 0, both.stderr);
   assert.match(JSON.parse(both.stdout).against.notes[0], /short\.mp3 against short\.mp3/);
+});
+
+test('a song with plugins installed on the computer is refused by name, up front: only the desktop app plays them', () => {
+  const t = (name, url, muted = false) => ({ name, isMuted: muted, plugin: { id: 'p', url, name: `${name} plugin` } });
+  assert.equal(rc.computerPluginWhy({ tracks: [t('Lead', 'builtin:fledge')] }), null);
+  // (a muted one isn't heard: the rest renders)
+  assert.equal(rc.computerPluginWhy({ tracks: [t('Strings', 'native:vst3/5fa2c0d1', true)] }), null);
+  const why = rc.computerPluginWhy({ tracks: [t('Strings', 'native:vst3/5fa2c0d1'), t('Horns', 'native:vst3/1234abcd')] });
+  assert.match(why, /^"Strings" \(Strings plugin\), "Horns" \(Horns plugin\) play plugins installed on the computer/);
+  assert.match(why, /desktop app/);
+  assert.match(why, /mute those tracks/);
 });

@@ -49,7 +49,7 @@ export const InstalledPluginDialog: React.FC<{ onClose: () => void }> = ({ onClo
       <div className="p-4 flex flex-col gap-3 text-xs text-forge-muted min-w-[22rem]">
         <p className="leading-snug">
           VST3 instruments installed on this computer. Each becomes a new track you play like any other, with its own window. A song that uses one
-          plays it only on a computer that has it installed, and can't be exported yet.
+          plays it, and exports with it, only on a computer that has it installed.
         </p>
         {error && <p className="text-red-300 leading-snug">{error}</p>}
         {!plugins && !error && (

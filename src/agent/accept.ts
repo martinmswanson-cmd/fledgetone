@@ -4,16 +4,17 @@
  * tempo and master), after checking it still fits (see acceptDecision: for another song, out of
  * date, or applied again to the song as it is now and to be heard again first). Then what the store's own actions
  * would have done on the side: the live mix's master and tempo-synced effects, and the recordings
- * of instruments the suggestion chose. A song that would go in exactly as it is now adds no undo
+ * of instruments the suggestion chose, and the settings it gave a plugin that's playing. A song that would go in exactly as it is now adds no undo
  * step: the undo and redo histories stay as they are. Only a real click or key press accepts: a
  * click made by a script (an event that isn't trusted) does nothing.
  */
-import { allOrNothing, currentProject, masterFxOf, tagLastStep, useTimelineStore } from '../store/timelineStore';
+import { allOrNothing, currentProject, masterFxOf, noteStepPlugins, tagLastStep, useTimelineStore } from '../store/timelineStore';
 import type { ProjectSnapshot } from '../store/project';
 import { stableJson } from './fingerprint';
 import type { Track } from '../store/timelineTypes';
 import { isInstrumentKey } from '../audio/instrumentCatalog';
 import { liveMix } from '../audio/engine';
+import { restoreWamState } from '../audio/wamHost';
 import { setLiveStripTempo } from '../audio/liveTracks';
 import { hasRecordings, loadQuick } from '../audio/samplers/samplerManager';
 import { forgetAudition, stopAudition, useAudition } from '../audio/auditionPlayer';
@@ -80,6 +81,19 @@ export function applyAsOneStep(song: ProjectSnapshot): boolean | 'same' {
   // Instruments the suggestion chose that play recordings: their sounds start loading now
   const had = new Map(before.map((t) => [t.id, t.instrumentKey]));
   for (const t of tracks) if (had.get(t.id) !== t.instrumentKey && hasRecordings(t.instrumentKey)) void loadQuick(t.instrumentKey).catch(() => {});
+  // Plugins the suggestion gave other settings: the playing plugin takes them now (it isn't built
+  // again, and its settings read live every few seconds would otherwise put the old ones back)
+  const plugins = new Map(before.flatMap((t) => (t.plugin ? [[t.plugin.id, t.plugin] as const] : [])));
+  const given: string[] = [];
+  for (const t of tracks) {
+    const was = t.plugin ? plugins.get(t.plugin.id) : undefined;
+    if (t.plugin && was && was.url === t.plugin.url && t.plugin.state !== undefined && stableJson(was.state) !== stableJson(t.plugin.state)) {
+      restoreWamState(t.plugin.id, t.plugin.state);
+      given.push(t.plugin.id);
+    }
+  }
+  // (and Undo and Redo of the step give them back the settings they restore)
+  noteStepPlugins(given);
   return true;
 }
 

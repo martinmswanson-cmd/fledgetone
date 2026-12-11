@@ -135,6 +135,8 @@ With files you can also hear the song without the studio: listen with "file" mea
 
 listen with a file and hear_audio can also describe a sound's character (bright, dark, rough, wide...) and return pictures of it: a spectrogram, a level picture, close-ups of moments you name.
 
+In the Fledgetone desktop app the studio can also play plugins installed on the musician's computer (VST3): list_plugins finds them, get_plugin reads one that's playing, and the ops add_plugin_track, set_plugin_state, set_plugin_params and set_clip_lane (controllers such as CC 1 and CC 11) use them; listen hears them there.
+
 Read the fledgetone://docs/ops resource for the ops and their units before you suggest. Try ops with preview_suggestion first. Keep suggestions small and say why in plain words.`;
 
 /** The MCP server with every tool and resource. */
@@ -322,6 +324,39 @@ export function createMcpServer({ root, bridge, render = {} }: McpOptions): McpS
         if (file) return { lanes: agentAutomation(songFile(file), q) };
         needStudio();
         return live('get_automation', q);
+      })
+  );
+
+  server.registerTool(
+    'list_plugins',
+    {
+      title: 'Plugins on the computer',
+      description:
+        'The plugins installed on the musician’s computer (VST3), from the Fledgetone desktop app: id (for add_plugin_track), name, vendor, and whether it’s an instrument. Only with the studio, and only in the desktop app (a browser has none).',
+      inputSchema: { rescan: z.boolean().optional().describe('Look in the plugin folders afresh (after installing one): slower') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ rescan }) =>
+      guard(() => {
+        needStudio();
+        // (a look in the folders afresh opens every plugin to ask what it is: it can take a minute)
+        return live('list_plugins', { rescan: rescan === true }, rescan ? LIMITS.listenTimeoutMs : LIMITS.requestTimeoutMs);
+      })
+  );
+
+  server.registerTool(
+    'get_plugin',
+    {
+      title: 'Read a plugin track',
+      description:
+        'A Plugin track’s plugin as it plays in the studio now: its parameters (id, name, value 0 to 1; for set_plugin_params, and "plugin:<id>" lanes in set_automation) and, with settings: true, its whole settings as the plugin gives them (text, for set_plugin_state and add_plugin_track). Only with the studio; a plugin installed on the computer only in the desktop app.',
+      inputSchema: { trackId: z.string(), settings: z.boolean().optional().describe('Also return the plugin’s settings (can be large)'), query: z.string().optional().describe('Only parameters whose name contains this') },
+      annotations: { readOnlyHint: true },
+    },
+    (q) =>
+      guard(() => {
+        needStudio();
+        return live('get_plugin', q);
       })
   );
 

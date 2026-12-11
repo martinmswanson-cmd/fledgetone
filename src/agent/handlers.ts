@@ -29,6 +29,11 @@ import { announce, freshen, hearingAsFound, hearingByRules, heardForAgent, isOpe
 import { refreshSuggestions, songContext } from './songWatch';
 import { forgetAudition } from '../audio/auditionPlayer';
 import { queueFinding, stopFinding, useFinding } from './whereHeard';
+import { nativePluginsApi } from '../native/desktopApp';
+import { liveWam } from '../audio/wamHost';
+
+/** The most parameters get_plugin lists at once (a synth has hundreds: ask with a query for the rest). */
+const MAX_PLUGIN_PARAMS = 200;
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown, max = 200) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
@@ -301,6 +306,44 @@ function handlersAsTheyAre(): Partial<Record<StudioMethod, Handler>> {
       useSuggestions.setState({ highlight: { target, ...(note ? { note } : {}), until: Date.now() + 6000 } });
       announce(`Your agent points at ${what} on the timeline${note ? `, saying “${shortText(note)}”` : '.'}`);
       return { ok: true, shown: given[0] };
+    },
+
+    list_plugins: async (p) => {
+      const api = nativePluginsApi();
+      if (!api) throw new HandlerError('not_available', 'Plugins installed on a computer play only in the Fledgetone desktop app: this studio is in a browser.');
+      const list = await api.list(p.rescan === true);
+      return { plugins: list.map((x) => ({ id: x.uid, name: x.name, vendor: x.vendor, category: x.category, instrument: x.instrument })) };
+    },
+
+    get_plugin: async (p) => {
+      const t = byAgentId(useTimelineStore.getState().tracks, str(p.trackId) ?? '');
+      if (!t) throw new HandlerError('not_found', 'There is no track with that id.');
+      if (!t.plugin) throw new HandlerError('not_found', 'That track doesn’t play a plugin.');
+      const inst = liveWam(t.plugin.id);
+      const node = inst?.audioNode;
+      // (Still loading, just after a suggestion added it: the settings the song keeps are those it loads with)
+      const kept = (t.plugin.state as { data?: unknown } | undefined)?.data;
+      if (!node?.getParameterInfo && p.settings === true && t.plugin.url.startsWith('native:') && typeof kept === 'string') {
+        return { name: t.plugin.name, address: t.plugin.url, params: [], playing: false, note: 'Not playing in the studio yet: these are the settings the song keeps for it. Ask again in a moment for its parameters.', settings: kept };
+      }
+      if (!node?.getParameterInfo) throw new HandlerError('not_ready', `${t.plugin.name} isn’t playing in the studio yet (still loading, or it couldn’t load here).`);
+      const query = str(p.query)?.toLowerCase();
+      const info = await node.getParameterInfo();
+      const values = ((await node.getParameterValues?.(true).catch(() => ({}))) ?? {}) as Record<string, { value: number }>;
+      const params = Object.entries(info)
+        .map(([id, x]) => ({ id, label: x.label ?? id, defaultValue: x.defaultValue ?? 0 }))
+        .filter((x) => !query || x.label.toLowerCase().includes(query))
+        .slice(0, MAX_PLUGIN_PARAMS)
+        .map((x) => ({ id: x.id, name: x.label, value: Math.round((values[x.id]?.value ?? x.defaultValue) * 1e4) / 1e4, default: Math.round(x.defaultValue * 1e4) / 1e4 }));
+      const state = p.settings === true ? await node.getState?.() : undefined;
+      const data = t.plugin.url.startsWith('native:') ? (state as { data?: unknown } | undefined)?.data : undefined;
+      return {
+        name: t.plugin.name,
+        address: t.plugin.url,
+        params,
+        ...(Object.keys(info).length > params.length ? { more: `${Object.keys(info).length - params.length} more: ask with a query` } : {}),
+        ...(p.settings === true ? { settings: typeof data === 'string' ? data : null } : {}),
+      };
     },
 
     get_view: () => {
