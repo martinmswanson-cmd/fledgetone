@@ -52,6 +52,7 @@ export function starterLoudness(id: string, group: string): number {
  */
 export const STARTER_LEVELS: Readonly<Record<string, { trim: number; lufs: number }>> = {
   lofi: { trim: 3.5, lufs: -14.7 }, // -14.7
+  lofiSession: { trim: 5, lufs: -15.2 },
   ambient: { trim: 10.5, lufs: -19 }, // -18.6
   celtic: { trim: -1.5, lufs: -14.8 }, // -14.6
   tavern: { trim: 4, lufs: -15.3 }, // -14.9
