@@ -110,6 +110,23 @@ test('a written pair measures within 0.5 LU, changed by one gain alone', () => {
   }
 });
 
+test('the two of a pair are the same length: the shorter ends in silence', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'blind-'));
+  try {
+    const long = { channels: tone(0.2), sampleRate: SR, label: 'long' };
+    const cut = long.channels[0].length - 5000;
+    const short = { channels: tone(0.1).map((c) => c.slice(0, cut)), sampleRate: SR, label: 'short' };
+    R.writeBlind(dir, [{ id: 1, question: 'Which one?', a: long, b: short }], () => 0);
+    const [A, B] = ['A', 'B'].map((x) => R.readWav(join(dir, 'blind', `pair-01-${x}.wav`)).channels[0]);
+    assert.equal(A.length, long.channels[0].length);
+    assert.equal(B.length, A.length);
+    assert.ok(B.slice(cut).every((v) => v === 0));
+    assert.equal(short.channels[0].length, cut);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('silent renders are refused', () => {
   assert.throws(() => R.heard({ channels: tone(0), sampleRate: SR }, 'brushKit'), /brushKit.*silent/);
   assert.ok(R.heard({ channels: tone(0.1), sampleRate: SR }, 'x').lufs < 0);

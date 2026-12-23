@@ -10,7 +10,8 @@
 //
 // The two of a pair are matched by one constant gain each: down to the quieter one's integrated
 // loudness, then both down together if a true peak would pass CEILING_DBTP. Nothing is compressed
-// or limited, so the balance and the transients are the render's own. The renders come from
+// or limited, so the balance and the transients are the render's own. The shorter of a pair ends in
+// silence, so both are the same length. The renders come from
 // `npm run build:runtime` and `npm run build:cli`: build both after changing src/.
 //
 // Used by kit-compare.mjs and blind-pairs.mjs. Matching loudness says nothing about which sounds
@@ -120,6 +121,14 @@ const gained = (channels, db) => {
   return channels.map((c) => c.map((v) => v * g));
 };
 
+/** Channels with silence added at the end, up to `frames`. */
+const padded = (channels, frames) =>
+  channels.map((c) => {
+    const out = new Float32Array(frames);
+    out.set(c);
+    return out;
+  });
+
 /**
  * Write the blind pairs of a review into `dir` (blind/ and key/KEY.json) and return the key.
  * A pair is { id, question, a, b }, each side { channels, sampleRate, label, ...anything to keep in
@@ -136,10 +145,12 @@ export function writeBlind(dir, pairs, coin = () => randomInt(2)) {
     if (coin()) sides.reverse();
     const entry = { id, question };
     const after = [];
+    // A render ends when its sound does, so the longer file could give away which side it is
+    const frames = Math.max(a.channels[0].length, b.channels[0].length);
     for (const [i, [{ channels, sampleRate, ...about }, gainDb]] of sides.entries()) {
       const side = 'AB'[i];
       const file = join(blind, name(id, side));
-      fs.writeFileSync(file, wavBytes(gained(channels, gainDb), sampleRate));
+      fs.writeFileSync(file, wavBytes(padded(gained(channels, gainDb), frames), sampleRate));
       const m = measure(readWav(file));
       after.push(m.lufs);
       entry[side] = { ...about, gainDb, matchedLufs: m.lufs, matchedTruePeakDbtp: m.truePeakDbtp };
