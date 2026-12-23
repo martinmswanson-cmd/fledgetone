@@ -21,6 +21,7 @@ import { maxOf } from '../support/minMax';
  */
 export const STARTERS = [
   { id: 'lofi', group: 'Chill & World', name: 'Lo-Fi', detail: '82 BPM, D minor, swung. Electric piano ninths through tape, a dusty breakbeat, upright bass, a flute line and rain: calm levels and menus.' },
+  { id: 'lofiSession', group: 'Chill & World', name: 'Lo-Fi Session', detail: '82 BPM, D minor, swung. The Lo-Fi starter with a recorded drum kit in place of the dusty breakbeat, its snare and bass further back.' },
   { id: 'ambient', group: 'Chill & World', name: 'Ambient', detail: '70 BPM, D major. Warm and glass pads, a kalimba melody and crystal sparkles: exploring, resting.' },
   { id: 'celtic', group: 'Chill & World', name: 'Celtic', detail: '112 BPM, D major. A fiddle reel over strummed guitar and bodhrán, a tin whistle, then the pipes.' },
   { id: 'tavern', group: 'Chill & World', name: 'Fantasy Tavern', detail: '110 BPM, D minor jig. Hammered dulcimer, lute, hand drum, accordion and recorder: inns and villages.' },
@@ -65,17 +66,40 @@ const VIBRATO: ClipExpression = { vibrato: [{ at: 0, value: 0.3 }] };
 
 // ---------- Lo-Fi ----------
 
-function lofi(): ProjectSnapshot {
+/**
+ * The Lo-Fi starter's drums and bass: `break` is the original, on the synthesized Break Kit;
+ * `session` plays the same notes at the same times on the recorded Session Kit.
+ */
+interface LofiBand {
+  kit: InstrumentKey;
+  drumLevel: number;
+  /** The drums' crush and low-pass */
+  dusty: boolean;
+  /** The two backbeats' velocities */
+  snare: [number, number];
+  bassLevel: number;
+}
+const LOFI_BANDS = {
+  break: { kit: 'breakbeatKit', drumLevel: -4, dusty: true, snare: [0.75, 0.78], bassLevel: -4 },
+  // The recordings play some 6 LU quieter on this beat than the Break Kit, so the fader is up; not
+  // all the way, as their hits peak far higher over their loudness. No crush: it mixes in a copy 6 ms
+  // late, which cancels around 83 Hz, where this kick has its weight (it measured 7 LU quieter
+  // through it), and the low-pass took the hats away. The backbeats are 4 to 5 dB down, still on the
+  // recordings of the same loudness, and the bass 2.5 dB
+  session: { kit: 'sessionKit', drumLevel: 1, dusty: false, snare: [0.58, 0.6], bassLevel: -6.5 },
+} satisfies Record<string, LofiBand>;
+
+function lofi(band: LofiBand = LOFI_BANDS.break): ProjectSnapshot {
   const tape = { crush: bits(12), tone: 5000, wow: 0.25, mix: 0.5 };
   const keys = track('Keys', 'rhodes', {
     volume: -11.5, reverbSend: 0.3,
     fx: { lofi: { on: true, ...tape }, chorus: { on: true, rate: 0.8, depth: 0.5, mix: 0.3 }, filter: { on: true, type: 'lowpass', cutoff: 3000 }, human: human(0.4) },
   });
-  const drums = track('Drums', 'breakbeatKit', {
-    volume: -4,
-    fx: { lofi: { on: true, crush: bits(10), tone: 7000, wow: 0, mix: 0.4 }, filter: { on: true, type: 'lowpass', cutoff: 5000 }, compressor: { on: true, threshold: -20, ratio: 3, makeup: 2 }, human: human(0.5) },
+  const drums = track('Drums', band.kit, {
+    volume: band.drumLevel,
+    fx: { lofi: { on: band.dusty, crush: bits(10), tone: 7000, wow: 0, mix: 0.4 }, filter: { on: band.dusty, type: 'lowpass', cutoff: 5000 }, compressor: { on: true, threshold: -20, ratio: 3, makeup: 2 }, human: human(0.5) },
   });
-  const bass = track('Bass', 'uprightBass', { volume: -4, fx: { peq: peq(lowCut(35)), filter: { on: true, type: 'lowpass', cutoff: 2000 }, human: human(0.3) } });
+  const bass = track('Bass', 'uprightBass', { volume: band.bassLevel, fx: { peq: peq(lowCut(35)), filter: { on: true, type: 'lowpass', cutoff: 2000 }, human: human(0.3) } });
   const melody = track('Flute', 'flute', { volume: -14, reverbSend: 0.4, delaySend: 0.15, pan: 0.2, fx: { lofi: { on: true, ...tape, wow: 0.15, mix: 0.4 }, peq: peq(lowCut(200)), human: human(0.3, 0.2) } });
   const rain = track('Rain', 'rainPad', { volume: -26, reverbSend: 0.3, fx: { filter: { on: true, type: 'lowpass', cutoff: 4000 } } });
   // Dm9 - G13 - Cmaj9 - A7(b9), a bar each, played lazily (a little after the beat), the pedal held
@@ -89,7 +113,7 @@ function lofi(): ProjectSnapshot {
   const late = 0.11;
   const beat = everyBar(2, (b): Step[] => [
     [0, D.kick, 0.8], [7, D.kick, 0.5], [10, D.kick, 0.7], ...(b ? [[13, D.kick, 0.45] as Step] : []),
-    [4 + late, D.snare, 0.75], [12 + late, D.snare, 0.78], [9, D.snare, 0.25], ...(b ? [[15, D.snare, 0.3] as Step] : []),
+    [4 + late, D.snare, band.snare[0]], [12 + late, D.snare, band.snare[1]], [9, D.snare, 0.25], ...(b ? [[15, D.snare, 0.3] as Step] : []),
     ...[0, 2, 4, 6, 8, 10, 12, 14].map((s): Step => [s, D.closedHat, s % 4 === 0 ? 0.45 : 0.28]),
   ]);
   const bassLine: Step[] = [
@@ -316,16 +340,17 @@ function eastern(): ProjectSnapshot {
 }
 
 const BUILDERS: Record<StarterId, () => ProjectSnapshot> = {
-  lofi, ambient, celtic, latin, tavern, eastern,
+  lofi: () => lofi(), lofiSession: () => ({ ...lofi(LOFI_BANDS.session), name: 'Lo-Fi Session starter' }), ambient, celtic, latin, tavern, eastern,
   ...WORLD_BUILDERS,
 };
 
 /**
  * A fresh copy of a starter. Its ids are the same every time (withStableIds), so every copy plays
  * and exports exactly alike: the Human insert's drift, and the recordings it picks, follow them.
+ * Lo-Fi Session takes Lo-Fi's ids, so its notes drift off the beat exactly as Lo-Fi's do.
  */
 export function createStarter(id: StarterId): ProjectSnapshot {
-  return withStableIds(`starter_${id}`, () => {
+  return withStableIds(`starter_${id === 'lofiSession' ? 'lofi' : id}`, () => {
     const p = withGlue(id, wholeSong(withSwells(inRange(withSeats(recorded(BUILDERS[id]()))))));
     // Last, the level: each starter brought to its group's loudness (see startersLoudness.ts)
     return trimMix(ownVibrato(p), starterTrimDb(id));

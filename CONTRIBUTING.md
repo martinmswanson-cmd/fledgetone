@@ -379,6 +379,18 @@ python3 scripts/audio-check/phrases.py /tmp/after
 It needs Playwright with Chromium, ffmpeg, and Python with numpy. When a change is meant to be
 heard, attach a short before-and-after recording of the same phrase to the pull request.
 
+To have someone compare two versions without knowing which is which, make blind pairs matched in
+loudness (they need `npm run build:runtime` and `npm run build:cli`, and no dev server):
+
+```sh
+node scripts/audio-check/kit-compare.mjs song.fledgetone.json --track <id> --bars 9-12 --kits breakbeatKit,sessionKit --out /tmp/kits
+node scripts/audio-check/kit-compare.mjs --groove hats --kits studioKit,sessionKit,brushKit --out /tmp/hats   # or ghosts, backbeat
+node scripts/audio-check/blind-pairs.mjs pairs.json --out /tmp/review     # any two songs, or two versions of one
+```
+
+Give the listener only the `blind` folder: `key/KEY.json` says which file is which. Loudness,
+peaks and crest are in `levels.csv`; they say how a sound differs, never which is better.
+
 Exports must repeat exactly. `node scripts/audio-check/repeat.cjs` renders every generated
 instrument, kit, insert and a few starters twice and says which differ (`KEYS`, `FX`, `STARTERS`
 and `THREADS` pick what it renders; see its header), and each instrument again for over a minute
