@@ -179,6 +179,12 @@ about 720 MB of zips; each is deleted once split).
   not their first tenth or their peak, as a loud bowed note can start slower than a soft one; and a recording that isn't one steady note (a louder sound
   caught with it, or a quiet sound before it) is left out for the note's other loudnesses.
 
+- **`heldParts.mjs`** finds held recordings whose loop runs on past the end of the note (`held_span`
+  takes the last moment within 15 dB of the loudest, which can be the room or a rumble after the
+  bow has stopped), so a held note falls silent every time round, and writes the part of each that
+  holds to `src/audio/heldParts.ts`. The app lengthens that part as it loads the recording. Run it
+  after rebuilding a string set: `node scripts/real-samples/heldParts.mjs violin viola cello`.
+
 Every set recorded at several loudnesses has been rebuilt with the matching and lining up
 above. After rebuilding one, play a velocity sweep on it in the app (the same note at rising
 velocities, a few notes across its range): each should be at least as loud as the one before.

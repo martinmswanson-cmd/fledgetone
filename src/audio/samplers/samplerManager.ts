@@ -19,7 +19,7 @@ import { foldToMono, isDualMono, keptLength, lengthenSustain, levelOutline, OUTL
 import { chooseNoteToSteal, noteLevelNow } from './noteStealing';
 import { blendFor, correlationOf, layerBlend } from './layerBlend';
 import { expressiveCutoff, OPEN_CUTOFF } from './velocityTone';
-import { decodedBytes, decodedOf, setDecodedBytes } from './setSizes';
+import { decodedBytes, decodedOf, heldSeconds, setDecodedBytes } from './setSizes';
 import { BLEND_ZONE, chooseExportDecodes, COPY_SEMITONES, decodeRateOf, OVERSAMPLE, indexRecordings, layerOf, layersInReach, lowMemoryDevice, neededPitches, neededSamples, quickLayer, quickSamples, songNotesByInstrument, SPARSE_QUICK, STRETCH_SEMITONES } from './songSamples';
 import type { RecordingIndex, SongNotes, TrackPlan } from './songSamples';
 import { clearCopies, copyBytes, copySet, dropCopy, forgetCopiesOf, makeCopy, onCopyMade, setCopyCap, type CopySet, type CopyWish } from './pitchedCopies';
@@ -655,7 +655,9 @@ async function decodeEntry(source: SampleSource, name: string, rate: number): Pr
   const tuned = source.tune?.[name] ? retune(loaded, source.tune[name]) : loaded;
   const buffer = db ? louder(tuned, db) : tuned;
   const hz = noteHz(name);
-  const held = source.sustain ? extendSustain(buffer, source.sustain, hz) : source.ringOn ? ringOnBuffer(buffer, hz) : buffer;
+  // (a recording whose loop falls silent: lengthened from the part of it that holds)
+  const part = source.held?.[name];
+  const held = part ? extendSustain(buffer, { from: part[0], to: part[1], hold: heldSeconds(part) }, hz) : source.sustain ? extendSustain(buffer, source.sustain, hz) : source.ringOn ? ringOnBuffer(buffer, hz) : buffer;
   const ready = source.onset === undefined ? held : trimOnset(held, source.onset);
   const audio = ready.get();
   if (audio) {

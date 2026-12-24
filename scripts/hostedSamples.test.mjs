@@ -20,6 +20,7 @@ register(
 );
 const { INSTRUMENTS } = await import('../src/audio/instrumentCatalog.ts');
 const { HOSTED_SETS } = await import('../src/audio/hostedSets.ts');
+const { nearestMidi } = await import('../src/audio/samplers/songSamples.ts');
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 const hosted = Object.values(INSTRUMENTS).filter((d) => d.samples?.baseUrl.startsWith('fledgetone-samples/'));
@@ -95,3 +96,19 @@ test('each note has every loudness layer and take (a sparse set: one near it), l
   }
 });
 
+test('the solo violin borrows a neighbour\'s recording only where its own was left out', () => {
+  // [note, the recording it plays] at each loudness: those left out sound the wrong note, no note, or stop short
+  const name = (m) => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][m % 12] + (Math.floor(m / 12) - 1);
+  const { range, samples } = INSTRUMENTS.realViolin;
+  const borrowed = samples.layers.map((_, l) => {
+    const has = Object.keys(samples.samples).filter((k) => k.split('|')[1] === String(l)).map((k) => midiOf(k.split('|')[0])).sort((a, b) => a - b);
+    const out = [];
+    for (let m = range[0]; m <= range[1]; m++) if (!has.includes(m)) out.push(`${name(m)} plays ${name(nearestMidi(has, m))}`);
+    return out;
+  });
+  assert.deepEqual(borrowed, [
+    ['C5 plays B4', 'C#5 plays B4', 'D5 plays F5', 'D#5 plays F5', 'E5 plays F5'],
+    ['G#3 plays A3', 'D6 plays D#6'],
+    ['G#3 plays A3', 'D6 plays C#6', 'D#6 plays E6', 'D7 plays D#7'],
+  ]);
+});

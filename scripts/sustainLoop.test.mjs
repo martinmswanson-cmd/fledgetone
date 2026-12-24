@@ -22,6 +22,9 @@ register(
 
 const { lengthenSustain, planSustain, planRingOn, ringOn, RING_CUT_DB } = await import('../src/audio/samplers/recordingMaths.ts');
 
+const { HELD_PARTS } = await import('../src/audio/heldParts.ts');
+const { heldSeconds } = await import('../src/audio/samplers/setSizes.ts');
+
 const SR = 8000;
 /** A 3 s recording: a tone whose pitch and level wander, so no two stretches of it are alike. */
 function recording() {
@@ -107,6 +110,20 @@ function plucked(cut, dbPerS = -12) {
   for (let i = 0; i < n; i++) x[i] = 0.8 * 10 ** ((dbPerS * i) / SR / 20) * Math.sin((2 * Math.PI * 330 * i) / SR) * Math.min(1, i / 40);
   return x;
 }
+
+test('every held string recording lengthened as it loads has a loop, so a longer note never runs out', () => {
+  // (as samplerManager.ts extendSustain asks for it. 20 of them had none at a flat 6 s: they played once and stopped)
+  const [xf, fade] = [0.12 * SR, 0.3 * SR];
+  for (const [set, { parts }] of Object.entries(HELD_PARTS))
+    for (const [key, part] of Object.entries(parts)) {
+      const hz = 440 * 2 ** ((Number(key.split('_')[0]) - 69) / 12);
+      const [start, end] = part.map((s) => Math.round(s * SR));
+      const length = Math.round(heldSeconds(part) * SR);
+      const data = Float32Array.from({ length: end }, (_, i) => 0.3 * Math.sin((2 * Math.PI * hz * i) / SR));
+      const { loop } = planSustain(data, start, end, xf, length, fade, Math.round(Math.min(SR / hz, 0.03 * SR)));
+      assert.ok(loop && loop[1] <= length - fade + 1 && loop[1] - loop[0] > SR / 2, `${set} ${key} (${part.join(' to ')} s) has no loop`);
+    }
+});
 
 test('a note cut off while it sounds rings on at the rate it was dying away, to 60 dB down', () => {
   const data = plucked(3.1);

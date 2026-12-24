@@ -15,6 +15,7 @@
  */
 import { SAMPLE_TUNING } from './sampleTuning';
 import { HOSTED_SETS } from './hostedSets';
+import { HELD_PARTS } from './heldParts';
 import { evenLevels, SET_LEVELS } from './samplers/setLevels';
 import { FLATS, nb, noteName } from './soundfontSets';
 import { RETRO_INSTRUMENTS } from './instrumentCatalogRetro';
@@ -166,6 +167,11 @@ export interface SampleSource {
    * longer than its recording loops there for as long as the key is down (see hostedSets.ts).
    */
   loops?: Record<string, [number, number]>;
+  /**
+   * The part of a recording (by its key) that holds steady, in seconds, for those whose `loops`
+   * stretch falls silent: lengthened from it as it loads (see heldParts.ts), in place of the loop.
+   */
+  held?: Record<string, [number, number]>;
   /** Sounds the instrument makes as a key is let go, played when a note is released early (see ReleaseSounds) */
   releases?: ReleaseSounds;
   /**
@@ -331,7 +337,9 @@ function hosted(folder: string, notes: number[], layers: number[], takes: number
       }
   }
   const loops = HOSTED_SETS[folder]?.loops;
-  return { baseUrl: `fledgetone-samples/${folder}/`, fallbackUrl: `${SITE_SAMPLES}${folder}/`, samples, release, layers, version: HOSTED_SETS[folder]?.hash, ...(loops ? { loops: loopsOf(loops) } : {}) };
+  // (for the files they were measured on only)
+  const held = HELD_PARTS[folder]?.hash === HOSTED_SETS[folder]?.hash ? HELD_PARTS[folder] : undefined;
+  return { baseUrl: `fledgetone-samples/${folder}/`, fallbackUrl: `${SITE_SAMPLES}${folder}/`, samples, release, layers, version: HOSTED_SETS[folder]?.hash, ...(loops ? { loops: loopsOf(loops) } : {}), ...(held ? { held: loopsOf(held.parts) } : {}) };
 }
 /** Velocity tops for a set recorded at `n` loudnesses (see SampleSource.layers) */
 const LAYER_TOPS: Record<number, number[]> = { 1: [1], 2: [0.55, 1], 3: [0.35, 0.68, 1], 4: [0.3, 0.55, 0.8, 1], 5: [0.22, 0.42, 0.62, 0.82, 1] };
