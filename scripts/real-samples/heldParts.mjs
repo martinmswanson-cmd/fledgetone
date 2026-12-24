@@ -13,9 +13,11 @@ const { HOSTED_SETS } = await import(new URL('src/audio/hostedSets.ts', repo));
 const { chromium } = createRequire(new URL('tools/cli/package.json', repo))('playwright-core');
 const names = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];
 const sets = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-/** Fallen away: this far (dB) under the note's level, for this long (seconds) */
-const FALL = 12;
-const FALL_FOR = 0.1;
+/**
+ * Fallen away: this far (dB) under the note's level, for this long (seconds). The second is for a
+ * soft note whose bow starts unevenly, which the first takes for a fall and leaves nothing of.
+ */
+const FALLS = [[9, 0.06], [12, 0.1]];
 /** The held part ends where the level was last within this of the note's (dB) before it fell away */
 const NEAR = 3;
 /** Past the bow's attack (seconds; sooner in a short note, for a part of at least ROOM), and the longest part kept */
@@ -53,6 +55,22 @@ const levels = async (page, file, hz) =>
 const at = (list, p) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))];
 const round = (x) => Math.round(x * 100) / 100;
 
+/** The part of a note (its levels `e`) that holds before it first falls `fall` dB for `lasts` seconds, and its level there. */
+function heldPart(e, fall, lasts) {
+  const first = Math.round(0.3 / STEP);
+  const need = Math.round(lasts / STEP);
+  const level = at(e.slice(Math.round(0.15 / STEP), Math.round(0.9 / STEP)), 0.6);
+  let falls = first;
+  while (falls < e.length - need && !e.slice(falls, falls + need).every((v) => v < level - fall)) falls++;
+  const own = at(e.slice(first, Math.max(first + 1, falls)), 0.5);
+  let end = falls;
+  while (end > first && e[end] < own - NEAR) end--;
+  const to = end * STEP;
+  let from = Math.max(SOONEST, Math.min(FROM, to - ROOM));
+  while (from < to && e[Math.round(from / STEP)] < own - NEAR) from += STEP;
+  return { from: Math.max(from, to - MOST), to, own };
+}
+
 const browser = await chromium.launch({ channel: 'chrome' });
 const table = {};
 try {
@@ -71,22 +89,11 @@ try {
           const e = await levels(page, file, 440 * 2 ** ((midi - 69) / 12));
           const loop = e.filter((_, i) => i * STEP >= a && i * STEP + 0.06 <= b);
           const top = at(loop, 0.8);
-          if (loop.filter((v) => v < top - FALL).length * STEP < FALL_FOR && top > -45) continue;
-          // The note's level, before it first falls away for good
-          const first = Math.round(0.3 / STEP);
-          const need = Math.round(FALL_FOR / STEP);
-          const level = at(e.slice(Math.round(0.15 / STEP), Math.round(0.9 / STEP)), 0.6);
-          let fall = first;
-          while (fall < e.length - need && !e.slice(fall, fall + need).every((v) => v < level - FALL)) fall++;
-          const own = at(e.slice(first, Math.max(first + 1, fall)), 0.5);
-          let end = fall;
-          while (end > first && e[end] < own - NEAR) end--;
-          const to = end * STEP;
-          let from = Math.max(SOONEST, Math.min(FROM, to - ROOM));
-          while (from < to && e[Math.round(from / STEP)] < own - NEAR) from += STEP;
-          from = Math.max(from, to - MOST);
-          if (own < -45 || to - from < LEAST) silent.push(`${rec} (level ${own.toFixed(0)} dB, ${(to - from).toFixed(2)} s hold)`);
-          else found[rec] = [round(from), round(to)];
+          if (loop.filter((v) => v < top - FALLS[0][0]).length * STEP < FALLS[0][1] && top > -45) continue;
+          const tried = FALLS.map(([fall, lasts]) => heldPart(e, fall, lasts));
+          const part = tried.find((p) => p.own >= -45 && p.to - p.from >= LEAST);
+          if (part) found[rec] = [round(part.from), round(part.to)];
+          else silent.push(`${rec} (level ${tried[1].own.toFixed(0)} dB, ${(tried[1].to - tried[1].from).toFixed(2)} s hold)`);
         }
       })
     );
