@@ -82,6 +82,18 @@ test('a note held on the solo violin, viola or cello keeps sounding', { skip, ti
   });
 });
 
+test('the two other recordings whose repeats sagged hold too: contrabass C4 and bass clarinet D4', { skip, timeout: 120_000 }, async () => {
+  // (10 and 14 dB down every 1 to 2 s)
+  await withRenderer({ samples: join(ROOT, 'public/fledgetone-samples'), offline: true }, async (session) => {
+    for (const [key, note] of [['realContrabass', 'C4'], ['realBassClarinet', 'D4']]) {
+      const [levels] = await held(session, key, [[note, 0.2]]);
+      const on = levels.slice(4);
+      const low = Math.min(...on) - middle(on);
+      assert.ok(low > -3, `${key} ${note} sags ${(-low).toFixed(1)} dB: ${levels.map((v) => v.toFixed(0)).join(' ')}`);
+    }
+  });
+});
+
 test('a low cello note held on does not sag each time its recording repeats', { skip, timeout: 300_000 }, async () => {
   // (the bow lifting at the end of the stroke was part of what repeated: 7 to 11 dB down for 0.2 s, every 3 s)
   await withRenderer({ samples: join(ROOT, 'public/fledgetone-samples'), offline: true }, async (session) => {
