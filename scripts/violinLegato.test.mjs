@@ -35,11 +35,11 @@ const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const midiOf = (note) => SEMITONE[note[0]] + (note[1] === '#' ? 1 : 0) + 12 * (Number(note.at(-1)) + 1);
 const hzOf = (note, semitones = 0) => 440 * 2 ** ((midiOf(note) + semitones - 69) / 12);
 
-/** What a recording's first 60 ms hold when it has a `bow`: heard only where a note starts with a new bow. */
+/** What a recording's first moments (`bow` seconds) hold: heard only where a note starts in them, as a new bow does. */
 const BOW_HZ = 5000;
 
 /** A tone of `hz` as long as a recording: 16-bit mono. */
-function tone(hz, seconds, bow = false) {
+function tone(hz, seconds, bow = 0, bowLevel = 1) {
   const n = Math.round(seconds * RATE);
   const b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0);
@@ -54,18 +54,18 @@ function tone(hz, seconds, bow = false) {
   b.writeUInt16LE(16, 34);
   b.write('data', 36);
   b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * (bow && i < 0.06 * RATE ? BOW_HZ : hz) * i) / RATE)), 44 + i * 2);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * (i < bow * RATE ? bowLevel : 1) * Math.sin((2 * Math.PI * (i < bow * RATE ? BOW_HZ : hz) * i) / RATE)), 44 + i * 2);
   return b;
 }
 
 /** A folder of tones standing in for every recording of an instrument's notes used here. */
-function stringOfTones(key, notes, bow = false) {
+function stringOfTones(key, notes, bow = 0, bowLevel = 1) {
   const { samples, baseUrl } = INSTRUMENTS[key].samples;
   const folder = join(work, baseUrl.replace('fledgetone-samples/', ''));
   mkdirSync(folder, { recursive: true });
   for (const [name, file] of Object.entries(samples)) {
     const note = name.split('|')[0];
-    if (notes.includes(note)) writeFileSync(join(folder, file), tone(hzOf(note), 12, bow));
+    if (notes.includes(note)) writeFileSync(join(folder, file), tone(hzOf(note), 12, bow, bowLevel));
   }
 }
 
@@ -143,9 +143,23 @@ test('a slurred violin: leaps land clean, bends during the change are kept, a no
   });
 });
 
+test('slurred cello notes start where their recordings have settled, quick or held; new bows do not', { skip, timeout: 300_000 }, async () => {
+  // The recordings' first 0.25 s is weak (and marked): a slur starting 0.07 s in would play it
+  stringOfTones('realSoloCello', ['E3', 'F#3', 'G3', 'A2'], 0.25, 0.15);
+  await withRenderer({ samples: work, offline: true }, async (session) => {
+    // A quick slurred run, a low note arrived at by slur and held, the same note bowed again, and one on its own
+    const { x } = await render(session, stringSong([['E3', 0, 0.6], ['F#3', 0.5, 0.35], ['G3', 0.75, 0.35], ['A2', 1, 1.6], ['A2', 2.5, 0.8], ['E3', 3.5, 0.5]], 'realSoloCello'));
+    // (Its last moments, under the crossfade, still echo off the stage a little)
+    const start = (t) => strength(x, BOW_HZ, t + 0.1);
+    for (const t of [0.5, 0.75, 1]) assert.ok(start(t) < start(0) * 0.25, `the slur at ${t} s is past it`);
+    for (const t of [2.5, 3.5]) assert.ok(start(t) > start(0) * 0.5, `the note at ${t} s is bowed from its start`);
+    for (const [note, t] of [['F#3', 0.65], ['G3', 0.9], ['A2', 1.6], ['A2', 2.95], ['E3', 3.9]]) assert.ok(Math.abs(pitchNear(x, note, t)) <= 0.3, `${note} sounds at ${t} s`);
+  });
+});
+
 test('the same note again gets a new bow, Human on or off; another note is slurred', { skip, timeout: 300_000 }, async () => {
   assert.ok(HUMAN_MAX_CENTS < 50, 'a drifted note is still nearest the note as written');
-  stringOfTones('realViolin', ['D5', 'E5'], true);
+  stringOfTones('realViolin', ['D5', 'E5'], 0.06);
   await withRenderer({ samples: work, offline: true }, async (session) => {
     const human = { timing: 0, dynamics: 0, pitch: 1 };
     /** How strong the bow is where the second note starts, against the line's first. */

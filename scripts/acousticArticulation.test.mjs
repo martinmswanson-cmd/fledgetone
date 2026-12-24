@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { damperGain, lightSlide, tongueAttack } from '../src/audio/samplers/acousticArticulation.ts';
+import { damperGain, lightSlide, SETTLED_LATEST, settledEntry, tongueAttack } from '../src/audio/samplers/acousticArticulation.ts';
 import { atSongPlace, noteJitter } from '../src/audio/songPlace.ts';
 
 test('damper recedes with hold and register while retaining some key noise', () => {
@@ -56,4 +56,25 @@ test('a light slide is over within the first quarter of a short note, and fades 
   assert.ok(lightSlide(2, 0.05).from < lightSlide(2, 0.2).from);
   assert.ok(Math.abs(lightSlide(2, 0.2499).from - lightSlide(2, 0.2501).from) < 0.001);
   assert.equal(lightSlide(2, 0), null);
+});
+
+test('a slur enters a recording where it has settled, and no later than it must', () => {
+  /** 2 s of a tone at these levels (dB): [until s, level] */
+  const recording = (rate, ...levels) => Float32Array.from({ length: 2 * rate }, (_, i) => {
+    const db = levels.find(([until]) => i / rate < until)[1];
+    return 0.3 * 10 ** (db / 20) * Math.sin((2 * Math.PI * 200 * i) / rate);
+  });
+  for (const rate of [44100, 48000]) {
+    const at = (...levels) => settledEntry(recording(rate, ...levels), rate, 0.07);
+    assert.equal(at([9, 0]), 0.07, 'steady from the start: no later than before');
+    assert.equal(at([0.05, -20], [9, 0]), 0.07, 'settled by then already');
+    assert.equal(at([0.3, -6], [9, 0]), 0.07, 'a gentle swell is left as it is');
+    // Speaks, sags, settles: past the sag, not at the first peak
+    const uneven = at([0.15, -15], [0.2, 0], [0.3, -14], [9, 0]);
+    assert.ok(uneven >= 0.26 && uneven <= 0.32, `starts ${uneven} s in`);
+    // Never settles in time: within bounds still
+    const slow = at([0.9, -20], [9, 0]);
+    assert.ok(slow >= 0.07 && slow <= SETTLED_LATEST);
+  }
+  assert.equal(settledEntry(new Float32Array(4000), 44100, 0.07), 0.07, 'too short to tell');
 });

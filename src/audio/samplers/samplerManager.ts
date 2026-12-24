@@ -27,7 +27,7 @@ import { stretchOutline } from './resampler';
 import { createBendTimeline } from '../bendTimeline';
 import { maxOf } from '../../support/minMax';
 import { keepOn } from '../keepOn';
-import { damperGain, lightSlide, tongueAttack } from './acousticArticulation';
+import { damperGain, lightSlide, tongueAttack, SETTLED_LATEST, settledEntry } from './acousticArticulation';
 import { noteJitter } from '../songPlace';
 import { blendEdge, loudnessOf, outerTwo, takeOf, wheelLoudness } from '../takeTurns';
 
@@ -629,6 +629,14 @@ function compact(audio: AudioBuffer, keep: number, ceiling: number): AudioBuffer
  */
 export function recordedDuration(buffer: AudioBuffer): number {
   return fullDurations.get(buffer) ?? buffer.duration;
+}
+
+/** Where each bowed recording a slur has reached settles (settledEntry), worked out once. */
+const settledEntries = new WeakMap<AudioBuffer, number>();
+function settledIn(audio: AudioBuffer, earliest: number): number {
+  let at = settledEntries.get(audio);
+  if (at === undefined) settledEntries.set(audio, (at = settledEntry(audio.getChannelData(0), audio.sampleRate, earliest)));
+  return at;
 }
 
 /** Each recording's level outline (see recordingMaths.ts), for choosing which note to let go. */
@@ -1551,7 +1559,7 @@ export function dynamicsMix(value: number, low: number, span: number): [soft: nu
 const DYNAMICS_DB = 18;
 /** How quickly the dynamics follow the wheel (time constant, s): smooth, without zipper noise. */
 const DYNAMICS_TC = 0.03;
-/** A legato change on a bowed string: the new note starts this far in (past its attack) and the two crossfade over LEGATO_FADE seconds. */
+/** A legato change on a bowed string: the new note starts this far in (past its attack; InstrumentDef.bowed.slur sets its own) and the two crossfade over LEGATO_FADE seconds. */
 const LEGATO_SKIP = 0.07;
 /**
  * A legato change's slide: the new note starts PORTAMENTO_REACH of the interval back toward the
@@ -1777,6 +1785,10 @@ function samplerVoice(
   /** The last chord strummed (a guitar's: the next one's direction follows the hand) */
   let lastStrum: LastStrum | null = null;
   const sounding: Sounding[] = [];
+  /** How far into its recording a slurred note starts (0: not a bowed instrument) */
+  const slurSkip = bowed ? Math.max(bowed.skip, typeof bowed.slur === 'number' ? bowed.slur : LEGATO_SKIP) : 0;
+  /** (with `slur: 'settled'`, at the earliest: each recording where it settles) */
+  const slurSettles = bowed?.slur === 'settled';
   /**
    * The pitch bend by time (cents): a note starts at the one in force then and follows the ones
    * sent for later (see bendTimeline.ts); `bendNow`, as a rate, for the note being started.
@@ -1952,6 +1964,8 @@ function samplerVoice(
       offset = tongue.offset;
       fade = Math.min(tongue.fade, 0.35 * duration);
     }
+    // (Two loudnesses blended are lined up with each other: both start where the later one settles)
+    if (slurSettles && mode === 'legato') offset = Math.max(offset, settledIn(found.buffer, offset), upper ? settledIn(upper.buffer, offset) : 0);
     const need = hold - when + afterRelease();
     const main = pitched(found.buffer, found.interval, frac, need, offset);
     const base = main.rate;
@@ -2283,7 +2297,7 @@ function samplerVoice(
       for (const [i, note] of list.entries()) {
         const at2 = at + spread(note, i);
         const turns = song?.turns?.[notes.indexOf(note)];
-        const s = from ? start(note, at2, velocity, Math.max(bowed.skip, LEGATO_SKIP), LEGATO_FADE, end, 'legato', 1, turns) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
+        const s = from ? start(note, at2, velocity, slurSkip, LEGATO_FADE, end, 'legato', 1, turns) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
         if (s) releaseAt(s, end);
         // (A wind player's slur changes note at once: no finger slides between them)
         if (s && from && bowed.slide !== false) slide(from, s, at, end);
@@ -2384,7 +2398,7 @@ function samplerVoice(
         if (!row) needs.set(buffer, (row = new Map()));
         // A note's hold and release (with room to spare), read `ratio` times as fast, past a bowed note's skip
         const ratio = 2 ** (interval / 12);
-        const most = Number.isFinite(seconds) && !plan.glides ? ((seconds + afterRelease() + 0.1) * 1.1 * ratio + Math.max(bowed?.skip ?? 0, bowed ? LEGATO_SKIP : 0)) : Infinity;
+        const most = Number.isFinite(seconds) && !plan.glides ? ((seconds + afterRelease() + 0.1) * 1.1 * ratio + (slurSettles ? SETTLED_LATEST : slurSkip)) : Infinity;
         row.set(interval, Math.max(row.get(interval) ?? 0, most));
       };
       const tops = bank.tops ?? [1];

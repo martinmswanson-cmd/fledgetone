@@ -226,8 +226,11 @@ export interface InstrumentDef {
    * bowed note swells in rather than starting at full level. A legato change slides the finger
    * between the two notes: far enough to hear, `light` only a hint of it and none on a leap (see
    * lightSlide), or not at all when `slide` is false (a wind instrument's slur, played this way too).
+   * `slur`: how far into its recording (seconds) a slurred note starts, for a set that speaks
+   * slowly (else LEGATO_SKIP in samplerManager.ts); 'settled', where each recording has settled
+   * (acousticArticulation.ts settledEntry).
    */
-  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false | 'light'; tongued?: boolean };
+  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false | 'light'; slur?: number | 'settled'; tongued?: boolean };
   /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see
@@ -634,7 +637,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realSoloCello: {
     key: 'realSoloCello', name: 'Cello (Real)', blurb: 'One recorded cello, every note at three loudnesses, with a player\'s vibrato: singing lines', color: '#fb923c', category: 'Orchestra', kind: 'sampled', range: realRange('cello', 0),
-    samples: real('cello', 0.6), gain: 4.2, tone: { presence: -3 }, taper: [65, 3], bowed: { skip: 0.05, solo: true, attack: 0.35, slide: 'light' }, vibrato: { cents: 13, hz: 5.2, body: bodyOf(BODY_SCALE.cello) }, room: -9, dynamics: true,
+    samples: real('cello', 0.6), gain: 4.2, tone: { presence: -3 }, taper: [65, 3], bowed: { skip: 0.05, solo: true, attack: 0.35, slide: 'light', slur: 'settled' }, vibrato: { cents: 13, hz: 5.2, body: bodyOf(BODY_SCALE.cello) }, room: -9, dynamics: true,
   },
   realContrabass: {
     key: 'realContrabass', name: 'Contrabass (Real)', blurb: 'One recorded double bass, every note at three loudnesses, bowed: deep held lines', color: '#9a3412', category: 'Orchestra', kind: 'sampled', range: realRange('contrabass', 0),
