@@ -767,7 +767,7 @@ test('a clip lane with no points is taken away; an op refers to a plugin track m
   assert.equal(t.plugin.state.data, '3.abcd');
   assert.equal(out.song.clips.at(-1).expression.cc1.length, 2);
 });
-test('a plugin’s settings may be far longer than other text (a sound’s whole settings), up to their own limit', () => {
+test('a pluginâ€™s settings may be far longer than other text (a soundâ€™s whole settings), up to their own limit', () => {
   const size = 9000;
   const long = `${size}.${'A'.repeat(Math.ceil((size * 8) / 6))}`;
   const out = mustApply(withPluginTrack(base()), [{ op: 'set_plugin_state', trackId: 'track-p', state: long }]);

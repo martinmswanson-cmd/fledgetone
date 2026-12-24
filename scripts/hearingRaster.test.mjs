@@ -162,17 +162,22 @@ test('the diverging ramp is darkest in the middle and equally strong at both end
   const lo = lum(R.DIVERGING[0]); const hi = lum(R.DIVERGING.at(-1));
   assert.ok(Math.abs(lo - hi) <= 0.15 * Math.max(lo, hi), `ends ${lo} and ${hi} are not about equally light`);
 });
+/** A picture encoded, with the processor time it took: the clock would count the waits for the other test files, run at the same time. */
+async function timedEncode(r) {
+  const before = process.cpuUsage(); const png = await encodePng(r); const { user, system } = process.cpuUsage(before);
+  return { png, ms: (user + system) / 1000 };
+}
 test('a big picture of 128 colours of noise is indexed, encodes quickly and reads back the same', async () => {
   const w = 1600; const h = 900; const r = R.raster(w, h, [0, 0, 0]); let seed = 12345;
   for (let i = 0; i < w * h; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; const k = seed >>> 25; r.data[i * 3] = k * 2; r.data[i * 3 + 1] = 255 - k; r.data[i * 3 + 2] = k ^ 90; }
-  const t0 = performance.now(); const png = await encodePng(r); const ms = performance.now() - t0;
+  const { png, ms } = await timedEncode(r);
   assert.ok(ms < 2000, `took ${ms} ms`);
   const d = same(r, png); assert.equal(d.type, 3); assert.equal(d.plte.length, 128 * 3);
 });
 test('a big picture of full-colour noise encodes quickly and reads back the same', async () => {
   const w = 1600; const h = 900; const r = R.raster(w, h, [0, 0, 0]); let seed = 99;
   for (let i = 0; i < r.data.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; r.data[i] = seed >>> 24; }
-  const t0 = performance.now(); const png = await encodePng(r); const ms = performance.now() - t0;
+  const { png, ms } = await timedEncode(r);
   assert.ok(ms < 2000, `took ${ms} ms`);
   assert.equal(same(r, png).type, 2);
 });

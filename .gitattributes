@@ -1,0 +1,7 @@
+# Text files have LF line endings on every system, whatever git's core.autocrlf says: the tests
+# compare files with what the generators write, and builds made on Windows and Linux are the same.
+* text=auto eol=lf
+
+# Kept byte for byte: Windows' own scripts (CRLF), and patches (they match the line endings of what they patch)
+*.bat -text
+*.patch -text

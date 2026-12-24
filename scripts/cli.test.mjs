@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeLink } from './testLinks.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CLI = join(ROOT, 'tools/cli');
@@ -233,7 +234,7 @@ test('measure: mono as one channel, more than two said, silence and damaged file
 });
 
 test('writes never go through a link, a hard link is the same file, and -o never writes over a file unasked', { skip }, async () => {
-  const { symlinkSync, linkSync, existsSync } = await import('node:fs');
+  const { linkSync, existsSync } = await import('node:fs');
   const input = join(tmp, 'linked.fledgetone.json');
   copyFileSync(SONG, input);
   // A hard link to the song is the song
@@ -245,7 +246,7 @@ test('writes never go through a link, a hard link is the same file, and -o never
   // A link pointing at nothing yet, where the output goes: refused, nothing made where it points
   const target = join(tmp, 'elsewhere.fledgetone.json');
   const dangling = join(tmp, 'dangling.fledgetone.json');
-  symlinkSync(target, dangling);
+  makeLink(target, dangling);
   const viaLink = await cli('apply', input, SUGGESTION, '-o', dangling, '--overwrite');
   assert.equal(viaLink.code, 2);
   assert.match(viaLink.stderr, /is a link/);
@@ -272,7 +273,6 @@ test('writeFileSafe writes plain files only, and checks what it opened before wr
   // (the hook that lets the command line's TypeScript load here, as the helper runs from source)
   await import(pathToFileURL(join(CLI, 'src/tsHook.mjs')).href);
   const { writeFileSafe } = await import(pathToFileURL(join(CLI, 'src/files.ts')).href);
-  const { symlinkSync } = await import('node:fs');
   const plain = join(tmp, 'plain.json');
   writeFileSync(plain, 'a much longer text than what replaces it');
   writeFileSafe(plain, 'short');
@@ -280,7 +280,7 @@ test('writeFileSafe writes plain files only, and checks what it opened before wr
   const real = join(tmp, 'real.json');
   writeFileSync(real, 'keep');
   const link = join(tmp, 'link.json');
-  symlinkSync(real, link);
+  makeLink(real, link);
   assert.throws(() => writeFileSafe(link, 'nope'), /is a link/);
   assert.equal(readFileSync(real, 'utf8'), 'keep');
 });

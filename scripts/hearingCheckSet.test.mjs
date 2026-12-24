@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 register(
   'data:text/javascript,' +
@@ -59,7 +60,7 @@ function readWav24(path) {
 }
 
 const out = mkdtempSync(join(tmpdir(), 'fledgetone-check-set-'));
-execFileSync(process.execPath, [new URL('make.mjs', here).pathname, out]);
+execFileSync(process.execPath, [fileURLToPath(new URL('make.mjs', here)), out]);
 const sounds = new Map();
 const soundOf = (e) => {
   if (!sounds.has(e.file)) sounds.set(e.file, hearingOf(readWav24(join(out, e.file)), 48000, { engine: 't', tempoBpm: e.bpm }).sound);

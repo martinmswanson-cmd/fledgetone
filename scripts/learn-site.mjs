@@ -24,7 +24,7 @@
 // /learn/<slug>/. Styles: site/guide.css (the guide's) and site/learn.css.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { escape, renderSection } from './guide-pages.mjs';
 import { foot, head } from './guide-site.mjs';
 
@@ -77,7 +77,7 @@ export function renderGrid(rows) {
 /** The screenshots (learn/shots/<lesson>.mjs) and example links taken for a lesson. */
 async function assetsFor(slugName) {
   const shotsFile = join(LEARN, 'shots', `${slugName}.mjs`);
-  const shots = existsSync(shotsFile) ? (await import(shotsFile)).SHOTS : [];
+  const shots = existsSync(shotsFile) ? (await import(pathToFileURL(shotsFile).href)).SHOTS : [];
   const read = (f) => (existsSync(join(IMG, f)) ? JSON.parse(readFileSync(join(IMG, f), 'utf8')) : {});
   return { shots, sizes: read(`${slugName}.sizes.json`), links: read(`${slugName}.links.json`) };
 }

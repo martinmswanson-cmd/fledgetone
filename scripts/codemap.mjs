@@ -6,11 +6,14 @@
 // before any code other than imports. Keep its first paragraph to a few sentences: it is what
 // someone new reads to find their way.
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CODEMAP = join(ROOT, 'docs', 'CODEMAP.md');
+
+/** A file's path from the repository root, with / on every system. */
+const fromRoot = (f) => relative(ROOT, f).split(sep).join('/');
 
 /** What each folder is for, shown above its files. Folders not listed here get no introduction. */
 const FOLDERS = {
@@ -103,7 +106,7 @@ export function summaryOf(source) {
 export function filesWithoutSummary() {
   return filesUnder(join(ROOT, 'src'))
     .filter((f) => !summaryOf(readFileSync(f, 'utf8')))
-    .map((f) => relative(ROOT, f));
+    .map(fromRoot);
 }
 
 /** The map's Markdown. */
@@ -111,7 +114,7 @@ export function generatedCodemap() {
   const files = filesUnder(join(ROOT, 'src'));
   const byFolder = new Map();
   for (const f of files) {
-    const rel = relative(ROOT, f);
+    const rel = fromRoot(f);
     const folder = dirname(rel);
     if (!byFolder.has(folder)) byFolder.set(folder, []);
     byFolder.get(folder).push({ rel, name: rel.slice(folder.length + 1), summary: summaryOf(readFileSync(f, 'utf8')) });
@@ -141,7 +144,7 @@ export function generatedCodemap() {
   return out.join('\n');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   writeFileSync(CODEMAP, generatedCodemap());
   const missing = filesWithoutSummary();
   console.log(`docs/CODEMAP.md written${missing.length ? `; no summary in: ${missing.join(', ')}` : ''}`);
