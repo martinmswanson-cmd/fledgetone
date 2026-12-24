@@ -158,5 +158,9 @@ test('the same note again gets a new bow, Human on or off; another note is slurr
       assert.ok((await bow('E5', 0.2, feel)) > 0.1, `${name}: a short repeat is bowed again`);
       assert.ok((await bow('D5', 1, feel)) < 0.05, `${name}: another note is slurred`);
     }
+    // Held over by half a second, the old bow has gone by then: as loud as with no overlap
+    const held = await render(session, stringSong([['E5', 0, 1.5], ['E5', 1, 1]]));
+    const apart = await render(session, stringSong([['E5', 0, 1], ['E5', 1, 1]]));
+    assert.ok(held.bytes.equals(apart.bytes), 'an overlapped repeat plays as one that only touches');
   });
 });

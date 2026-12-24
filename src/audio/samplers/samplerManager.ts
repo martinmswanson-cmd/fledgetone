@@ -2273,6 +2273,8 @@ function samplerVoice(
       // cents, never near half a semitone, see human.ts)
       const written = (note: string) => Math.round(midiOfNote(note));
       const from = held.length === 1 && written(held[0].note) !== written(list[0]) ? held[0] : undefined;
+      // A solo string can't sound one note twice at once: bowed again, the old bow ends there
+      if (bowed.solo && held.length === 1 && !from) releaseAt(held[0], at);
       // A short note starts past the bow's slow start, so fast passages speak
       const short = end - at < 0.25;
       for (const [i, note] of list.entries()) {
