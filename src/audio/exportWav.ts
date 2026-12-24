@@ -20,7 +20,9 @@ import { BUS_GAIN, createMixChain } from './engine';
 import { createLimiterKernel, LIMITER_CEILING_DBTP } from './effects/limiter';
 import { type DropFrames, type MasterStats } from './effects/masterAfter';
 import { masterAfterOffThread } from './effects/masterAfterRun';
-import { dropMoves, isDropTrack } from '../store/dropMoves';
+import { stemCandidates, stemTracks } from './stemTracks';
+export { stemTracks } from './stemTracks';
+import { dropMoves } from '../store/dropMoves';
 import { lushReverbOf } from './effects/lushAfter';
 import { leadIntoLoop } from './introSeam';
 import { measureCompressorLatency } from './compressorLatency';
@@ -295,12 +297,6 @@ export function withRunIn(opts: RenderOptions): RenderOptions {
 
 /** The bar a render's Transport starts at: its range's start, or its run-in's. */
 const renderFrom = (opts: Pick<RenderOptions, 'startBar' | 'runInFrom'>) => Math.min(opts.startBar, opts.runInFrom ?? opts.startBar);
-
-/** The tracks that get a stem: audible ones with a clip in [startBar, endBar) (not the Drop pad, which makes no sound of its own). */
-export function stemTracks(opts: Pick<RenderOptions, 'tracks' | 'clips' | 'startBar' | 'endBar'>): Track[] {
-  const used = new Set(opts.clips.filter((c) => c.startBar < opts.endBar && c.startBar + c.lengthBars > opts.startBar).map((c) => c.trackId));
-  return audibleTracks(opts.tracks).filter((t) => used.has(t.id) && !isDropTrack(t));
-}
 
 /**
  * The most seconds a ring-out export runs past the end of its range, for release, reverb and echo
@@ -604,7 +600,7 @@ export async function renderStems(
   encode?: ((channels: Float32Array[], sampleRate: number) => Promise<Blob>) | { together: (stems: Array<() => Promise<Float32Array[]>>, sampleRate: number) => Promise<Blob[]> }
 ): Promise<Array<{ track: Track; wav: Blob; frames: number }>> {
   const inRange = new Set(stemTracks(opts));
-  const tracks = stemTracks({ ...opts, startBar: renderFrom(opts) });
+  const tracks = stemCandidates(opts);
   if (!tracks.length) throw new Error('no audible track has clips in this range');
   const sampleRate = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
   const parked: Array<{ track: Track; samples: Blob; length: number; peak: number; frames?: number }> = [];
@@ -718,7 +714,7 @@ export async function renderIntroLoop(
   const intro: RenderOptions = { ...opts, startBar: 1, endBar: inBar, ending: 'exact', noEndFade: true, markers: [] };
   const loop: RenderOptions = { ...opts, startBar: inBar, endBar: outBar, ending: 'seamless', markers: [] };
   const groups: Array<{ track?: Track; tracks: Track[] }> = layers
-    ? stemTracks({ ...opts, startBar: 1, endBar: outBar }).map((t) => ({ track: t, tracks: [t] }))
+    ? stemCandidates(opts, true).map((t) => ({ track: t, tracks: [t] }))
     : [{ tracks: audibleTracks(opts.tracks) }];
   if (!groups.length || !groups[0].tracks.length) throw new Error('no audible track has clips in this range');
   let reverbImpulse = opts.reverbImpulse;

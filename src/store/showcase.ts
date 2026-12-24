@@ -7,7 +7,7 @@
  */
 import { isDropTrack } from './dropMoves';
 import type { Clip, Track } from './timelineTypes';
-import { durationToBars } from './timelineTypes';
+import { soundingNotes } from '../audio/auditionMath';
 import { midiOf } from './noteTools';
 import { audibleIds } from './buses';
 import { isDrumKind, isFxKind, isMixKind, isRackKind, isSlicerKind } from '../audio/instrumentCatalog';
@@ -56,9 +56,9 @@ const hitsTrack = (t: Track) => isDrumKind(t.instrumentKey) || isRackKind(t.inst
 /**
  * The notes of bars [startBar, endBar), `toSeconds(bar)` giving the time of a bar from bar 1 (the
  * song's tempo map), and its measure lines in the song's time signatures `meter` (4/4 without).
- * Times are from startBar.
+ * Times are from startBar. A seamless loop starts fresh, so it ignores earlier attacks.
  */
-export function showcaseData(tracks: readonly Track[], clips: readonly Clip[], startBar: number, endBar: number, toSeconds: (bar: number) => number, meter?: MeterMap): ShowcaseData {
+export function showcaseData(tracks: readonly Track[], clips: readonly Clip[], startBar: number, endBar: number, toSeconds: (bar: number) => number, meter?: MeterMap, includeHeld = true): ShowcaseData {
   const heard = audibleIds(tracks);
   const origin = toSeconds(startBar);
   // (Not the Drop pad: its notes are moves on the whole mix, not notes anyone hears)
@@ -72,11 +72,10 @@ export function showcaseData(tracks: readonly Track[], clips: readonly Clip[], s
     const perc = !drum && !isPitched(t.instrumentKey);
     for (const c of clips) {
       if (c.trackId !== t.id || c.audio || !c.notes.length) continue;
-      const clipEnd = c.startBar + c.lengthBars;
-      for (const n of c.notes) {
-        if (n.startOffset < -1e-9 || n.startOffset >= c.lengthBars - 1e-9) continue;
+      for (const { note: n, bars } of soundingNotes(c)) {
         const from = c.startBar + n.startOffset;
-        const to = Math.min(clipEnd, from + Math.max(1 / 64, durationToBars(n.duration)));
+        if (!includeHeld && from < startBar - 1e-9) continue;
+        const to = from + bars;
         if (to <= startBar + 1e-9 || from >= endBar - 1e-9) continue;
         const midi = midiOf(n.note);
         if (!Number.isFinite(midi)) continue;

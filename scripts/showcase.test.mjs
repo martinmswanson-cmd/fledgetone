@@ -46,9 +46,9 @@ test('only what is heard: muted tracks, solos elsewhere and notes hidden by a tr
   assert.deepEqual(solo.notes.map((n) => n.midi), [48]);
 });
 
-test('a note held past the end of its clip or the range is cut there', () => {
+test('a held note crosses a clip boundary but stops at the export boundary', () => {
   const d = showcaseData([track('p', 'piano')], [clip('a', 'p', 1, 1, [note('C4', 0.5, '1m')])], 1, 3, toSeconds);
-  assert.equal(d.notes[0].end, 2);
+  assert.equal(d.notes[0].end, 3);
   const r = showcaseData([track('p', 'piano')], [clip('a', 'p', 1, 4, [note('C4', 0, '1m'), note('D4', 3)])], 1, 2, toSeconds);
   assert.deepEqual(r.notes.map((n) => [n.midi, n.end]), [[60, 2]]);
 });
@@ -100,4 +100,33 @@ test('a drum kit\'s kick is marked, and an instrument without a pitch to follow'
   const piano = d.notes.find((n) => n.midi === 60);
   assert.equal(piano.kick, undefined);
   assert.equal(piano.perc, undefined);
+});
+
+test('a held note is visible in the next bar even when its clip has ended, except on a seamless loop', () => {
+  const tracks = [track('p', 'piano')];
+  const clips = [clip('a', 'p', 1, 1, [note('C4', 0, '3m'), note('E4', 1, '3m'), note('A4', -0.5, '4m')])];
+  const d = showcaseData(tracks, clips, 2, 3, toSeconds);
+  assert.deepEqual(d.notes.map(n => [n.midi, n.start, n.end]), [[60, 0, 2]]);
+  assert.deepEqual(showcaseData(tracks, clips, 2, 3, toSeconds, undefined, false).notes, []);
+});
+
+test('a pedal-held note lights up until pedal up, timed from the start of the video', () => {
+  const c = clip('a', 'p', 1, 2, [note('G4', 0.5, '4n')]);
+  c.expression = { sustain: [{ at: 0.25, value: 1 }, { at: 1.5, value: 0 }] };
+  const d = showcaseData([track('p', 'piano')], [c], 2, 3, toSeconds);
+  assert.deepEqual(d.notes.map(n => [n.midi, n.start, n.end]), [[67, 0, 1]]);
+});
+
+test('the stem picker includes a held-only track for an excerpt and an intro-only layer for game exports', async () => {
+  const { stemCandidates, stemTracks } = await import('../src/audio/stemTracks.ts');
+  const { sharedRunIn } = await import('../src/audio/auditionMath.ts');
+  const tracks = [track('intro', 'piano'), track('held', 'piano'), track('mute', 'piano', { isMuted: true }), track('later', 'piano')];
+  const clips = [clip('a', 'intro', 1, 1, [note('D4', 0)]), clip('b', 'held', 4, 1, [note('C4', 0, '3m')]),
+    clip('c', 'mute', 5, 1, [note('D4', 0)]), clip('d', 'later', 6, 1, [note('G4', 0)])];
+  const range = { tracks, clips, startBar: 5, endBar: 6, bpm: 120 };
+  const runInFrom = sharedRunIn([range], range.startBar);
+  assert.deepEqual(stemTracks(range), []);
+  assert.deepEqual(stemCandidates({ ...range, runInFrom }).map(t => t.id), ['held']);
+  assert.deepEqual(stemCandidates(range), []);
+  assert.deepEqual(stemCandidates(range, true).map(t => t.id), ['intro', 'held']);
 });

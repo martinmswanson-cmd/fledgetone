@@ -26,7 +26,6 @@ import {
   lossyRate,
   channelsOf,
   cutRingOut,
-  stemTracks,
   withRunIn,
 } from '../../audio/exportWav';
 import { exportedWords, formatDbtp, formatLufs, isSilent, lufsWords, measureLoudness, notMatchedWords, sharedGainDb, truePeakOf, unmeasured, versionWords } from '../../audio/loudness';
@@ -42,6 +41,7 @@ import { renderMixdown, stemFileNames } from '../../audio/exportMix';
 import { AUDIO_FORMATS, encodeAudio, encodeTogether, FORMAT_EXTENSION } from '../../audio/encoders';
 import type { AudioFormat, HeldReport } from '../../audio/encoders';
 import { isSkin, SPECTRUM_SKINS, type SkinId } from '../../audio/spectrumSkins';
+import { stemCandidates } from '../../audio/stemTracks';
 import { canExportVideo, DEFAULT_VIDEO_MARKS, renderVideo, VIDEO_SIZES, type VideoFps, type VideoMarks, type VideoShape } from '../../audio/videoExport';
 import type { ShowcaseHits, ShowcaseLayout } from '../../audio/showcaseDraw';
 import { VERSION_LABELS, versionLeavesOut, versionTracks, type SongVersion } from '../../store/songVersions';
@@ -397,7 +397,7 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const { frames, passes } = useMemo(() => exportFrames(planned), [planned, roomLength]);
   const cueCount = useMemo(() => exportCues(planned).length, [planned]);
-  const stems = useMemo(() => stemTracks(planned), [planned]);
+  const stems = useMemo(() => stemCandidates(planned, game), [planned, game]);
   const stemsOnly = what === 'stems';
   const canExport = stemsOnly ? stems.length > 0 : range === 'loop' || songBars > 0;
 
@@ -563,11 +563,12 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
           reading = await measureLoudness(channels, audio.sampleRate, controller.signal);
         }
         // Showcase: the notes of the range, timed by the song's tempo map, its measure lines in the song's time signatures
-        const showcase = !footage && settings.picture === 'showcase' ? showcaseData(tracks, clips, opts.startBar, opts.endBar, (bar) => barToSeconds(bar, tempo), opts.meter) : undefined;
+        const videoNotes = () => showcaseData(opts.tracks, opts.clips, opts.startBar, opts.endBar, (bar) => barToSeconds(bar, tempo), opts.meter, opts.ending !== 'seamless');
+        const showcase = !footage && settings.picture === 'showcase' ? videoNotes() : undefined;
         // Lines: the same notes as each instrument's line, and the chords they make (spelled in the song's key)
-        const linesNotes = !footage && settings.picture === 'lines' ? showcaseData(tracks, clips, opts.startBar, opts.endBar, (bar) => barToSeconds(bar, tempo), opts.meter) : undefined;
+        const linesNotes = !footage && settings.picture === 'lines' ? videoNotes() : undefined;
         // Pigeons: the same notes, played by birds on a big keyboard
-        const pigeons = !footage && settings.picture === 'pigeons' ? showcaseData(tracks, clips, opts.startBar, opts.endBar, (bar) => barToSeconds(bar, tempo), opts.meter) : undefined;
+        const pigeons = !footage && settings.picture === 'pigeons' ? videoNotes() : undefined;
         const lines = linesNotes ? { data: linesData(linesNotes), chords: settings.linesLook.chord ? lineChords(linesNotes, detectKey(clips, tracks)) : [], look: settings.linesLook } : undefined;
         const blob = await renderVideo({
           footage,
@@ -778,7 +779,9 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               {stems.length
                 ? game
                   ? `An intro and a loop file for each of ${stems.length} track${stems.length === 1 ? '' : 's'} (${stems.map((t) => t.name).join(', ')}), in one .zip. They all line up, so a game can play them together and fade layers in and out as the action changes.`
-                  : `${stems.length} ${format.toUpperCase()} file${stems.length === 1 ? '' : 's'} in one .zip, one per audible track with clips in the range (${stems.map((t) => t.name).join(', ')}). All start at the range start and have the same length.`
+                  : planned.runInFrom !== undefined
+                    ? `Checking ${stems.map((t) => t.name).join(', ')} for ${format.toUpperCase()} stems. Tracks from before the range are included only if still audible. All files in the ZIP start together and have the same length.`
+                    : `${stems.length} ${format.toUpperCase()} file${stems.length === 1 ? '' : 's'} in one .zip, one per audible track with clips in the range (${stems.map((t) => t.name).join(', ')}). All start at the range start and have the same length.`
                 : 'No audible track has clips in this range.'}
             </p>
             <label className="flex items-start gap-2 cursor-pointer text-forge-text">
