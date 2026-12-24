@@ -422,3 +422,13 @@ test('two renders of the same moments compared block for block: a change that qu
   assert.equal(pairedLoudnessDiff(silent.blocks, silent.blocks), 0);
   assert.equal(pairedLoudnessDiff(tone.blocks, run(sine(sr, 1000, -20, 6)).blocks), null);
 });
+
+test('the Export dialog renders the notes held into a loop region, and plans the file with them', async () => {
+  const { readFileSync } = await import('node:fs');
+  const dialog = readFileSync(new URL('../src/components/timeline/ExportDialog.tsx', import.meta.url), 'utf8');
+  // What it says (length, stems, ring-out) and what it renders both go through withRunIn, each from
+  // the song's own clips: never from clips a run-in has already begun again
+  assert.match(dialog, /const planned = useMemo\(\(\) => withRunIn\(chosen\), \[chosen\]\)/);
+  assert.match(dialog, /const opts: RenderOptions = withRunIn\(\{\s*\.\.\.chosen,/);
+  assert.equal(dialog.match(/\.\.\.planned/g), null);
+});

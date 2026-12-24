@@ -168,7 +168,7 @@ export function masterAfter(
   drops: readonly DropFrames[] = [],
   matchLufs?: number,
   onProgress?: (fraction: number) => void,
-  /** Count what it did from this frame on (a listen's run-in before it isn't heard) */
+  /** Count what it did, and match the loudness, from this frame on (a run-in before it isn't heard) */
   statsFrom = 0
 ): MasterStats {
   const from = Math.max(0, Math.min(left.length, Math.round(statsFrom)));
@@ -187,7 +187,8 @@ export function masterAfter(
   let push = pushDb(master);
   let loud: LoudMatch | undefined;
   if (master.loud?.on && matchLufs !== undefined && Number.isFinite(matchLufs)) {
-    loud = matchLoud(left, right, sampleRate, master, matchLufs, ceilingDbtp, onProgress && ((f) => onProgress(0.9 * f)));
+    const kept = left.subarray(from);
+    loud = matchLoud(kept, right === left ? kept : right.subarray(from), sampleRate, master, matchLufs, ceilingDbtp, onProgress && ((f) => onProgress(0.9 * f)));
     push = loud.push;
     // (With Crunch the match chose the kind of clipper too)
     if (loud.split !== undefined) clip = effectiveClipper({ ...master, loud: { ...master.loud, split: loud.split } }, ceilingDbtp);

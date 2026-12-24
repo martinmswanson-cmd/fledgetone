@@ -587,6 +587,58 @@ test("a listen from where a pad's chord has just ended hears its release, as the
   for (const f of ['ambient.fledgetone.json', 'pad.fledgetone.json']) rmSync(join(work, f));
 });
 
+/** A pad's one note held over bars 1 to 8, drums in bars 1 to 4 only, a bass from bar 5 (120 BPM: two seconds a bar). */
+function heldSong() {
+  const song = JSON.parse(readFileSync(SONG, 'utf8'));
+  const [drums, bass, pad] = ['Drums', 'Bass', 'Keys'].map((name) => song.tracks.find((t) => t.name === name));
+  Object.assign(pad, { name: 'Pad', instrumentKey: 'supersaw' });
+  const clip = (track, startBar, lengthBars, notes) => ({ id: `held-${track.name}`, trackId: track.id, name: track.name, startBar, lengthBars, notes: notes.map((n, i) => ({ id: `held-${track.name}-${i}`, velocity: 0.8, ...n })) });
+  song.clips = [
+    clip(pad, 1, 8, [{ note: 'A3', startOffset: 0, duration: '8m' }]),
+    clip(drums, 1, 4, [...Array(16)].map((_, i) => ({ note: 'C2', startOffset: i / 4, duration: '16n' }))),
+    clip(bass, 5, 4, [...Array(8)].map((_, i) => ({ note: 'A1', startOffset: i / 2, duration: '8n' }))),
+  ];
+  return song;
+}
+
+test('render: a note held into the bars asked for is heard, as in the whole song, and the file starts at the first of them', { skip, timeout: 300_000 }, async () => {
+  writeFileSync(join(work, 'held.fledgetone.json'), JSON.stringify(heldSong()));
+  const { readWav } = await import('../tools/cli/src/files.ts');
+  const [whole, part] = await Promise.all(
+    [['held-whole.wav'], ['held-5-6.wav', '--bars', '5-6']].map(async ([out, ...bars]) => {
+      const r = await cli('render', 'held.fledgetone.json', '-o', out, '--offline', '--target', 'none', ...bars);
+      assert.equal(r.code, 0, r.stderr);
+      return readWav(join(work, out));
+    })
+  );
+  // Bars 5 and 6 (8 to 12 seconds in): sample for sample the whole song's, near enough
+  const from = 8 * whole.sampleRate;
+  const n = 4 * whole.sampleRate;
+  let diff = 0;
+  let sig = 0;
+  for (let c = 0; c < 2; c++)
+    for (let i = 0; i < n; i++) {
+      const w = whole.channels[c][from + i];
+      diff += (w - part.channels[c][i]) ** 2;
+      sig += w * w;
+    }
+  const under = 10 * Math.log10(diff / sig + 1e-30);
+  assert.ok(under < -40, `bars 5 and 6 alone differ from the whole song's by ${under.toFixed(1)} dB under them`);
+  for (const f of ['held.fledgetone.json', 'held-whole.wav', 'held-5-6.wav']) rmSync(join(work, f));
+});
+
+test('stems of some bars: the note held into them is in its stem, and a track over before them has none', { skip, timeout: 300_000 }, async () => {
+  writeFileSync(join(work, 'held-stems.fledgetone.json'), JSON.stringify(heldSong()));
+  const r = await cli('render', 'held-stems.fledgetone.json', '--stems', 'stems-held', '--bars', '6-7', '--offline', '--json');
+  assert.equal(r.code, 0, r.stderr);
+  const files = JSON.parse(r.stdout).stems.files;
+  assert.deepEqual(files.map((f) => f.track.name).sort(), ['Bass', 'Pad']);
+  const pad = JSON.parse((await cli('measure', files.find((f) => f.track.name === 'Pad').name, '--json')).stdout);
+  assert.ok(typeof pad.lufs === 'number' && pad.lufs > -40, `the pad's stem sounds: ${pad.lufs} LUFS`);
+  rmSync(join(work, 'held-stems.fledgetone.json'));
+  rmSync(join(work, 'stems-held'), { recursive: true, force: true });
+});
+
 test('an mda instrument plays every note of a chord: the JX10 chord is not its top note alone', { skip, timeout: 300_000 }, async () => {
   const song = (name, notes) => ({
     format: 'fledgetone-project',

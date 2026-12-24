@@ -127,3 +127,13 @@ test('the Level turns the mix up into the limiter, which still holds the peaks',
   const peak = [...l, ...r].reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   assert.ok(peak < 10 ** (-0.9 / 20), `held under the ceiling: ${peak}`);
 });
+
+test("a Loud master's match is made on the bars kept, not on a run-in before them", () => {
+  const master = { ...defaultMasterSettings(), loud: { ...defaultMasterSettings().loud, on: true } };
+  // The same music, alone and after three seconds of it 12 dB louder
+  const [l, r] = mix().map((ch) => ch.map((v) => v * 0.25));
+  const alone = masterAfter(l.slice(), r.slice(), SR, master, 0, -1, [], -16);
+  const withRunIn = (ch) => Float32Array.from([...ch.map((v) => v * 4), ...ch]);
+  const after = masterAfter(withRunIn(l), withRunIn(r), SR, master, 0, -1, [], -16, undefined, l.length);
+  assert.ok(Math.abs(after.loud.push - alone.loud.push) < 0.1, `pushed ${after.loud.push} dB, alone ${alone.loud.push} dB`);
+});

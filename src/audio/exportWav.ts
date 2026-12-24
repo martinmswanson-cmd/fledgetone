@@ -28,8 +28,8 @@ import { compensateTracks } from './delayCompensation';
 import { createBusEffects, delaySeconds, designedDecay, ROOM_MAX_SECONDS } from './effects/busEffects';
 import { prepareRooms, roomSeconds, STUDIO_DECAY, type RoomWish } from './effects/roomIR';
 import { insertRoomDecay, prepareRecordedRooms } from './effects/spaceFx';
-import { ringOutLength, RING_OUT_FADE_SECONDS } from './ringOutTail';
-import { releaseSeconds, soundingNotes } from './auditionMath';
+import { ringOutLength, RING_OUT_FADE_SECONDS, RING_OUT_FLOOR_DB } from './ringOutTail';
+import { releaseSeconds, restartHeldNotes, runInFrames, sharedRunIn, soundingNotes } from './auditionMath';
 import { createPumpClock, createTrackStrip } from './effects/trackStrip';
 import type { TrackStrip } from './effects/trackStrip';
 import { createInstrument, trackInstrumentOptions } from './instruments';
@@ -106,6 +106,12 @@ export interface RenderOptions {
   /** 1-based bar range to render, [startBar, endBar). */
   startBar: number;
   endBar: number;
+  /**
+   * Render from this bar, before startBar, and leave what comes before startBar out of the file, so
+   * notes held into the range are heard (set by withRunIn, which readies the clips for it too). Not
+   * for a seamless loop, which plays as the loop does.
+   */
+  runInFrom?: number;
   /** Shared reverb / delay settings. */
   masterFx: MasterFx;
   /** The master section's OTT and stereo width (default: both off). */
@@ -275,6 +281,21 @@ export function audibleTracks(tracks: Track[]): Track[] {
   return tracks.filter((t) => heard.has(t.id));
 }
 
+/**
+ * `opts` with the notes held into its range heard, as they are in the song: rendered from the
+ * earliest note still sounding at startBar (capped), and one held from before that begun again
+ * there, as a listen is (preRollStart and restartHeldNotes in auditionMath.ts). The same options
+ * where nothing is held into the range (a whole song, from bar 1), and for a seamless loop.
+ */
+export function withRunIn(opts: RenderOptions): RenderOptions {
+  if (opts.ending === 'seamless') return opts;
+  const runInFrom = sharedRunIn([opts], opts.startBar);
+  return runInFrom < opts.startBar ? { ...opts, runInFrom, clips: restartHeldNotes(opts.clips, runInFrom, opts.startBar) } : opts;
+}
+
+/** The bar a render's Transport starts at: its range's start, or its run-in's. */
+const renderFrom = (opts: Pick<RenderOptions, 'startBar' | 'runInFrom'>) => Math.min(opts.startBar, opts.runInFrom ?? opts.startBar);
+
 /** The tracks that get a stem: audible ones with a clip in [startBar, endBar) (not the Drop pad, which makes no sound of its own). */
 export function stemTracks(opts: Pick<RenderOptions, 'tracks' | 'clips' | 'startBar' | 'endBar'>): Track[] {
   const used = new Set(opts.clips.filter((c) => c.startBar < opts.endBar && c.startBar + c.lengthBars > opts.startBar).map((c) => c.trackId));
@@ -321,11 +342,11 @@ export function ringOutSeconds(masterFx: MasterFx, tracks: Track[] = [], tempo: 
 }
 
 /**
- * How long past the end of its range a note begun in it still sounds (seconds; 0 when none runs
+ * How long past the end of its range a note begun in it (or in its run-in) still sounds (seconds; 0 when none runs
  * on), and that note's release: a note plays its whole length, past its clip's end and past the
  * range's end too, so a ring-out export keeps it and the tails after it (see ringOutFor).
  */
-export function heldPast(opts: Pick<RenderOptions, 'tracks' | 'clips' | 'startBar' | 'endBar' | 'bpm' | 'tempoPoints'>): { seconds: number; release: number } {
+export function heldPast(opts: Pick<RenderOptions, 'tracks' | 'clips' | 'startBar' | 'runInFrom' | 'endBar' | 'bpm' | 'tempoPoints'>): { seconds: number; release: number } {
   const ids = new Set(audibleTracks(opts.tracks).map((t) => t.id));
   const trackOf = new Map(opts.tracks.map((t) => [t.id, t]));
   const tempo = renderTempo(opts);
@@ -334,7 +355,7 @@ export function heldPast(opts: Pick<RenderOptions, 'tracks' | 'clips' | 'startBa
     if (c.audio || !ids.has(c.trackId) || c.startBar >= opts.endBar || !c.notes?.length) continue;
     for (const { note, bars } of soundingNotes(c)) {
       const at = c.startBar + note.startOffset;
-      if (at < opts.startBar - 1e-9 || at >= opts.endBar - 1e-9 || at + bars <= opts.endBar + 1e-9) continue;
+      if (at < renderFrom(opts) - 1e-9 || at >= opts.endBar - 1e-9 || at + bars <= opts.endBar + 1e-9) continue;
       const seconds = secondsBetween(opts.endBar, at + bars, tempo);
       const release = releaseSeconds(trackOf.get(c.trackId));
       if (seconds + release > most.seconds + most.release) most = { seconds, release };
@@ -399,6 +420,8 @@ interface RenderPlan {
   /** The file is frames [keepFrom, keepFrom + keepLength) of the render. */
   keepFrom: number;
   keepLength: number;
+  /** Frames of run-in before keepFrom, from where the Transport starts (0 without one: see withRunIn). */
+  runIn: number;
   /** Seconds into the render where the Transport starts and stops. */
   startAt: number;
   stopAt: number;
@@ -432,11 +455,15 @@ function planRender(opts: RenderOptions, latency = 0, slack = 0): RenderPlan {
     const passes = 2 + Math.ceil(loopTailSeconds(opts) / loopSeconds);
     const keepFrom = lead + Math.round((passes - 1) * loopSeconds * sampleRate);
     const keepLength = Math.round(loopSeconds * sampleRate);
-    return { sampleRate, length: keepFrom + keepLength + slack, keepFrom, keepLength, startAt, stopAt: startAt + passes * loopSeconds, passes };
+    return { sampleRate, length: keepFrom + keepLength + slack, keepFrom, keepLength, runIn: 0, startAt, stopAt: startAt + passes * loopSeconds, passes };
   }
   const keepLength =
     ending === 'exact' ? Math.round(rangeSeconds * sampleRate) : Math.ceil((rangeSeconds + ringOutFor(opts)) * sampleRate);
-  return { sampleRate, length: lead + keepLength + slack, keepFrom: lead, keepLength, startAt, stopAt: startAt + rangeSeconds, passes: 1 };
+  // (from the tick the run-in starts on to the one the range does: see exportCues)
+  const from = renderFrom(opts);
+  const runIn = from < opts.startBar ? runInFrames(from, ticksToBar(barToTicks(opts.startBar)), tempo, sampleRate) : 0;
+  const keepFrom = lead + runIn;
+  return { sampleRate, length: keepFrom + keepLength + slack, keepFrom, keepLength, runIn, startAt, stopAt: startAt + secondsBetween(from, opts.endBar, tempo), passes: 1 };
 }
 
 /** The length of the file a render makes, in frames, and how many times the range plays in it. */
@@ -560,7 +587,8 @@ export function cutRingOut(audio: AudioBuffer, opts: RenderOptions): AudioBuffer
  * Render one WAV per stem track (see stemTracks), each through its own strip, sends and the
  * shared reverb / delay, and the master chain unless `bypassMaster`. Every stem starts at the
  * range start and has the same length. One gain, set by the loudest stem's peak, scales them
- * all (never up), so their levels still match each other and the mix. `onProgress` gets the
+ * all (never up), so their levels still match each other and the mix. With a run-in (withRunIn), a
+ * track with no clip in the range gets a stem too if it still sounds there. `onProgress` gets the
  * overall fraction and the stem being rendered.
  */
 export async function renderStems(
@@ -575,10 +603,11 @@ export async function renderStems(
    */
   encode?: ((channels: Float32Array[], sampleRate: number) => Promise<Blob>) | { together: (stems: Array<() => Promise<Float32Array[]>>, sampleRate: number) => Promise<Blob[]> }
 ): Promise<Array<{ track: Track; wav: Blob; frames: number }>> {
-  const tracks = stemTracks(opts);
+  const inRange = new Set(stemTracks(opts));
+  const tracks = stemTracks({ ...opts, startBar: renderFrom(opts) });
   if (!tracks.length) throw new Error('no audible track has clips in this range');
   const sampleRate = opts.sampleRate ?? DEFAULT_SAMPLE_RATE;
-  const parked: Array<{ track: Track; samples: Blob; length: number; frames?: number }> = [];
+  const parked: Array<{ track: Track; samples: Blob; length: number; peak: number; frames?: number }> = [];
   let reverbImpulse = opts.reverbImpulse;
   let peak = 0;
   let ringsUntil = 0;
@@ -594,13 +623,14 @@ export async function renderStems(
     // Every stem gets the first one's reverb, so the stems' reverb tails add up to exactly
     // what the mix's one shared reverb would make of them
     reverbImpulse ??= result.reverbImpulse;
-    peak = Math.max(peak, peakOf(result.channels));
+    const own = peakOf(result.channels);
+    peak = Math.max(peak, own);
     // A ring-out ends once every stem's tail has died away (each at its level before the gain
     // below, which only turns them down)
     ringsUntil = Math.max(ringsUntil, ringOutLength(result.channels, sampleRate, rangeFrames(opts)));
     // Parked in a Blob (kept by the browser outside the page's memory, on disk if need be)
     // until every stem's peak is known: a dozen long stems can be gigabytes of samples
-    parked[i] = { track, samples: new Blob(result.channels), length: result.channels[0].length };
+    parked[i] = { track, samples: new Blob(result.channels), length: result.channels[0].length, peak: own };
   };
   // The first stem alone (it makes the reverb the others share), then the rest several at a time,
   // each in an OfflineAudioContext of its own on a processor core of its own (see renderTracks)
@@ -621,6 +651,9 @@ export async function renderStems(
   };
   await Promise.all(Array.from({ length: Math.max(1, atOnce) }, worker));
 
+  // A track that played in the run-in only, its sound over by the range, isn't one of its stems
+  const kept = parked.filter((stem) => inRange.has(stem.track) || stem.peak > 10 ** (RING_OUT_FLOOR_DB / 20));
+  if (!kept.length) throw new Error('no audible track has clips in this range');
   const gain = peakGain(peak, opts);
   const cues = exportCues(opts);
   const unpark = async (stem: (typeof parked)[number]) => {
@@ -633,11 +666,11 @@ export async function renderStems(
     return channels;
   };
   if (encode && typeof encode !== 'function') {
-    const files = await encode.together(parked.map((stem) => () => unpark(stem)), sampleRate);
-    return parked.map((stem, i) => ({ track: stem.track, wav: files[i], frames: stem.frames ?? stem.length }));
+    const files = await encode.together(kept.map((stem) => () => unpark(stem)), sampleRate);
+    return kept.map((stem, i) => ({ track: stem.track, wav: files[i], frames: stem.frames ?? stem.length }));
   }
   const stems: Array<{ track: Track; wav: Blob; frames: number }> = [];
-  for (const stem of parked) {
+  for (const stem of kept) {
     const channels = await unpark(stem);
     stems.push({ track: stem.track, frames: channels[0].length, wav: encode ? await encode(channels, sampleRate) : encodeChannels(channels, sampleRate, bitDepth, cues, wholeFileLoop(opts, channels[0].length), ditherSeedOf(stem.track.id)) });
   }
@@ -902,7 +935,7 @@ async function partsFor(opts: RenderOptions, sounding: Track[]): Promise<Track[]
   const channels = !opts.masterFx.room && opts.masterFx.roomStyle === 'lush' ? 4 : 2;
   const allowed = Math.min(partsAllowed(opts), Math.floor(PARTS_MEMORY / (plan.length * 4 * channels)));
   if (allowed < 2) return null;
-  const parts = renderParts(opts.tracks, sounding, opts.clips, opts, allowed);
+  const parts = renderParts(opts.tracks, sounding, opts.clips, { startBar: renderFrom(opts), endBar: opts.endBar }, allowed);
   // (Split the same way whether or not the browser renders the parts side by side, which a timing
   // decides: in one piece, the same song came out a rounding error different, so two exports of it
   // could differ. Where they don't run side by side, renderInParts renders them one after another.)
@@ -970,7 +1003,7 @@ async function renderInParts(opts: RenderOptions, parts: Track[][], onProgress?:
   // The listening volume never reaches a file: renders are at 0 dB master volume (see monitor.ts)
   const masterDb = 0;
   // The bar moves as the work does: each part counts by its rough cost
-  const costs = parts.map((p) => p.reduce((sum, t) => sum + trackCost(t, opts.clips, opts.startBar, opts.endBar), 0));
+  const costs = parts.map((p) => p.reduce((sum, t) => sum + trackCost(t, opts.clips, renderFrom(opts), opts.endBar), 0));
   const total = costs.reduce((a, b) => a + b, 0) || 1;
   const done = parts.map(() => 0);
   let shown = 0;
@@ -1083,7 +1116,7 @@ function addLushReverb(sum: AudioBuffer, decay: number): void {
 /**
  * The Drop pad's moves in a render (see dropMoves.ts), as samples where the sound reaches them:
  * after the compressor, before the limiter, which delays it by its look-ahead. As live, a move
- * plays only if it starts in the range (a note starts only on its own tick), and lets go at the
+ * plays only if it starts in the range or its run-in (a note starts only on its own tick), and lets go at the
  * range's end, where the Transport stops (or, in a seamless loop, wraps: each pass plays it again).
  */
 function dropFramesOf(opts: RenderOptions, plan: RenderPlan): DropFrames[] {
@@ -1091,12 +1124,12 @@ function dropFramesOf(opts: RenderOptions, plan: RenderPlan): DropFrames[] {
   if (!moves.length) return [];
   const sr = plan.sampleRate;
   const tempo = renderTempo(opts);
-  // The Transport starts on the tick nearest the range start (see exportCues), and so do the passes
-  const origin = ticksToBar(barToTicks(opts.startBar));
+  // The Transport starts on the tick nearest the range start (see exportCues) or its run-in's, and so do the passes
+  const origin = ticksToBar(barToTicks(renderFrom(opts)));
   const end = ticksToBar(barToTicks(opts.endBar));
   const loopSeconds = secondsBetween(origin, end, tempo);
   const loopFrames = plan.passes > 1 ? Math.round((plan.passes - 1) * loopSeconds * sr) : 0;
-  const base = plan.keepFrom - loopFrames - createLimiterKernel(sr).latency;
+  const base = plan.keepFrom - plan.runIn - loopFrames - createLimiterKernel(sr).latency;
   const frames: DropFrames[] = [];
   for (let pass = 0; pass < plan.passes; pass++) {
     for (const m of moves) {
@@ -1127,11 +1160,12 @@ async function finishMaster(rendered: AudioBuffer, limitsAfter: boolean, opts: R
 
 /**
  * Where in a render the master section's stats start counting: the frame `masterStatsFromBar`
- * reaches the clipper and limiter at (before the limiter's look-ahead, as dropFramesOf counts).
+ * (or, with a run-in, the range's start) reaches the clipper and limiter at (before the limiter's
+ * look-ahead, as dropFramesOf counts). A Loud master's match is made from there too.
  */
 function statsFrom(opts: RenderOptions, plan: RenderPlan): { statsFrom?: number } {
-  const bar = opts.masterStatsFromBar;
-  if (bar === undefined || bar <= opts.startBar || plan.passes > 1) return {};
+  const bar = Math.max(opts.startBar, opts.masterStatsFromBar ?? opts.startBar);
+  if (bar <= renderFrom(opts) || plan.passes > 1) return {};
   return { statsFrom: Math.max(0, plan.keepFrom - createLimiterKernel(plan.sampleRate).latency) + Math.round(secondsBetween(opts.startBar, Math.min(bar, opts.endBar), renderTempo(opts)) * plan.sampleRate) };
 }
 
@@ -1218,7 +1252,8 @@ async function renderGraphHeld(
       .filter((id) => !builtIds.has(id) && heard.has(id) && opts.tracks.some((t) => t.id === id && !isBus(t) && !isReturn(t)))
   );
   const keyOnly = opts.tracks.filter((t) => keyIds.has(t.id));
-  const { clips, bpm, swing, startBar, endBar, masterFx, signal } = opts;
+  const { clips, bpm, swing, endBar, masterFx, signal } = opts;
+  const startBar = renderFrom(opts);
   // Clips' controller lanes and step lanes play as their tracks' automation (see ccLanes.ts, stepLanes.ts)
   const tracks = withStepLanes(withControllerLanes(busFirst([...withReturns.filter((t) => !busIds.has(t.id)), ...keyOnly, ...opts.tracks.filter((t) => busIds.has(t.id))]), clips), clips, renderTempo(opts));
   const ending = opts.ending ?? 'ringOut';
