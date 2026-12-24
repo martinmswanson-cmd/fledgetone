@@ -8,11 +8,12 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeLink } from './testLinks.mjs';
 
 // The app imports its own modules without the .ts extension (Vite resolves them); do the same here
 register(
@@ -294,7 +295,7 @@ test('render_file and listen with a file: only inside --root, never through a li
   const outside = mkdtempSync(join(tmpdir(), 'fledgetone-render-outside-'));
   copyFileSync(SONG, join(work, 'song.fledgetone.json'));
   writeFileSync(join(work, 'old.wav'), 'x');
-  symlinkSync(join(outside, 'planted.wav'), join(work, 'planted.wav'));
+  makeLink(join(outside, 'planted.wav'), join(work, 'planted.wav'));
   const { Client } = await import(pathToFileURL(join(SDK, 'dist/esm/client/index.js')).href);
   const { StdioClientTransport } = await import(pathToFileURL(join(SDK, 'dist/esm/client/stdio.js')).href);
   const transport = new StdioClientTransport({
@@ -378,6 +379,31 @@ test('leftover browser folders: old ones whose run ended are deleted, others kep
     assert.ok(existsSync(running) && existsSync(fresh) && existsSync(other), 'running, new, or not ours: kept');
   } finally {
     rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("a browser's folder still in use (Windows holds the browser's files a moment after it closes) is deleted once let go, and never fails the run", async () => {
+  const base = mkdtempSync(join(tmpdir(), 'fledgetone-held-'));
+  // A process working in the folder: Windows won't delete it meanwhile (elsewhere it goes at once)
+  const hold = async (name) => {
+    const dir = join(base, name);
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'owner.pid'), '1');
+    const child = spawn(process.execPath, ['-e', 'console.log("in"); setInterval(() => {}, 1000)'], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] });
+    const ended = new Promise((done) => child.on('exit', done));
+    await new Promise((done) => child.stdout.once('data', done));
+    return { dir, letGo: () => (child.kill(), ended) };
+  };
+  const [soon, never] = [await hold('soon'), await hold('never')];
+  try {
+    setTimeout(soon.letGo, 1500);
+    assert.equal(await br.removeBrowserFolder(soon.dir), true);
+    assert.ok(!existsSync(soon.dir));
+    // Never let go: said, not thrown (a later run deletes it: removeStaleBrowserFolders)
+    assert.equal(await br.removeBrowserFolder(never.dir, 300), process.platform !== 'win32');
+  } finally {
+    await Promise.all([soon.letGo(), never.letGo()]);
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 

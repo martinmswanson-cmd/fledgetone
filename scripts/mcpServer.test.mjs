@@ -7,10 +7,11 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeLink } from './testLinks.mjs';
 
 // The app imports its own modules without the .ts extension (Vite resolves them); do the same here
 register(
@@ -100,7 +101,7 @@ test('the tools, file mode, the live tools without a studio, and the guide', { s
 
     // A link planted where the suggestion goes (pointing out of the folder, at nothing yet) is refused
     const outside = mkdtempSync(join(tmpdir(), 'fledgetone-outside-'));
-    symlinkSync(join(outside, 'planted.json'), join(work, 'planted.suggestion.json'));
+    makeLink(join(outside, 'planted.json'), join(work, 'planted.suggestion.json'));
     const planted = await client.callTool({ name: 'suggest', arguments: { file: 'song.fledgetone.json', out: 'planted.suggestion.json', title: 'x', explanation: '', ops } });
     assert.ok(planted.isError);
     assert.ok(!existsSync(join(outside, 'planted.json')), 'nothing written outside the folder');
@@ -432,8 +433,8 @@ test('hear_audio: pictures need a folder of their own, inside the root, in plain
   const { writeFileSync, mkdirSync } = await import('node:fs');
   writeFileSync(join(work, 'brief.wav'), sineWav(2));
   const outside = mkdtempSync(join(tmpdir(), 'fledgetone-mcp-link-'));
-  symlinkSync(outside, join(work, 'linked'));
-  symlinkSync(join(outside, 'nowhere'), join(work, 'dangling'));
+  makeLink(outside, join(work, 'linked'));
+  makeLink(join(outside, 'nowhere'), join(work, 'dangling'));
   mkdirSync(join(work, 'mine'));
   writeFileSync(join(work, 'mine', 'level.png'), 'not really');
   mkdirSync(join(work, 'otherfiles'));

@@ -18,7 +18,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOTS } from './shots.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -42,7 +42,7 @@ const sets = LEARN
         .filter((f) => f.endsWith('.mjs') && (!only.length || only.includes(f.replace(/\.mjs$/, ''))))
         .sort()
         .map(async (f) => {
-          const m = await import(join(LEARN_DIR, f));
+          const m = await import(pathToFileURL(join(LEARN_DIR, f)).href);
           const name = f.replace(/\.mjs$/, '');
           return { shots: m.SHOTS ?? [], examples: m.EXAMPLES ?? [], sizesFile: join(OUT, `${name}.sizes.json`), linksFile: join(OUT, `${name}.links.json`) };
         })
