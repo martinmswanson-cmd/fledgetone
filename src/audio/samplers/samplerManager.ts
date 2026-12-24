@@ -27,6 +27,7 @@ import { stretchOutline } from './resampler';
 import { createBendTimeline } from '../bendTimeline';
 import { maxOf } from '../../support/minMax';
 import { keepOn } from '../keepOn';
+import { damperGain, tongueAttack } from './acousticArticulation';
 import { noteJitter } from '../songPlace';
 import { blendEdge, loudnessOf, outerTwo, takeOf, wheelLoudness } from '../takeTurns';
 
@@ -1461,7 +1462,7 @@ interface SlotBank {
   /** A note is playing whose own recordings may not be loaded yet: load them now (`wheel`: the mod wheel's dynamics it plays under) */
   want?: (midi: number, velocity: number, wheel?: number) => void;
   /** The sounds of keys being let go (ReleaseSounds), their takes in turn (a song's note's by its turn) */
-  releases?: { slots: Slot[]; db: number; decay?: number };
+  releases?: { pianoDamper?: boolean; slots: Slot[]; db: number; decay?: number };
   /** The slots by loudness (then take) and the loudnesses' velocity tops, for making ahead what notes will play (prepare) */
   byLayer?: Slot[][];
   tops?: number[];
@@ -1923,16 +1924,22 @@ function samplerVoice(
     const frac = midiFloat - midi;
     bendNow = ratioAt(Math.max(at, raw.currentTime));
     // (how long it sounds: to its key's release and its release's end)
-    const need = hold - Math.max(at, raw.currentTime) + afterRelease();
+    const when = Math.max(at, raw.currentTime);
+    const duration = Math.max(0, hold - when);
+    const loudness = low >= 0 ? dyn! : velocity;
+    const attack = bowed?.attack ? bowAttack(bowed.attack, loudness) : 0;
+    // Live keys and scheduled notes share the same tongue. Slurs keep their crossfade.
+    if (bowed?.tongued && mode !== 'legato') {
+      const tongue = tongueAttack(hold - at, bowed.skip, attack, noteJitter(note, at, 107));
+      offset = tongue.offset;
+      fade = Math.min(tongue.fade, 0.35 * duration);
+    }
+    const need = hold - when + afterRelease();
     const main = pitched(found.buffer, found.interval, frac, need, offset);
     const base = main.rate;
-    const when = Math.max(at, raw.currentTime);
     const gain = raw.createGain();
     const v = level(note, velocity, at) * taperGain(taper, note) * scale;
-    // How loud it's played: its velocity, or the mod wheel's dynamics when they choose the recording
-    const loudness = low >= 0 ? dyn! : velocity;
-    // A held bowed note swells in (not a legato change or a short stroke, nor a note too short for it)
-    const swell = bowed?.attack && !mode && hold - when >= 0.25 ? Math.min(bowAttack(bowed.attack, loudness), 0.35 * (hold - when)) : 0;
+    const swell = !bowed?.tongued && !mode && duration >= 0.25 ? Math.min(attack, 0.35 * duration) : 0;
     const rise = Math.max(options.attack, fade, swell);
     if (rise > 0) {
       gain.gain.setValueAtTime(0, when);
@@ -2135,7 +2142,8 @@ function samplerVoice(
     if (!found) return;
     const held = Math.max(0, at - s.start);
     const fade = rel.decay ? Math.max(0.25, Math.exp(-held / rel.decay)) : 1;
-    const level = s.level * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade;
+    const damping = rel.pianoDamper ? damperGain(midiOfNote(s.note), held) : 1;
+    const level = damping * s.level * 10 ** (rel.db / 20) * (peakOf(s.buffer) / Math.max(1e-6, peakOf(found.buffer))) * fade;
     if (!(level > 1e-5)) return;
     const src = raw.createBufferSource();
     // (its copy at the note's pitch where there's one: see pitched)
@@ -2150,7 +2158,8 @@ function samplerVoice(
     releaseSounds.add(ringing);
     const g = raw.createGain();
     g.gain.value = Math.min(4, level);
-    src.connect(g).connect(into);
+    // Keep the mechanism behind the strings. Only the key-up sample passes through this filter.
+    src.connect(g).connect(rel.pianoDamper ? filterFor(1550) : into);
     src.start(begin);
     if (strummed) {
       for (let i = comingReleases.length - 1; i >= 0; i--) if (comingReleases[i].at < at - 1) comingReleases.splice(i, 1);
@@ -2469,7 +2478,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, pianoDamper: rel.pianoDamper, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
 }
 
 /**

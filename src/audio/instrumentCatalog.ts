@@ -123,6 +123,7 @@ export type InstrumentCategory = (typeof CATEGORIES)[number];
  * longer a note was held, as the string has less left to damp (none: always as loud).
  */
 export interface ReleaseSounds {
+  pianoDamper?: boolean;
   baseUrl: string;
   fallbackUrl?: string;
   version?: string;
@@ -219,7 +220,7 @@ export interface InstrumentDef {
    * bowed note swells in rather than starting at full level. A legato change slides the finger
    * between the two notes, unless `slide` is false (a wind instrument's slur, played this way too).
    */
-  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false };
+  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false; tongued?: boolean };
   /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see
@@ -364,7 +365,7 @@ const releasesOf = (folder: string, db: number, decay?: number): ReleaseSounds =
   const set = HOSTED_SETS[folder];
   const samples: Record<string, string> = {};
   for (const m of set.notes) for (let t = 0; t < set.takes; t++) samples[`${noteName(m)}|${t}`] = `${noteName(m).replace('#', 's')}_0_${t}.mp3`;
-  return { baseUrl: `fledgetone-samples/${folder}/`, fallbackUrl: `${SITE_SAMPLES}${folder}/`, version: set.hash, samples, db, ...(decay ? { decay } : {}) };
+  return { baseUrl: `fledgetone-samples/${folder}/`, fallbackUrl: `${SITE_SAMPLES}${folder}/`, version: set.hash, samples, db, pianoDamper: folder === 'piano-release', ...(decay ? { decay } : {}) };
 };
 /** A set's loops ("<midi>_<layer>_<take>") by sample key ("<note>|<layer>|<take>"). */
 function loopsOf(loops: Record<string, [number, number]>): Record<string, [number, number]> {
@@ -643,7 +644,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     // (Recorded dry in an anechoic room, as the alto and bass flutes: the app gives it its room)
     // Slurred like a bowed line (`bowed`): a note that starts while the last is held changes
     // note without a new tongued attack, and without a string player's slide (`slide: false`)
-    samples: real('concert-flute', 0.35), gain: 10.5, taper: [78, 12], room: -10, dynamics: true, bowed: { skip: 0.04, solo: true, attack: 0.06, slide: false },
+    samples: real('concert-flute', 0.35), gain: 10.5, taper: [78, 12], room: -10, dynamics: true, bowed: { skip: 0.04, solo: true, attack: 0.06, slide: false, tongued: true },
   },
   realFluteShort: {
     key: 'realFluteShort', name: 'Flute Short (Real)', blurb: 'Recorded flute, short tongued notes: soft, medium and loud', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('flute-staccato'),
