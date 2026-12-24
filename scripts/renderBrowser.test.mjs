@@ -655,16 +655,27 @@ test('stems: never matched to a loudness target (and the summary says so); an MP
 test('Ctrl+C twice: the browser and its folder are cleaned up all the same', { skip, timeout: 120_000 }, async () => {
   const tmpRoot = join(work, 'tmp');
   mkdirSync(tmpRoot);
-  const child = spawn(process.execPath, ['--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'render', SONG, '-o', 'stopped.wav', '--offline', '--verbose'], { cwd: work, env: { ...env, TMPDIR: tmpRoot }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Windows has no signals to send: kill('SIGINT') there ends the process at once, as no Ctrl+C does.
+  // Node turns a real Ctrl+C into its SIGINT event, so there the command is sent that event instead.
+  const windows = process.platform === 'win32';
+  const heard = 'data:text/javascript,' + encodeURIComponent("process.on('message', (signal) => process.emit(signal, signal)); process.channel.unref();");
+  const child = spawn(
+    process.execPath,
+    [...(windows ? ['--import', heard] : []), '--import', pathToFileURL(join(CLI, 'src/tsHook.mjs')).href, join(CLI, 'src/fledgetone.ts'), 'render', SONG, '-o', 'stopped.wav', '--offline', '--verbose'],
+    // (the temporary folder is TMPDIR's, TEMP's on Windows)
+    { cwd: work, env: { ...env, TMPDIR: tmpRoot, TMP: tmpRoot, TEMP: tmpRoot }, stdio: ['ignore', 'pipe', 'pipe', ...(windows ? ['ipc'] : [])] }
+  );
+  const ctrlC = () => (windows ? child.connected && child.send('SIGINT', () => {}) : child.kill('SIGINT'));
+  const ended = new Promise((r) => child.on('exit', (c, sig) => r(c ?? sig)));
   let err = '';
   child.stderr.on('data', (d) => (err += d));
   const deadline = Date.now() + 60_000;
   // Once the page is up (it logs), stop it twice in a row
   while (!/\[page /.test(err) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
-  child.kill('SIGINT');
+  ctrlC();
   await new Promise((r) => setTimeout(r, 30));
-  child.kill('SIGINT');
-  const code = await new Promise((r) => child.on('exit', (c, sig) => r(c ?? sig)));
+  ctrlC();
+  const code = await ended;
   assert.equal(code, 2, err.slice(-400));
   assert.match(err, /Stopped\./);
   assert.deepEqual(readdirSync(tmpRoot).filter((n) => n.startsWith('fledgetone-browser-')), [], 'no browser folder left');

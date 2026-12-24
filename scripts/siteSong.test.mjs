@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { register } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 register(
   'data:text/javascript,' +
@@ -45,7 +46,7 @@ test("the song's video is a reasonable size, and the site has no audio file of i
   const poster = card.match(/<video[^>]* poster="([^"]+)"/)?.[1];
   assert.ok(poster && existsSync(new URL(`../site${poster}`, import.meta.url)), 'its first frame shows before it loads');
   const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
-  const root = new URL('../site', import.meta.url).pathname;
+  const root = fileURLToPath(new URL('../site', import.meta.url));
   const files = walk(root).filter((f) => /\.(mp3|wav|ogg|oga|flac|m4a|aac|opus|weba)$/i.test(f)).map((f) => f.slice(root.length));
   assert.deepEqual(files, []);
 });

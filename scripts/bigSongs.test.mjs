@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
 register(
@@ -70,11 +71,11 @@ test('nothing in the app spreads a list into Math.min or Math.max', () => {
     for (const name of readdirSync(dir)) {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) walk(p);
-      else if (/\.(ts|tsx)$/.test(name) && !/\.d\.ts$/.test(name)) files.push(p);
+      else if (/\.(ts|tsx)$/.test(name) && !/\.d\.ts$/.test(name)) files.push(p.replace(/\\/g, '/'));
     }
   };
-  walk(new URL('../src', import.meta.url).pathname);
-  walk(new URL('../tools/cli/src', import.meta.url).pathname);
+  walk(fileURLToPath(new URL('../src', import.meta.url)));
+  walk(fileURLToPath(new URL('../tools/cli/src', import.meta.url)));
   const found = [];
   for (const f of files) {
     if (f.endsWith('support/minMax.ts')) continue;

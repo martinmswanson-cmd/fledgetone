@@ -68,6 +68,13 @@ with a service worker; only production builds register the worker. The one-file 
 published; it fetches the recordings and plugins from their fallback address on
 twobirdsworkshop.com.
 
+**On Windows** the same commands work in PowerShell or cmd. Text files are checked out with LF line
+endings (`.gitattributes`), which the tests and generators count on. A copy cloned before that file
+was added still has CRLF ones, and some tests fail: commit your work, then check every file out
+again with `git rm --cached -r -q .` and `git reset --hard` (the second throws away anything not
+committed). In `package.json`, a script sets a variable with `node scripts/with-env.mjs
+NAME=value command`, as Windows can't read `NAME=value command`.
+
 The dev server includes the GPL plugins (`.env.development` sets `VITE_GPL_PLUGINS=1`), so you
 see everything while you work.
 

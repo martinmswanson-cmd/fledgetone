@@ -480,7 +480,7 @@ export async function withRenderer<T>(opts: BrowserOptions, job: (session: Rende
     // (a second Ctrl+C meanwhile is heard and let be, so the clean-up below always finishes)
     await closeBrowser(launched);
     await server.close();
-    rmSync(tempDir, { recursive: true, force: true, maxRetries: 3 });
+    if (!(await removeBrowserFolder(tempDir))) opts.onLog?.(`couldn't delete ${tempDir} yet: a later run will`);
     // (from here to the command's end nothing waits, and the command has a handler of its own
     // till the process ends: fledgetone.ts, finish)
     process.off('SIGINT', onSignal);
@@ -536,6 +536,24 @@ function keptIsGood(path: string): boolean {
   }
   rmSync(path, { force: true });
   return false;
+}
+
+/**
+ * Delete a browser's folder, waiting for it to be let go: Windows won't delete a file that's open,
+ * and the browser's own processes hold some a moment after it has closed. False if it's still held
+ * after `forMs` (never an error: what was rendered is good, and removeStaleBrowserFolders has it later).
+ */
+export async function removeBrowserFolder(dir: string, forMs = 10_000): Promise<boolean> {
+  const until = Date.now() + forMs;
+  for (;;) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return true;
+    } catch {
+      if (Date.now() >= until) return false;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 /** Leftover browser folders (from a run that was killed) more than an hour old, whose run has ended, are deleted. */
@@ -615,7 +633,7 @@ export async function canRender(opts: Pick<BrowserOptions, 'browser'> = {}): Pro
     try {
       await closeBrowser(await launch(chromium, opts.browser, 30_000, tempDir));
     } finally {
-      rmSync(tempDir, { recursive: true, force: true, maxRetries: 3 });
+      await removeBrowserFolder(tempDir);
     }
     return null;
   } catch (err) {
