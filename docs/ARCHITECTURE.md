@@ -290,7 +290,8 @@ ops and the security model):
   server's and the app's own site's recordings, which it keeps in `~/.cache/fledgetone`. The page
   loads `dist-runtime/fledgetone-render.js` (`src/runtime/render.ts`, built without the store),
   which renders with the Export dialog's own mixdown (`exportMix.ts`: render, loudness, target
-  match) and stems, or with `listen.ts` as the studio's listen does, and reports in the shape of
+  match) and stems (some bars of a song from a run-in too, so notes held into them are heard:
+  `withRunIn` in `exportWav.ts`), or with `listen.ts` as the studio's listen does, and reports in the shape of
   `src/agent/listenReport.ts` (bar by bar; per track through `renderRangeStems`; before and after
   with the level of the difference in each bar). Files cross back a few megabytes at a time and are
   written by the helper's safe writes (`files.ts`).
