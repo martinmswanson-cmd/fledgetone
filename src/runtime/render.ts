@@ -7,7 +7,8 @@
  *
  *   renderSong(projectJson, opts)  the mixdown (or its stems) as Export makes it: renderMixdown
  *                                  (exportMix.ts) or renderStems, then a WAV (16, 24 or 32-bit
- *                                  float) or an MP3 (encoders.ts)
+ *                                  float) or an MP3 (encoders.ts); some bars of it with the notes
+ *                                  held into them, as a listen hears them (withRunIn)
  *   listen(projectJson, opts)      bars rendered as the studio's listen renders them (listen.ts:
  *                                  the run-in, held notes) and measured: a ListenReport
  *   compare(projectJson, opts)     the same bars before and after a suggestion's ops, and the
@@ -30,7 +31,7 @@ import { DEFAULT_MASTER_FX, defaultMasterSettings, normalizeTrackFx } from '../s
 import { pluginFamilies } from '../audio/plugins/pluginSources';
 import { preloadFamily } from '../audio/plugins/builtinHost';
 import { songPlugins } from '../audio/runtimePlugins';
-import { audibleTracks, channelsOf, encodeWav, exportCues, lossyRate, renderStems, wholeFileLoop, type BitDepth, type ExportEnding, type RenderOptions, type SampleRate } from '../audio/exportWav';
+import { audibleTracks, channelsOf, encodeWav, exportCues, lossyRate, renderStems, wholeFileLoop, withRunIn, type BitDepth, type ExportEnding, type RenderOptions, type SampleRate } from '../audio/exportWav';
 import { renderMixdown, stemFileNames } from '../audio/exportMix';
 import { encodeTogether, type HeldReport } from '../audio/encoders';
 import { exportCeilingDbtp } from '../audio/effects/limiter';
@@ -205,7 +206,8 @@ export async function renderSong(projectJson: unknown, opts: RenderSongOptions =
   if (targetId && !LOUDNESS_TARGETS.some((t) => t.id === targetId)) throw new Error(`There's no loudness target "${targetId}": ${LOUDNESS_TARGETS.map((t) => t.id).join(', ')}`);
   const target = targetById(targetId ?? DEFAULT_TARGET);
   const ceilingDbtp = exportCeilingDbtp(format);
-  const render: RenderOptions = {
+  // (bars from part-way through the song: with the notes held into them, as the song plays them)
+  const render: RenderOptions = withRunIn({
     tracks: p.tracks,
     clips: p.clips,
     bpm: p.bpm,
@@ -220,7 +222,7 @@ export async function renderSong(projectJson: unknown, opts: RenderSongOptions =
     sampleRate,
     markers: p.markers ?? [],
     peakCeilingDbtp: ceilingDbtp,
-  };
+  });
   const base = safeFileName(p.name);
   const notes: string[] = [];
   let held: HeldReport = { trimDb: 0, peakDbtp: null };
