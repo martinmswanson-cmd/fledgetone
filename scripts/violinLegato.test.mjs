@@ -115,7 +115,8 @@ const render = async (session, song, opts = {}) => {
 };
 
 test('a slurred violin: leaps land clean, bends during the change are kept, a note let go in it ends', { skip, timeout: 300_000 }, async () => {
-  stringOfTones('realViolin', ['D5', 'E5', 'A5', 'D6']);
+  // (C#6 to E6: D6's own medium and loud recordings are skipped, see hostedSets.ts)
+  stringOfTones('realViolin', ['D5', 'E5', 'A5', 'C#6', 'D6', 'D#6', 'E6']);
   await withRenderer({ samples: work, offline: true }, async (session) => {
     // An octave down, held over by 100 ms: soon after, the pitch is the new note's own
     const leap = stringSong([['D6', 0, 1.1], ['D5', 1, 1]]);

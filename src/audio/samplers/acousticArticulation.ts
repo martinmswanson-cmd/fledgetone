@@ -1,4 +1,4 @@
-/** Register and articulation curves for the recorded pianos, concert flute and solo violin. */
+/** Register and articulation curves for the recorded pianos, concert flute and the strings (a slur's light slide). */
 const unit = (x: number) => Math.max(0, Math.min(1, x));
 
 /** Fade towards key noise alone in the undamped treble. Long holds leave less string energy. */
