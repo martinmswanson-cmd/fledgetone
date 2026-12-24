@@ -2269,7 +2269,10 @@ function samplerVoice(
       // bow attack. It comes in past its own attack and the old one crossfades out under it.
       // Only from a single held note (a line): a note over a held chord leaves the chord sounding
       const held = list.length === 1 ? sounding.filter((x) => x.start < at - 0.01 && x.releasedAt > at + 0.03 && x.until > at) : [];
-      const from = held.length === 1 && held[0].note !== list[0] ? held[0] : undefined;
+      // (The same note again is a new bow. By the note as written: the Human insert moves each a few
+      // cents, never near half a semitone, see human.ts)
+      const written = (note: string) => Math.round(midiOfNote(note));
+      const from = held.length === 1 && written(held[0].note) !== written(list[0]) ? held[0] : undefined;
       // A short note starts past the bow's slow start, so fast passages speak
       const short = end - at < 0.25;
       for (const [i, note] of list.entries()) {

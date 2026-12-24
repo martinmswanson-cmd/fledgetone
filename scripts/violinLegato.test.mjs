@@ -1,7 +1,8 @@
-// The solo violin's legato, rendered by the app's own export with a plain tone for every recording
-// (so its pitch can be read to a few cents): a slurred leap lands on its note without a scoop, a
-// pitch bend that arrives during the change is kept, a note let go during it ends, and the same
-// song renders to the same bytes. The curve itself is in acousticArticulation.test.mjs. Needs
+// The bowed strings' legato, rendered by the app's own export with a plain tone for every recording
+// (so its pitch can be read to a few cents): a slurred leap on the solo violin lands on its note
+// without a scoop, a pitch bend that arrives during a change is kept (on a string with the full
+// slide too), a note let go during it ends, the same song renders to the same bytes, and the same
+// note again gets a new bow, Human on or off. The curve itself is in acousticArticulation.test.mjs. Needs
 // tools/cli's dependencies, a built renderer (npm run build:runtime) and a browser; skipped
 // without them. Run with `npm test`.
 import { test } from 'node:test';
@@ -14,6 +15,7 @@ import { readWav } from './audio-check/hit-check.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const { INSTRUMENTS } = await import('../src/audio/instrumentCatalog.ts');
+const { HUMAN_MAX_CENTS } = await import('../src/audio/human.ts');
 const { canRender, withRenderer } = await import('../tools/cli/src/browserRender.ts');
 
 async function why() {
@@ -33,8 +35,11 @@ const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const midiOf = (note) => SEMITONE[note[0]] + (note[1] === '#' ? 1 : 0) + 12 * (Number(note.at(-1)) + 1);
 const hzOf = (note, semitones = 0) => 440 * 2 ** ((midiOf(note) + semitones - 69) / 12);
 
+/** What a recording's first 60 ms hold when it has a `bow`: heard only where a note starts with a new bow. */
+const BOW_HZ = 5000;
+
 /** A tone of `hz` as long as a recording: 16-bit mono. */
-function tone(hz, seconds) {
+function tone(hz, seconds, bow = false) {
   const n = Math.round(seconds * RATE);
   const b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0);
@@ -49,25 +54,26 @@ function tone(hz, seconds) {
   b.writeUInt16LE(16, 34);
   b.write('data', 36);
   b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * hz * i) / RATE)), 44 + i * 2);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * (bow && i < 0.06 * RATE ? BOW_HZ : hz) * i) / RATE)), 44 + i * 2);
   return b;
 }
 
-/** A folder of tones standing in for every recording of the violin's notes used here. */
-function violinOfTones(notes) {
-  const { samples, baseUrl } = INSTRUMENTS.realViolin.samples;
+/** A folder of tones standing in for every recording of an instrument's notes used here. */
+function stringOfTones(key, notes, bow = false) {
+  const { samples, baseUrl } = INSTRUMENTS[key].samples;
   const folder = join(work, baseUrl.replace('fledgetone-samples/', ''));
   mkdirSync(folder, { recursive: true });
-  for (const [key, file] of Object.entries(samples)) {
-    const note = key.split('|')[0];
-    if (notes.includes(note)) writeFileSync(join(folder, file), tone(hzOf(note), 12));
+  for (const [name, file] of Object.entries(samples)) {
+    const note = name.split('|')[0];
+    if (notes.includes(note)) writeFileSync(join(folder, file), tone(hzOf(note), 12, bow));
   }
 }
 
-/** A song of one dry solo violin at 120 bpm: notes as [note, start, length] in seconds, bends in `more`. */
-function violinSong(notes) {
+/** A song of one dry string at 120 bpm: notes as [note, start, length] in seconds, bends in `more`; `human`: its Human insert. */
+function stringSong(notes, key = 'realViolin', human = null) {
   const song = JSON.parse(readFileSync(join(ROOT, 'scripts/fixtures/render-song.fledgetone.json'), 'utf8'));
-  const track = { ...song.tracks[0], id: 'violin', name: 'Violin', instrumentKey: 'realViolin' };
+  const track = { ...song.tracks[0], id: 'violin', name: 'Violin', instrumentKey: key };
+  if (human) track.fx = { ...track.fx, human: { on: true, ...human } };
   const clip = {
     id: 'line', trackId: 'violin', name: 'Line', startBar: 1, lengthBars: 2,
     notes: notes.map(([note, start, length, more], i) => ({ id: `n${i}`, note, startOffset: start / 2, duration: `0:0:${length * 8}`, velocity: 0.9, ...more })),
@@ -109,10 +115,10 @@ const render = async (session, song, opts = {}) => {
 };
 
 test('a slurred violin: leaps land clean, bends during the change are kept, a note let go in it ends', { skip, timeout: 300_000 }, async () => {
-  violinOfTones(['D5', 'E5', 'A5', 'D6']);
+  stringOfTones('realViolin', ['D5', 'E5', 'A5', 'D6']);
   await withRenderer({ samples: work, offline: true }, async (session) => {
     // An octave down, held over by 100 ms: soon after, the pitch is the new note's own
-    const leap = violinSong([['D6', 0, 1.1], ['D5', 1, 1]]);
+    const leap = stringSong([['D6', 0, 1.1], ['D5', 1, 1]]);
     const first = await render(session, leap);
     assert.ok(Math.abs(pitchNear(first.x, 'D5', 1.05)) <= 0.3, `an octave lands ${pitchNear(first.x, 'D5', 1.05).toFixed(2)} semitones off`);
     assert.ok(first.bytes.equals((await render(session, leap)).bytes), 'the same song, the same bytes');
@@ -120,18 +126,37 @@ test('a slurred violin: leaps land clean, bends during the change are kept, a no
     // A bend up a tone 25 ms into a slurred step, held: it is still there once the change is over
     const at = 0.025 / 2;
     const bend = [{ at: 0, value: 0 }, { at, value: 0 }, { at: at + 0.0005, value: 2 }, { at: 0.5, value: 2 }];
-    const bent = await render(session, violinSong([['E5', 0, 1.1], ['D5', 1, 1, { expr: { bend } }]]));
+    const bent = await render(session, stringSong([['E5', 0, 1.1], ['D5', 1, 1, { expr: { bend } }]]));
     assert.ok(Math.abs(pitchNear(bent.x, 'D5', 1.3) - 2) <= 0.3, `the bend plays ${pitchNear(bent.x, 'D5', 1.3).toFixed(2)} semitones, not 2`);
 
     // A fall drawn through the change, 4 semitones in 60 ms: every step of it is followed, and the pitch ends there
     const fall = Array.from({ length: 13 }, (_, i) => ({ at: (i * 0.005) / 2, value: -i / 3 }));
-    const fallen = await render(session, violinSong([['E5', 0, 1.1], ['D5', 1, 1, { expr: { bend: fall } }]]));
+    const fallen = await render(session, stringSong([['E5', 0, 1.1], ['D5', 1, 1, { expr: { bend: fall } }]]));
     assert.ok(Math.abs(pitchNear(fallen.x, 'A#4', 1.3)) <= 0.3, `the fall ends ${pitchNear(fallen.x, 'A#4', 1.3).toFixed(2)} semitones off`);
 
     // A slurred note let go 40 ms in, during the change: it rings out and stops
-    const short = await render(session, violinSong([['E5', 0, 1.1], ['D5', 1, 0.04]]));
+    const short = await render(session, stringSong([['E5', 0, 1.1], ['D5', 1, 0.04]]));
     const peak = (from, to) => short.x.subarray(Math.round(from * RATE), Math.round(to * RATE)).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     assert.ok(peak(0.7, 1) > 0.01);
     assert.ok(peak(3.2, 3.9) < peak(0.7, 1) / 300, 'no note left sounding');
+  });
+});
+
+test('the same note again gets a new bow, Human on or off; another note is slurred', { skip, timeout: 300_000 }, async () => {
+  assert.ok(HUMAN_MAX_CENTS < 50, 'a drifted note is still nearest the note as written');
+  stringOfTones('realViolin', ['D5', 'E5'], true);
+  await withRenderer({ samples: work, offline: true }, async (session) => {
+    const human = { timing: 0, dynamics: 0, pitch: 1 };
+    /** How strong the bow is where the second note starts, against the line's first. */
+    const bow = async (second, length, feel) => {
+      const { x } = await render(session, stringSong([['E5', 0, 1.1], [second, 1, length]], 'realViolin', feel));
+      return Math.max(...[0.02, 0.04].map((t) => strength(x, BOW_HZ, 1 + t))) / Math.max(...[0.02, 0.04].map((t) => strength(x, BOW_HZ, t)));
+    };
+    for (const feel of [null, human]) {
+      const name = feel ? 'Human on' : 'Human off';
+      assert.ok((await bow('E5', 1, feel)) > 0.5, `${name}: a held repeat is bowed again`);
+      assert.ok((await bow('E5', 0.2, feel)) > 0.1, `${name}: a short repeat is bowed again`);
+      assert.ok((await bow('D5', 1, feel)) < 0.05, `${name}: another note is slurred`);
+    }
   });
 });
