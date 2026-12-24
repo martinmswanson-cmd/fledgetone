@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { damperGain, tongueAttack } from '../src/audio/samplers/acousticArticulation.ts';
+import { damperGain, lightSlide, tongueAttack } from '../src/audio/samplers/acousticArticulation.ts';
 import { atSongPlace, noteJitter } from '../src/audio/songPlace.ts';
 
 test('damper recedes with hold and register while retaining some key noise', () => {
@@ -29,4 +29,31 @@ test('flute attacks differ between repeats but survive a seek', () => {
     tongueAttack(0.3, 0.04, 0.05, noteJitter('A5', clock, 107)));
   assert.deepEqual(play(3, 12), play(19, 12));
   assert.notDeepEqual(play(3, 12), play(3, 15));
+});
+
+test('a light slide stays under a semitone, leans towards the old note and leaves wide leaps clean', () => {
+  // (interval: the old note's pitch less the new one's, in semitones)
+  for (const size of [1, 2, 3, 4, 5, 6]) {
+    const up = lightSlide(-size, 1);
+    const down = lightSlide(size, 1);
+    assert.ok(down.from > 0 && down.from <= 0.35, `${size}: starts ${down.from} off`);
+    assert.equal(up.from, -down.from);
+    assert.equal(up.glide, down.glide);
+  }
+  for (let size = 1; size < 12.5; size += 0.05) assert.ok((lightSlide(size + 0.05, 1)?.from ?? 0) <= (lightSlide(size, 1)?.from ?? 0) + 1e-9, `no wider at ${size}`);
+  // Human detunes each note a few cents, so an octave can measure 12.02 semitones: both sides alike
+  for (const size of [7, 8.99, 11.98, 12, 12.02, 24]) assert.equal(lightSlide(size, 1), null);
+  // The same pitch again, a few cents off
+  for (const size of [0, 0.02, -0.02, 0.49]) assert.equal(lightSlide(size, 1), null);
+});
+
+test('a light slide is over within the first quarter of a short note, and fades out as notes shorten', () => {
+  for (const seconds of [0.02, 0.05, 0.1, 0.156, 0.234, 0.25, 0.5, 4, Infinity]) {
+    const { from, glide } = lightSlide(2, seconds);
+    assert.ok(glide > 0 && glide <= seconds / 4 + 1e-12 && glide < 0.1, `${seconds}: ${glide}`);
+    assert.ok(from <= lightSlide(2, 1).from);
+  }
+  assert.ok(lightSlide(2, 0.05).from < lightSlide(2, 0.2).from);
+  assert.ok(Math.abs(lightSlide(2, 0.2499).from - lightSlide(2, 0.2501).from) < 0.001);
+  assert.equal(lightSlide(2, 0), null);
 });

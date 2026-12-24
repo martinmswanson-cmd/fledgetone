@@ -1,0 +1,137 @@
+// The solo violin's legato, rendered by the app's own export with a plain tone for every recording
+// (so its pitch can be read to a few cents): a slurred leap lands on its note without a scoop, a
+// pitch bend that arrives during the change is kept, a note let go during it ends, and the same
+// song renders to the same bytes. The curve itself is in acousticArticulation.test.mjs. Needs
+// tools/cli's dependencies, a built renderer (npm run build:runtime) and a browser; skipped
+// without them. Run with `npm test`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readWav } from './audio-check/hit-check.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const { INSTRUMENTS } = await import('../src/audio/instrumentCatalog.ts');
+const { canRender, withRenderer } = await import('../tools/cli/src/browserRender.ts');
+
+async function why() {
+  if (!existsSync(join(ROOT, 'tools/cli/node_modules/@modelcontextprotocol/sdk/package.json'))) return 'tools/cli dependencies are not installed (run npm install in tools/cli)';
+  if (!existsSync(join(ROOT, 'dist-runtime/fledgetone-render.js'))) return 'the renderer is not built (npm run build:runtime)';
+  const no = await canRender();
+  return no ? `no browser to render with: ${no}` : false;
+}
+const skip = await why();
+if (skip) console.log(`# violinLegato: skipped: ${skip}`);
+
+const work = mkdtempSync(join(tmpdir(), 'fledgetone-violin-'));
+test.after(() => rmSync(work, { recursive: true, force: true }));
+
+const RATE = 44100;
+const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const midiOf = (note) => SEMITONE[note[0]] + (note[1] === '#' ? 1 : 0) + 12 * (Number(note.at(-1)) + 1);
+const hzOf = (note, semitones = 0) => 440 * 2 ** ((midiOf(note) + semitones - 69) / 12);
+
+/** A tone of `hz` as long as a recording: 16-bit mono. */
+function tone(hz, seconds) {
+  const n = Math.round(seconds * RATE);
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + n * 2, 4);
+  b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(RATE, 24);
+  b.writeUInt32LE(RATE * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * hz * i) / RATE)), 44 + i * 2);
+  return b;
+}
+
+/** A folder of tones standing in for every recording of the violin's notes used here. */
+function violinOfTones(notes) {
+  const { samples, baseUrl } = INSTRUMENTS.realViolin.samples;
+  const folder = join(work, baseUrl.replace('fledgetone-samples/', ''));
+  mkdirSync(folder, { recursive: true });
+  for (const [key, file] of Object.entries(samples)) {
+    const note = key.split('|')[0];
+    if (notes.includes(note)) writeFileSync(join(folder, file), tone(hzOf(note), 12));
+  }
+}
+
+/** A song of one dry solo violin at 120 bpm: notes as [note, start, length] in seconds, bends in `more`. */
+function violinSong(notes) {
+  const song = JSON.parse(readFileSync(join(ROOT, 'scripts/fixtures/render-song.fledgetone.json'), 'utf8'));
+  const track = { ...song.tracks[0], id: 'violin', name: 'Violin', instrumentKey: 'realViolin' };
+  const clip = {
+    id: 'line', trackId: 'violin', name: 'Line', startBar: 1, lengthBars: 2,
+    notes: notes.map(([note, start, length, more], i) => ({ id: `n${i}`, note, startOffset: start / 2, duration: `0:0:${length * 8}`, velocity: 0.9, ...more })),
+  };
+  return { ...song, songId: 'violin-legato', tracks: [track], clips: [clip] };
+}
+
+/** How strong `hz` is over 60 ms centred on `t`. */
+function strength(x, hz, t) {
+  const w = Math.round(0.03 * RATE);
+  const c = Math.round(t * RATE);
+  let re = 0;
+  let im = 0;
+  for (let i = -w; i <= w; i++) {
+    const v = (x[c + i] ?? 0) * (0.5 + 0.5 * Math.cos((Math.PI * i) / w));
+    re += v * Math.cos((2 * Math.PI * hz * i) / RATE);
+    im += v * Math.sin((2 * Math.PI * hz * i) / RATE);
+  }
+  return Math.hypot(re, im);
+}
+
+/** The strongest pitch within 3 semitones of `note` at `t`, in semitones from it. */
+function pitchNear(x, note, t) {
+  let best = [0, 0];
+  for (let s = -3; s <= 3; s += 0.05) {
+    const v = strength(x, hzOf(note, s), t);
+    if (v > best[0]) best = [v, s];
+  }
+  return best[1];
+}
+
+const render = async (session, song, opts = {}) => {
+  const said = await session.call('renderSong', song, { fromBar: 1, toBar: 3, sampleRate: RATE, bitDepth: 24, format: 'wav', target: false, ...opts });
+  assert.deepEqual(said.notes, []);
+  const bytes = await session.take(said.files[0].id, said.files[0].bytes);
+  const file = join(work, 'out.wav');
+  writeFileSync(file, bytes);
+  return { bytes, x: readWav(file).channels[0] };
+};
+
+test('a slurred violin: leaps land clean, bends during the change are kept, a note let go in it ends', { skip, timeout: 300_000 }, async () => {
+  violinOfTones(['D5', 'E5', 'A5', 'D6']);
+  await withRenderer({ samples: work, offline: true }, async (session) => {
+    // An octave down, held over by 100 ms: soon after, the pitch is the new note's own
+    const leap = violinSong([['D6', 0, 1.1], ['D5', 1, 1]]);
+    const first = await render(session, leap);
+    assert.ok(Math.abs(pitchNear(first.x, 'D5', 1.05)) <= 0.3, `an octave lands ${pitchNear(first.x, 'D5', 1.05).toFixed(2)} semitones off`);
+    assert.ok(first.bytes.equals((await render(session, leap)).bytes), 'the same song, the same bytes');
+
+    // A bend up a tone 25 ms into a slurred step, held: it is still there once the change is over
+    const at = 0.025 / 2;
+    const bend = [{ at: 0, value: 0 }, { at, value: 0 }, { at: at + 0.0005, value: 2 }, { at: 0.5, value: 2 }];
+    const bent = await render(session, violinSong([['E5', 0, 1.1], ['D5', 1, 1, { expr: { bend } }]]));
+    assert.ok(Math.abs(pitchNear(bent.x, 'D5', 1.3) - 2) <= 0.3, `the bend plays ${pitchNear(bent.x, 'D5', 1.3).toFixed(2)} semitones, not 2`);
+
+    // A fall drawn through the change, 4 semitones in 60 ms: every step of it is followed, and the pitch ends there
+    const fall = Array.from({ length: 13 }, (_, i) => ({ at: (i * 0.005) / 2, value: -i / 3 }));
+    const fallen = await render(session, violinSong([['E5', 0, 1.1], ['D5', 1, 1, { expr: { bend: fall } }]]));
+    assert.ok(Math.abs(pitchNear(fallen.x, 'A#4', 1.3)) <= 0.3, `the fall ends ${pitchNear(fallen.x, 'A#4', 1.3).toFixed(2)} semitones off`);
+
+    // A slurred note let go 40 ms in, during the change: it rings out and stops
+    const short = await render(session, violinSong([['E5', 0, 1.1], ['D5', 1, 0.04]]));
+    const peak = (from, to) => short.x.subarray(Math.round(from * RATE), Math.round(to * RATE)).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    assert.ok(peak(0.7, 1) > 0.01);
+    assert.ok(peak(3.2, 3.9) < peak(0.7, 1) / 300, 'no note left sounding');
+  });
+});

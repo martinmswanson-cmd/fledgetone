@@ -218,9 +218,10 @@ export interface InstrumentDef {
    * outer two of a chord. A held note's bow comes in over up to `attack` seconds, the softer the
    * longer (a full-velocity note in a few hundredths: see bowAttack in samplerManager.ts), as a
    * bowed note swells in rather than starting at full level. A legato change slides the finger
-   * between the two notes, unless `slide` is false (a wind instrument's slur, played this way too).
+   * between the two notes: far enough to hear, `light` only a hint of it and none on a leap (see
+   * lightSlide), or not at all when `slide` is false (a wind instrument's slur, played this way too).
    */
-  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false; tongued?: boolean };
+  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false | 'light'; tongued?: boolean };
   /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see
@@ -617,7 +618,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   // section's; the viola and bass, measured, are as dark as the sections as they are
   realViolin: {
     key: 'realViolin', name: 'Violin (Real)', blurb: 'One recorded violin, every note at three loudnesses, with a player\'s vibrato: melodies', color: '#fca5a5', category: 'Orchestra', kind: 'sampled', range: realRange('violin', 0),
-    samples: real('violin', 0.45), shaping: 'hall', gain: 8.4, taper: [74, 3], bowed: { skip: 0.04, solo: true, attack: 0.3 }, vibrato: { cents: 15, hz: 5.6, body: VIOLIN_BODY }, room: -9, dynamics: true,
+    samples: real('violin', 0.45), shaping: 'hall', gain: 8.4, taper: [74, 3], bowed: { skip: 0.04, solo: true, attack: 0.3, slide: 'light' }, vibrato: { cents: 15, hz: 5.6, body: VIOLIN_BODY }, room: -9, dynamics: true,
   },
   realViola: {
     key: 'realViola', name: 'Viola (Real)', blurb: 'One recorded viola, every note at three loudnesses, with a player\'s vibrato: warm middle lines', color: '#fdba74', category: 'Orchestra', kind: 'sampled', range: realRange('viola', 0),

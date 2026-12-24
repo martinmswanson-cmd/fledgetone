@@ -27,7 +27,7 @@ import { stretchOutline } from './resampler';
 import { createBendTimeline } from '../bendTimeline';
 import { maxOf } from '../../support/minMax';
 import { keepOn } from '../keepOn';
-import { damperGain, tongueAttack } from './acousticArticulation';
+import { damperGain, lightSlide, tongueAttack } from './acousticArticulation';
 import { noteJitter } from '../songPlace';
 import { blendEdge, loudnessOf, outerTwo, takeOf, wheelLoudness } from '../takeTurns';
 
@@ -1765,6 +1765,8 @@ function samplerVoice(
     wobble?: GainNode;
     /** The bends sent for later it has been given, up to this time (its note's end, then its release's: see follow) */
     followedTo?: number;
+    /** A light slide into its pitch, going until `end`: `from` semitones off at `start`, under a bend of `ratio` (see slide) */
+    sliding?: { start: number; end: number; from: number; ratio: number };
   }
   /** Every source a note plays (two under the mod wheel's dynamics). */
   const sourcesOf = (s: Sounding) => (s.pair ? [s.src, s.pair.src] : [s.src]);
@@ -1786,8 +1788,22 @@ function samplerVoice(
 
   /** Bend `s` to `ratio` times its unbent rate from `time`. */
   const bendSound = (s: Sounding, ratio: number, time: number) => {
-    s.src.playbackRate.setTargetAtTime(s.base * ratio, time, 0.005);
-    s.pair?.src.playbackRate.setTargetAtTime(s.pair.base * ratio, time, 0.005);
+    const glide = s.sliding && time >= s.sliding.start && time < s.sliding.end ? s.sliding : null;
+    if (glide) {
+      // Mid-slide: the slide so far, then the rest of it on top of the bend (a ramp's end set
+      // earlier would otherwise win, and the bend be lost)
+      const off = 2 ** ((glide.from * (glide.end - time)) / (glide.end - glide.start) / 12);
+      for (const [rate, base] of [[s.src.playbackRate, s.base], ...(s.pair ? [[s.pair.src.playbackRate, s.pair.base] as const] : [])] as Array<readonly [AudioParam, number]>) {
+        rate.cancelScheduledValues(time);
+        if (time > glide.start) rate.exponentialRampToValueAtTime(base * glide.ratio * off, time);
+        rate.setValueAtTime(base * ratio * off, time);
+        rate.exponentialRampToValueAtTime(base * ratio, glide.end);
+      }
+      s.sliding = { start: time, end: glide.end, from: (glide.from * (glide.end - time)) / (glide.end - glide.start), ratio };
+    } else {
+      s.src.playbackRate.setTargetAtTime(s.base * ratio, time, 0.005);
+      s.pair?.src.playbackRate.setTargetAtTime(s.pair.base * ratio, time, 0.005);
+    }
     if (time > s.last) s.played += (time - s.last) * s.rate;
     s.last = Math.max(s.last, time);
     s.rate = s.base * ratio;
@@ -2094,14 +2110,17 @@ function samplerVoice(
   /**
    * Portamento on a legato change: the new note starts part of the way back toward the old pitch
    * and slides into its own, while the old note bends toward the new one as it fades, as a string
-   * player's finger slides between positions. Wider intervals slide a little longer.
+   * player's finger slides between positions. Wider intervals slide a little longer. A `light`
+   * slide (InstrumentDef.bowed) is a hint of the same, and none on a leap; `end`: the new note's.
    */
-  const slide = (old: Sounding, next: Sounding, at: number) => {
+  const slide = (old: Sounding, next: Sounding, at: number, end: number) => {
     const interval = midiOfNote(old.note) - midiOfNote(next.note);
     if (Math.abs(interval) < 0.5 || Math.abs(interval) > 12) return;
-    const glide = Math.min(PORTAMENTO_MAX, PORTAMENTO_BASE + PORTAMENTO_PER_SEMITONE * Math.abs(interval));
     const when = Math.max(at, raw.currentTime);
-    const from = 2 ** ((interval * PORTAMENTO_REACH) / 12);
+    const light = bowed?.slide === 'light' ? lightSlide(interval, end - when) : undefined;
+    if (light === null) return;
+    const glide = light?.glide ?? Math.min(PORTAMENTO_MAX, PORTAMENTO_BASE + PORTAMENTO_PER_SEMITONE * Math.abs(interval));
+    const from = 2 ** ((light?.from ?? interval * PORTAMENTO_REACH) / 12);
     for (const [src, base] of [[next.src, next.base], ...(next.pair ? [[next.pair.src, next.pair.base] as const] : [])] as Array<readonly [AudioBufferSourceNode, number]>) {
       const rate = base * ratioAt(when);
       // (A slide from the new note's own start: its source is set to the slide's first speed as well.
@@ -2112,10 +2131,12 @@ function samplerVoice(
       src.playbackRate.setValueAtTime(rate * from, when);
       src.playbackRate.exponentialRampToValueAtTime(rate, when + glide);
     }
-    const toward = 2 ** ((-interval * (1 - PORTAMENTO_REACH)) / 12);
+    // (A light slide moves the old note in the same proportion)
+    const toward = 2 ** ((light ? (-light.from * (1 - PORTAMENTO_REACH)) / PORTAMENTO_REACH : -interval * (1 - PORTAMENTO_REACH)) / 12);
     for (const [src, base] of [[old.src, old.base], ...(old.pair ? [[old.pair.src, old.pair.base] as const] : [])] as Array<readonly [AudioBufferSourceNode, number]>) {
       src.playbackRate.setTargetAtTime(base * ratioAt(when) * toward, when, glide / 3);
     }
+    if (light) next.sliding = { start: when, end: when + glide, from: light.from, ratio: ratioAt(when) };
     // (The bends sent for later, which the slide's start dropped)
     follow(next, when);
   };
@@ -2257,7 +2278,7 @@ function samplerVoice(
         const s = from ? start(note, at2, velocity, Math.max(bowed.skip, LEGATO_SKIP), LEGATO_FADE, end, 'legato', 1, turns) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
         if (s) releaseAt(s, end);
         // (A wind player's slur changes note at once: no finger slides between them)
-        if (s && from && bowed.slide !== false) slide(from, s, at);
+        if (s && from && bowed.slide !== false) slide(from, s, at, end);
       }
       if (from) {
         const g = from.gain.gain;
@@ -2292,7 +2313,13 @@ function samplerVoice(
       bends.set(cents, time, cut);
       for (const r of releaseSounds) r.src.playbackRate.setTargetAtTime(r.rate * next, time, 0.005);
       // (Each note it reaches: one followed only to its end gets it once it's let go, see followOn)
-      for (const s of sounding) if (s.until > time && time <= (s.followedTo ?? Infinity)) bendSound(s, next, time);
+      for (const s of sounding) {
+        if (!(s.until > time && time <= (s.followedTo ?? Infinity))) continue;
+        const midSlide = s.sliding && time < s.sliding.end;
+        bendSound(s, next, time);
+        // (Mid-slide it drops the bends already sent for after it: sent again)
+        if (midSlide) follow(s, time);
+      }
     },
     dynamics: (value, time) => {
       dyn = value === null ? null : Math.max(0, Math.min(1, value));
