@@ -225,7 +225,7 @@ little), a ring-out cut where its tails have fallen under -70 dBFS (`ringOutTail
 runs as long as the reverb's impulse response, or 6 s at least), then encoded: WAV here (16/24/32-bit, markers as cue points), MP3 and
 Ogg in `encoders.ts`, MP4 video in `videoExport.ts`. A render without the master section splits the same way (just the sum), and stems render
 several at once, each in a context of its own. Stems, intro-plus-loop, seamless loops,
-the game kit (`gameKit.ts`), FMOD / Wwise packages and freezing a track are all variations on
+a loop region (from a run-in, so notes held into it are heard: `withRunIn`), the game kit (`gameKit.ts`), FMOD / Wwise packages and freezing a track are all variations on
 the same render.
 
 One thing to know when touching this: Tone's clock runs ahead of the offline render, so

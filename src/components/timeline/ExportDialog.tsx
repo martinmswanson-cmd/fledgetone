@@ -27,6 +27,7 @@ import {
   channelsOf,
   cutRingOut,
   stemTracks,
+  withRunIn,
 } from '../../audio/exportWav';
 import { exportedWords, formatDbtp, formatLufs, isSilent, lufsWords, measureLoudness, notMatchedWords, sharedGainDb, truePeakOf, unmeasured, versionWords } from '../../audio/loudness';
 import { fileAgainstHeardDb, heardLoudness } from '../../audio/monitor';
@@ -384,10 +385,12 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   );
   const startBar = range === 'song' ? 1 : loop.inBar;
   const endBar = range === 'song' ? songEnd : loop.outBar;
-  const planned: RenderOptions = useMemo(
+  const chosen: RenderOptions = useMemo(
     () => ({ tracks, clips, bpm, tempoPoints, swing: 0, startBar, endBar, masterFx, master, ending, sampleRate: exportRate, markers }),
     [tracks, clips, bpm, tempoPoints, startBar, endBar, masterFx, master, ending, exportRate, markers]
   );
+  // A loop region with the notes held into it, as the song plays them (not a seamless loop: it plays as the loop does)
+  const planned = useMemo(() => withRunIn(chosen), [chosen]);
   // Worked out again only when what they depend on changes, not on every redraw (a render's
   // progress redraws the dialog many times a second, and a song's controller lanes take a while)
   // (roomLength: ringOutSeconds reads it from the sound library)
@@ -436,8 +439,8 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     };
     abortRef.current = controller;
     setStatus({ kind: 'rendering', fileName, progress: 0, detail: '' });
-    const opts: RenderOptions = {
-      ...planned,
+    const opts: RenderOptions = withRunIn({
+      ...chosen,
       tracks: s.tracks,
       clips: s.clips,
       swing: s.swing,
@@ -449,7 +452,7 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       // The mix plays at the Intensity you hear; stems and layers stay at full level for the game to mix
       ...(stemsOnly ? {} : { intensity: { value: s.intensity, curves: s.intensityCurves } }),
       peakCeilingDbtp: ceilingDbtp,
-    };
+    });
     // What a compressed file was turned down after encoding, to keep its decoded peaks under the
     // ceiling, and its decoded true peak (what the toast tells: the file's own)
     let held: HeldReport = { trimDb: 0, peakDbtp: null };
@@ -621,7 +624,7 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
           const detail = (what: string) => (many ? `${label}${what ? `: ${what}` : ''}` : what);
           // (the render, its loudness and the match to the target: exportMix.ts, as the command line renders too)
           const mixed = await renderMixdown(
-            { ...opts, tracks: versionTracks(opts.tracks, opts.clips, version) ?? opts.tracks },
+            { ...opts, tracks: versionTracks(opts.tracks, s.clips, version) ?? opts.tracks },
             { normalize: settings.normalize, target: targetById(settings.target), loudMaster: !!s.master.loud?.on, ceilingDbtp },
             (progress, stage) => setStatus({ kind: 'rendering', fileName, progress: at(progress * 0.95), detail: detail(stage === 'matching' ? 'Matching the loudness' : '') }),
             (step) => setStatus({ kind: 'rendering', fileName, progress: at(step === 'measuring' ? 0.95 : 0.97), detail: detail(step === 'measuring' ? 'Measuring loudness' : 'Matching the loudness') })
