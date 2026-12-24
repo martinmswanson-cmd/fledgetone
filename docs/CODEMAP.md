@@ -359,7 +359,7 @@ Recorded instruments: downloading, decoding and playing multi-sampled recordings
 
 | File | What it is |
 |---|---|
-| [`acousticArticulation.ts`](../src/audio/samplers/acousticArticulation.ts) | Register and articulation curves for the recorded pianos, concert flute and solo violin. |
+| [`acousticArticulation.ts`](../src/audio/samplers/acousticArticulation.ts) | Register and articulation curves for the recorded pianos, concert flute and the strings (a slur's light slide). |
 | [`copyCache.ts`](../src/audio/samplers/copyCache.ts) | The re-pitched copies of recordings kept for playing (see pitchedCopies.ts): by the recording they were made from (held weakly: a copy goes with its recording) and a key for what they are (the ratio, the rate, a slice), least recently used first out once they take more than a cap. A copy something holds on to (`pin`: an export that planned it) isn't let go until it's unpinned. Plain logic over any objects, so Node can test it. |
 | [`layerBlend.ts`](../src/audio/samplers/layerBlend.ts) | How a recorded instrument blends two of a note's loudnesses (near a loudness boundary, or under the mod wheel): the softer recording's and the louder one's levels across the blend. Pure, so Node can test it; samplerManager.ts uses it. |
 | [`noteStealing.ts`](../src/audio/samplers/noteStealing.ts) | Which note to let go when an instrument has too many sounding: the one quietest now, not the oldest. A long-held chord under fast runs used to lose its oldest notes first, often the ones still ringing loudest, while the last run's notes, already faded to a whisper, played on. |
