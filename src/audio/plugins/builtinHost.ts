@@ -1,3 +1,4 @@
+import { workletUrl } from '../worklets';
 import type { WamInstance } from '../wamHost';
 import { isNamedParam, NAMED_PARAM, rememberParamNames } from './paramNames';
 import { recordingBytes } from '../recordingStore';
@@ -80,7 +81,7 @@ function addProcessor(ctx: BaseAudioContext): Promise<void> {
   let p = added.get(ctx);
   if (!p) {
     if (!ctx.audioWorklet) return Promise.reject(new Error('plugins need a secure page (https or localhost)'));
-    processorUrl ??= URL.createObjectURL(new Blob([BUILTIN_PROCESSOR_SOURCE], { type: 'text/javascript' }));
+    processorUrl ??= workletUrl(BUILTIN_PROCESSOR_SOURCE);
     p = ctx.audioWorklet.addModule(processorUrl);
     added.set(ctx, p);
     p.catch(() => added.delete(ctx));

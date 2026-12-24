@@ -303,5 +303,5 @@ test('in 4/4 the Showcase data and every chart are exactly as before', () => {
   assert.deepEqual(pairsOf(buildChart(after, 'hard')), [0, 2, 4, 6, 8, 10, 12, 14]);
   // The try-out and the export hand it the song's meter
   assert.match(src('src/components/game/RhythmTryOut.tsx'), /barToSeconds\(bar, tempo\), songMeterOf\(s\)\)/);
-  assert.match(src('src/components/timeline/ExportDialog.tsx'), /barToSeconds\(bar, tempo\), opts\.meter\)/);
+  assert.match(src('src/components/timeline/ExportDialog.tsx'), /barToSeconds\(bar, tempo\), opts\.meter, opts\.ending !== 'seamless'\)/);
 });

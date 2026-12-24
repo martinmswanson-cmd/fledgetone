@@ -15,6 +15,7 @@
  * can't, the render stops and says why (NativeRenderError) rather than leave the track out without a
  * word. On the web or the phone app it can't load, and says it needs the desktop app.
  */
+import { workletUrl } from '../worklets';
 import type { WamInstance } from '../wamHost';
 import { nativePluginsApi, type NativeParam } from '../../native/desktopApp';
 import { DEFAULT_LEAD_FRAMES, NATIVE_WORKLET, NATIVE_WORKLET_SOURCE } from './nativeWorklet';
@@ -44,7 +45,7 @@ let moduleUrl = '';
 function loadModule(ctx: BaseAudioContext): Promise<void> {
   let loading = modules.get(ctx);
   if (!loading) {
-    if (!moduleUrl) moduleUrl = URL.createObjectURL(new Blob([NATIVE_WORKLET_SOURCE], { type: 'text/javascript' }));
+    if (!moduleUrl) moduleUrl = workletUrl(NATIVE_WORKLET_SOURCE);
     loading = ctx.audioWorklet.addModule(moduleUrl);
     modules.set(ctx, loading);
     loading.catch(() => modules.delete(ctx));

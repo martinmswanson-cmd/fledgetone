@@ -376,7 +376,7 @@ function ffmpegTruePeak(file, dir) {
   let most = 0;
   for (const ch of [0, 1]) {
     const out = pathMod.join(dir, `tp${ch}.txt`);
-    execFileSync('ffmpeg', ['-v', 'error', '-nostats', '-i', file, '-af', `ebur128=peak=true:metadata=1,ametadata=print:key=lavfi.r128.true_peaks_ch${ch}:file=${out}`, '-f', 'null', '-']);
+    execFileSync('ffmpeg', ['-v', 'error', '-nostats', '-i', file, '-af', `ebur128=peak=true:metadata=1,ametadata=print:key=lavfi.r128.true_peaks_ch${ch}:file=${pathMod.basename(out)}`, '-f', 'null', '-'], { cwd: dir });
     for (const line of fs.readFileSync(out, 'utf8').split('\n')) if (line.includes('true_peaks')) most = Math.max(most, Number(line.split('=')[1]));
   }
   return 20 * Math.log10(most);

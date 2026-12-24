@@ -54,9 +54,18 @@ export function switchToStableByItself(): void {
 /** The mode chosen for the next start (may differ from PLAYBACK_MODE until a reload). */
 export const chosenPlaybackMode = (): PlaybackMode => read();
 
-if (PLAYBACK_MODE === 'stable' && typeof window !== 'undefined') {
+// On file pages the standardized context wraps each processor in a blob:null URL,
+// which Chrome rejects. Use a native context so the bundled data URLs reach the worklet.
+const fromDisk = typeof window !== 'undefined' && window.location.protocol === 'file:' && typeof AudioContext !== 'undefined';
+if (typeof window !== 'undefined' && (fromDisk || PLAYBACK_MODE === 'stable')) {
   // The context Tone made when it was imported isn't used: let it go (its clock and audio device)
   const unused = Tone.getContext();
-  Tone.setContext(new Tone.Context({ latencyHint: 'playback', lookAhead: 0.25 }), true);
+  const stable = PLAYBACK_MODE === 'stable';
+  const latencyHint = stable ? 'playback' : 'interactive';
+  Tone.setContext(new Tone.Context({
+    ...(fromDisk ? { context: new AudioContext({ latencyHint }) } : {}),
+    latencyHint,
+    lookAhead: stable ? 0.25 : 0.1,
+  }), true);
   void (unused as Tone.Context).close?.().catch(() => {});
 }

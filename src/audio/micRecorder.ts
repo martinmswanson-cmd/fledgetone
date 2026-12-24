@@ -1,3 +1,4 @@
+import { workletUrl } from './worklets';
 import { liveMix } from './engine';
 import { mixDelaySeconds, outputLatencySeconds } from './latency';
 import { transportBarAt } from './recorder';
@@ -164,7 +165,7 @@ let captureUrl: string | null = null;
 function loadCapture(ctx: AudioContext): Promise<void> {
   let loading = captureLoaded.get(ctx);
   if (!loading) {
-    captureUrl ??= URL.createObjectURL(new Blob([CAPTURE_SOURCE], { type: 'text/javascript' }));
+    captureUrl ??= workletUrl(CAPTURE_SOURCE);
     loading = ctx.audioWorklet.addModule(captureUrl);
     captureLoaded.set(ctx, loading);
     loading.catch(() => captureLoaded.delete(ctx));

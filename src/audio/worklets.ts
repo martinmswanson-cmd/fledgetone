@@ -2,12 +2,22 @@ import type * as Tone from 'tone';
 
 /**
  * AudioWorklet modules by context. The processors' code lives in strings (ott.ts, loudness.ts),
- * loaded through a Blob URL so the one-file build needs no extra file. Each module is added once
+ * loaded from a self-contained URL so the one-file build needs no extra file. Each module is added once
  * per audio context (the live one, and each WAV export's offline one); Tone's own
  * addAudioWorkletModule remembers only one module per context, so this keeps its own list.
  */
 const loaded = new WeakMap<object, Map<string, Promise<void>>>();
 const urls = new Map<string, string>();
+
+/**
+ * Chrome can't load a blob:null audio worklet when a one-file build is opened from disk.
+ * Inline only our bundled processor sources for file pages. Web builds keep their blob URLs.
+ */
+export function workletUrl(source: string, protocol = globalThis.location?.protocol): string {
+  return protocol === 'file:'
+    ? 'data:text/javascript;charset=utf-8,' + encodeURIComponent(source)
+    : URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+}
 
 /** Load the processor `name` from `source` into the context (once), ready for createWorkletNode. */
 export function loadWorklet(context: Tone.BaseContext, name: string, source: string): Promise<void> {
@@ -22,7 +32,7 @@ export function loadWorklet(context: Tone.BaseContext, name: string, source: str
     if (!raw.audioWorklet) return Promise.reject(new Error('AudioWorklet needs a secure context (https or localhost)'));
     let url = urls.get(name);
     if (!url) {
-      url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      url = workletUrl(source);
       urls.set(name, url);
     }
     loading = raw.audioWorklet.addModule(url);
