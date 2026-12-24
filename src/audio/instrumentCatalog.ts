@@ -658,7 +658,8 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     // (Recorded dry in an anechoic room, as the alto and bass flutes: the app gives it its room)
     // Slurred like a bowed line (`bowed`): a note that starts while the last is held changes
     // note without a new tongued attack, and without a string player's slide (`slide: false`)
-    samples: real('concert-flute', 0.35), gain: 10.5, taper: [78, 12], room: -10, dynamics: true, bowed: { skip: 0.04, solo: true, attack: 0.06, slide: false, tongued: true },
+    // Evened out note to note (heldLevels.ts)
+    samples: evened(real('concert-flute', 0.35), 'concert-flute'), gain: 10.5, taper: [78, 12], room: -10, dynamics: true, bowed: { skip: 0.04, solo: true, attack: 0.06, slide: false, tongued: true },
   },
   realFluteShort: {
     key: 'realFluteShort', name: 'Flute Short (Real)', blurb: 'Recorded flute, short tongued notes: soft, medium and loud', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('flute-staccato'),

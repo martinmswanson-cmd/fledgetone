@@ -130,6 +130,11 @@ test('evening a held set out leaves each loudness as loud as it was, and no reco
 
 // The concert flute (medium G#5 and loud A5 take most of a second to swell in)
 
+test("Flute (Real) plays its recordings evened out: the notes that stood out sit with the ones beside them", { skip, timeout: 300_000 }, async () => {
+  assert.deepEqual(await standOut('realFlute', [[0.2, 'G#4'], [0.2, 'A5'], [0.5, 'G#5'], [0.5, 'A5'], [0.9, 'A5']]), []);
+  loadsEvened('realFlute', 'concert-flute');
+});
+
 // The alto flute (soft A4 and medium G5 swell in, and soft and medium E6)
 
 // The bass flute (G#5 swells in at every loudness; soft C3, 15 dB under the notes above it, is
