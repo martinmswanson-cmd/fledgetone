@@ -197,7 +197,8 @@ try {
     );
     table[set] = { hash, parts: Object.fromEntries(Object.entries(found).sort((x, y) => x[0].localeCompare(y[0], 'en', { numeric: true }))) };
     const long = Object.values(found).map(([f, t]) => t - f);
-    console.log(`${set}: ${long.length} of ${Object.keys(loops).length} recordings are lengthened; their held parts are ${at(long, 0).toFixed(2)} to ${at(long, 0.999).toFixed(2)} s, half over ${at(long, 0.5).toFixed(2)} s`);
+    if (!long.length) console.log(`${set}: none of ${Object.keys(loops).length} recordings needs lengthening`);
+    else console.log(`${set}: ${long.length} of ${Object.keys(loops).length} recordings are lengthened; their held parts are ${at(long, 0).toFixed(2)} to ${at(long, 0.999).toFixed(2)} s, half over ${at(long, 0.5).toFixed(2)} s`);
     const most = (list, over) => list.filter((v) => v > over).length;
     console.log(`  repeating, they fell over 4 dB in ${most(falls.map((f) => f[0]), 4)} and over 8 in ${most(falls.map((f) => f[0]), 8)}; now ${most(falls.map((f) => f[1]), 4)} and ${most(falls.map((f) => f[1]), 8)}. No better part for ${left.length} (the worst falls ${at([0, ...left], 0.999).toFixed(1)} dB)`);
     if (silent.length) console.log(`  with nothing to hold (leave them out in hostedSets.ts): ${silent.join(', ')}`);
