@@ -16,6 +16,7 @@
 import { SAMPLE_TUNING } from './sampleTuning';
 import { HOSTED_SETS } from './hostedSets';
 import { HELD_PARTS } from './heldParts';
+import { HELD_LEVELS } from './samplers/heldLevels';
 import { evenLevels, SET_LEVELS } from './samplers/setLevels';
 import { FLATS, nb, noteName } from './soundfontSets';
 import { RETRO_INSTRUMENTS } from './instrumentCatalogRetro';
@@ -352,12 +353,13 @@ const real = (folder: string, release: number): SampleSource => {
   return hosted(folder, set.notes, LAYER_TOPS[set.layers], set.takes, release);
 };
 /**
- * A hosted set recorded at uneven levels or a few cents off (setLevels.ts): each recording raised
- * or lowered onto its loudness's smooth curve across the keyboard (SampleSource.gains), and every
- * note retuned by the set's measured offset (SampleSource.tune), as they load.
+ * A hosted set recorded at uneven levels or a few cents off (setLevels.ts, and heldLevels.ts for
+ * held notes): each recording raised or lowered onto its loudness's smooth curve across the
+ * keyboard (SampleSource.gains), and every note retuned by the set's measured offset
+ * (SampleSource.tune), as they load.
  */
 function evened(source: SampleSource, folder: string): SampleSource {
-  const measured = SET_LEVELS[folder];
+  const measured = SET_LEVELS[folder] ?? HELD_LEVELS[folder];
   if (!measured) return source;
   const even = evenLevels(measured.levels);
   const gains: Record<string, number> = { ...source.gains };
