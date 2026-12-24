@@ -73,7 +73,7 @@ export function settledEntry(samples: Float32Array, sampleRate: number, earliest
   let most = -1;
   for (let i = Math.round(earliest / SETTLE_STEP); i <= Math.round(SETTLED_LATEST / SETTLE_STEP); i++) {
     // (from a little after the entry: the crossfade covers its first moments)
-    const least = Math.min(...power.slice(i + fade, i + fade + Math.round(SETTLE_FOR / SETTLE_STEP)));
+    const least = power.slice(i + fade, i + fade + Math.round(SETTLE_FOR / SETTLE_STEP)).reduce((a, b) => Math.min(a, b), Infinity);
     if (least >= floor) return i * SETTLE_STEP;
     if (least > most) {
       most = least;
