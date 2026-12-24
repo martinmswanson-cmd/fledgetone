@@ -35,11 +35,11 @@ const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const midiOf = (note) => SEMITONE[note[0]] + (note[1] === '#' ? 1 : 0) + 12 * (Number(note.at(-1)) + 1);
 const hzOf = (note, semitones = 0) => 440 * 2 ** ((midiOf(note) + semitones - 69) / 12);
 
-/** What a recording's first 60 ms hold when it has a `bow`: heard only where a note starts with a new bow. */
+/** What a recording's first moments (`bow` seconds) hold: heard only where a note starts in them, as a new bow does. */
 const BOW_HZ = 5000;
 
 /** A tone of `hz` as long as a recording: 16-bit mono. */
-function tone(hz, seconds, bow = false) {
+function tone(hz, seconds, bow = 0) {
   const n = Math.round(seconds * RATE);
   const b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0);
@@ -54,12 +54,12 @@ function tone(hz, seconds, bow = false) {
   b.writeUInt16LE(16, 34);
   b.write('data', 36);
   b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * (bow && i < 0.06 * RATE ? BOW_HZ : hz) * i) / RATE)), 44 + i * 2);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * (i < bow * RATE ? BOW_HZ : hz) * i) / RATE)), 44 + i * 2);
   return b;
 }
 
 /** A folder of tones standing in for every recording of an instrument's notes used here. */
-function stringOfTones(key, notes, bow = false) {
+function stringOfTones(key, notes, bow = 0) {
   const { samples, baseUrl } = INSTRUMENTS[key].samples;
   const folder = join(work, baseUrl.replace('fledgetone-samples/', ''));
   mkdirSync(folder, { recursive: true });
@@ -145,7 +145,7 @@ test('a slurred violin: leaps land clean, bends during the change are kept, a no
 
 test('the same note again gets a new bow, Human on or off; another note is slurred', { skip, timeout: 300_000 }, async () => {
   assert.ok(HUMAN_MAX_CENTS < 50, 'a drifted note is still nearest the note as written');
-  stringOfTones('realViolin', ['D5', 'E5'], true);
+  stringOfTones('realViolin', ['D5', 'E5'], 0.06);
   await withRenderer({ samples: work, offline: true }, async (session) => {
     const human = { timing: 0, dynamics: 0, pitch: 1 };
     /** How strong the bow is where the second note starts, against the line's first. */
@@ -182,5 +182,16 @@ test('a string with the full slide keeps the bends that arrive during it', { ski
     const plain = await render(session, line());
     assert.ok(pitchNear(plain.x, 'D3', 1.02) > 1, 'the slide is there');
     assert.ok(Math.abs(pitchNear(plain.x, 'D3', 1.4)) <= 0.2, 'and ends on its pitch, give or take the vibrato');
+  });
+});
+
+test('a slurred viola note starts past the slow start of its recording; a new bow does not', { skip, timeout: 300_000 }, async () => {
+  // The recordings' first 0.13 s is marked: a slur starting 0.07 s in would play some of it
+  stringOfTones('realViola', ['D4', 'E4'], 0.13);
+  await withRenderer({ samples: work, offline: true }, async (session) => {
+    const { x } = await render(session, stringSong([['E4', 0, 1.1], ['D4', 1, 1.1], ['D4', 2, 1]], 'realViola'));
+    const start = (t) => Math.max(...[0.02, 0.04, 0.06].map((d) => strength(x, BOW_HZ, t + d)));
+    assert.ok(start(1) < start(0) * 0.02, 'the slur is past it');
+    assert.ok(start(2) > start(0) * 0.5, 'the repeated note is bowed from its start');
   });
 });

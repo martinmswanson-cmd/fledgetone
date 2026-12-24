@@ -220,8 +220,10 @@ export interface InstrumentDef {
    * bowed note swells in rather than starting at full level. A legato change slides the finger
    * between the two notes: far enough to hear, `light` only a hint of it and none on a leap (see
    * lightSlide), or not at all when `slide` is false (a wind instrument's slur, played this way too).
+   * `slur`: how far into its recording (seconds) a slurred note starts, for a set that speaks
+   * slowly (else LEGATO_SKIP in samplerManager.ts).
    */
-  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false | 'light'; tongued?: boolean };
+  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false | 'light'; slur?: number; tongued?: boolean };
   /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see
@@ -622,7 +624,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realViola: {
     key: 'realViola', name: 'Viola (Real)', blurb: 'One recorded viola, every note at three loudnesses, with a player\'s vibrato: warm middle lines', color: '#fdba74', category: 'Orchestra', kind: 'sampled', range: realRange('viola', 0),
-    samples: real('viola', 0.5), gain: -0.2, taper: [69, 1.5], bowed: { skip: 0.04, solo: true, attack: 0.3, slide: 'light' }, vibrato: { cents: 14, hz: 5.4, body: bodyOf(BODY_SCALE.viola) }, room: -9, dynamics: true,
+    samples: real('viola', 0.5), gain: -0.2, taper: [69, 1.5], bowed: { skip: 0.04, solo: true, attack: 0.3, slide: 'light', slur: 0.14 }, vibrato: { cents: 14, hz: 5.4, body: bodyOf(BODY_SCALE.viola) }, room: -9, dynamics: true,
   },
   realSoloCello: {
     key: 'realSoloCello', name: 'Cello (Real)', blurb: 'One recorded cello, every note at three loudnesses, with a player\'s vibrato: singing lines', color: '#fb923c', category: 'Orchestra', kind: 'sampled', range: realRange('cello', 0),
