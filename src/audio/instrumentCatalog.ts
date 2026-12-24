@@ -220,8 +220,10 @@ export interface InstrumentDef {
    * bowed note swells in rather than starting at full level. A legato change slides the finger
    * between the two notes: far enough to hear, `light` only a hint of it and none on a leap (see
    * lightSlide), or not at all when `slide` is false (a wind instrument's slur, played this way too).
+   * `slur`: how far into its recording (seconds) a slurred note starts, for a set that speaks
+   * slowly (else LEGATO_SKIP in samplerManager.ts).
    */
-  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false | 'light'; tongued?: boolean };
+  bowed?: { skip: number; solo?: boolean; attack?: number; slide?: false | 'light'; slur?: number; tongued?: boolean };
   /**
    * Recorded without vibrato: each held note gets a player's, `cents` deep (either way) at about
    * `hz`, coming in after the note has started and differing a little from note to note (see

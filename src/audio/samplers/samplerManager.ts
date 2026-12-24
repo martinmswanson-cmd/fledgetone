@@ -1549,7 +1549,7 @@ export function dynamicsMix(value: number, low: number, span: number): [soft: nu
 const DYNAMICS_DB = 18;
 /** How quickly the dynamics follow the wheel (time constant, s): smooth, without zipper noise. */
 const DYNAMICS_TC = 0.03;
-/** A legato change on a bowed string: the new note starts this far in (past its attack) and the two crossfade over LEGATO_FADE seconds. */
+/** A legato change on a bowed string: the new note starts this far in (past its attack; InstrumentDef.bowed.slur sets its own) and the two crossfade over LEGATO_FADE seconds. */
 const LEGATO_SKIP = 0.07;
 /**
  * A legato change's slide: the new note starts PORTAMENTO_REACH of the interval back toward the
@@ -1775,6 +1775,8 @@ function samplerVoice(
   /** The last chord strummed (a guitar's: the next one's direction follows the hand) */
   let lastStrum: LastStrum | null = null;
   const sounding: Sounding[] = [];
+  /** How far into its recording a slurred note starts (0: not a bowed instrument) */
+  const slurSkip = bowed ? Math.max(bowed.skip, bowed.slur ?? LEGATO_SKIP) : 0;
   /**
    * The pitch bend by time (cents): a note starts at the one in force then and follows the ones
    * sent for later (see bendTimeline.ts); `bendNow`, as a rate, for the note being started.
@@ -2281,7 +2283,7 @@ function samplerVoice(
       for (const [i, note] of list.entries()) {
         const at2 = at + spread(note, i);
         const turns = song?.turns?.[notes.indexOf(note)];
-        const s = from ? start(note, at2, velocity, Math.max(bowed.skip, LEGATO_SKIP), LEGATO_FADE, end, 'legato', 1, turns) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
+        const s = from ? start(note, at2, velocity, slurSkip, LEGATO_FADE, end, 'legato', 1, turns) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
         if (s) releaseAt(s, end);
         // (A wind player's slur changes note at once: no finger slides between them)
         if (s && from && bowed.slide !== false) slide(from, s, at, end);
@@ -2382,7 +2384,7 @@ function samplerVoice(
         if (!row) needs.set(buffer, (row = new Map()));
         // A note's hold and release (with room to spare), read `ratio` times as fast, past a bowed note's skip
         const ratio = 2 ** (interval / 12);
-        const most = Number.isFinite(seconds) && !plan.glides ? ((seconds + afterRelease() + 0.1) * 1.1 * ratio + Math.max(bowed?.skip ?? 0, bowed ? LEGATO_SKIP : 0)) : Infinity;
+        const most = Number.isFinite(seconds) && !plan.glides ? ((seconds + afterRelease() + 0.1) * 1.1 * ratio + slurSkip) : Infinity;
         row.set(interval, Math.max(row.get(interval) ?? 0, most));
       };
       const tops = bank.tops ?? [1];
