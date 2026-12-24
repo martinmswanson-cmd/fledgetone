@@ -198,3 +198,14 @@ test('a string with the full slide keeps the bends that arrive during it', { ski
     assert.ok(Math.abs(pitchNear(plain.x, 'D3', 1.4)) <= 0.2, 'and ends on its pitch, give or take the vibrato');
   });
 });
+
+test('a slurred viola note starts past the slow start of its recording; a new bow does not', { skip, timeout: 300_000 }, async () => {
+  // The recordings' first 0.13 s is marked: a slur starting 0.07 s in would play some of it
+  stringOfTones('realViola', ['D4', 'E4'], 0.13);
+  await withRenderer({ samples: work, offline: true }, async (session) => {
+    const { x } = await render(session, stringSong([['E4', 0, 1.1], ['D4', 1, 1.1], ['D4', 2, 1]], 'realViola'));
+    const start = (t) => Math.max(...[0.02, 0.04, 0.06].map((d) => strength(x, BOW_HZ, t + d)));
+    assert.ok(start(1) < start(0) * 0.02, 'the slur is past it');
+    assert.ok(start(2) > start(0) * 0.5, 'the repeated note is bowed from its start');
+  });
+});
