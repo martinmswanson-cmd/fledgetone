@@ -1765,7 +1765,7 @@ function samplerVoice(
     wobble?: GainNode;
     /** The bends sent for later it has been given, up to this time (its note's end, then its release's: see follow) */
     followedTo?: number;
-    /** A light slide into its pitch, going until `end`: `from` semitones off at `start`, under a bend of `ratio` (see slide) */
+    /** A legato change's slide into its pitch, going until `end`: `from` semitones off at `start`, under a bend of `ratio` (see slide) */
     sliding?: { start: number; end: number; from: number; ratio: number };
   }
   /** Every source a note plays (two under the mod wheel's dynamics). */
@@ -2120,7 +2120,8 @@ function samplerVoice(
     const light = bowed?.slide === 'light' ? lightSlide(interval, end - when) : undefined;
     if (light === null) return;
     const glide = light?.glide ?? Math.min(PORTAMENTO_MAX, PORTAMENTO_BASE + PORTAMENTO_PER_SEMITONE * Math.abs(interval));
-    const from = 2 ** ((light?.from ?? interval * PORTAMENTO_REACH) / 12);
+    const off = light?.from ?? interval * PORTAMENTO_REACH;
+    const from = 2 ** (off / 12);
     for (const [src, base] of [[next.src, next.base], ...(next.pair ? [[next.pair.src, next.pair.base] as const] : [])] as Array<readonly [AudioBufferSourceNode, number]>) {
       const rate = base * ratioAt(when);
       // (A slide from the new note's own start: its source is set to the slide's first speed as well.
@@ -2136,7 +2137,7 @@ function samplerVoice(
     for (const [src, base] of [[old.src, old.base], ...(old.pair ? [[old.pair.src, old.pair.base] as const] : [])] as Array<readonly [AudioBufferSourceNode, number]>) {
       src.playbackRate.setTargetAtTime(base * ratioAt(when) * toward, when, glide / 3);
     }
-    if (light) next.sliding = { start: when, end: when + glide, from: light.from, ratio: ratioAt(when) };
+    next.sliding = { start: when, end: when + glide, from: off, ratio: ratioAt(when) };
     // (The bends sent for later, which the slide's start dropped)
     follow(next, when);
   };

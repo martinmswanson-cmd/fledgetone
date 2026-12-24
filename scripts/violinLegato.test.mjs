@@ -164,3 +164,22 @@ test('the same note again gets a new bow, Human on or off; another note is slurr
     assert.ok(held.bytes.equals(apart.bytes), 'an overlapped repeat plays as one that only touches');
   });
 });
+
+test('a string with the full slide keeps the bends that arrive during it', { skip, timeout: 300_000 }, async () => {
+  assert.notEqual(INSTRUMENTS.realContrabass.bowed.slide, 'light');
+  stringOfTones('realContrabass', ['D3', 'G3']);
+  await withRenderer({ samples: work, offline: true }, async (session) => {
+    const line = (bend) => stringSong([['G3', 0, 1.1], ['D3', 1, 1, bend && { expr: { bend } }]], 'realContrabass');
+    // Drawn up a tone 25 ms into the slide, and held
+    const at = 0.025 / 2;
+    const up = await render(session, line([{ at: 0, value: 0 }, { at, value: 0 }, { at: at + 0.0005, value: 2 }, { at: 0.5, value: 2 }]));
+    assert.ok(Math.abs(pitchNear(up.x, 'D3', 1.4) - 2) <= 0.3, `the bend plays ${pitchNear(up.x, 'D3', 1.4).toFixed(2)} semitones, not 2`);
+    // A fall of 3 semitones in 60 ms
+    const fall = await render(session, line(Array.from({ length: 13 }, (_, i) => ({ at: (i * 0.005) / 2, value: -i / 4 }))));
+    assert.ok(Math.abs(pitchNear(fall.x, 'B2', 1.4)) <= 0.3, `the fall ends ${pitchNear(fall.x, 'B2', 1.4).toFixed(2)} semitones off`);
+    // With no bend it still slides all the way, to its own pitch
+    const plain = await render(session, line());
+    assert.ok(pitchNear(plain.x, 'D3', 1.02) > 1, 'the slide is there');
+    assert.ok(Math.abs(pitchNear(plain.x, 'D3', 1.4)) <= 0.2, 'and ends on its pitch, give or take the vibrato');
+  });
+});
