@@ -3,7 +3,7 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -109,7 +109,7 @@ test('two stem groups with one name each get their own track and file', () => {
 });
 
 function require_(file) {
-  return execFileSync('cat', [file]).toString();
+  return readFileSync(file, 'utf8');
 }
 
 test("a song's name can't put code into the scripts", () => {
