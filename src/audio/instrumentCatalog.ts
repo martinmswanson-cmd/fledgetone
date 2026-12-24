@@ -732,7 +732,8 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realAltoFlute: {
     key: 'realAltoFlute', name: 'Alto Flute (Real)', blurb: 'A recorded alto flute, every note at three loudnesses: dark, breathy, film', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('alto-flute'),
-    samples: real('alto-flute', 0.35), gain: 8.3, room: -10, dynamics: true,
+    // Evened out note to note (heldLevels.ts)
+    samples: evened(real('alto-flute', 0.35), 'alto-flute'), gain: 8.3, room: -10, dynamics: true,
   },
   realBassFlute: {
     key: 'realBassFlute', name: 'Bass Flute (Real)', blurb: 'A recorded bass flute, low, airy and hushed: ambient, film', color: '#0ea5e9', category: 'Orchestra', kind: 'sampled', range: realRange('bass-flute'),
