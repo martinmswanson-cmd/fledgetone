@@ -303,7 +303,9 @@ def fetch(st):
                 if plucked:
                     # (without the room's rumble under the note: it swells and fades under 100 Hz)
                     seg = highpass(seg, 0.7 * 440 * 2 ** ((m - 69) / 12))
-                p = note_of(seg, range(m - 2, m + 3), plucked)
+                # (a bowed note can jump to its octave: eight of the violin's sound one higher than
+                # the scale says, a whistle in place of the note)
+                p = note_of(seg, [*range(m - 2, m + 3), *([] if plucked else [m + 12])], plucked)
                 if p != m:
                     print(f'   {name}: the note for {m} sounds as {p}, left out')
                     continue
