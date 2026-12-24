@@ -40,7 +40,14 @@ export const DECODED_PER_FILE_BYTE = 48;
 const lengthenedBytes = (source: Pick<SampleSource, 'ringOn' | 'sustain'>) =>
   source.ringOn || source.sustain ? Math.max(source.ringOn ? RING_MOST : 0, source.sustain?.hold ?? 0) * 48000 * 4 * 2 : 0;
 
-type Sized = Pick<SampleSource, 'baseUrl' | 'samples' | 'releases' | 'ringOn' | 'sustain'>;
+type Sized = Pick<SampleSource, 'baseUrl' | 'samples' | 'releases' | 'ringOn' | 'sustain' | 'held'>;
+
+/**
+ * How long a hosted recording is once it's lengthened from its held part as it loads (seconds:
+ * SampleSource.held): room after the part for all of it again and the fade at the end, or
+ * planSustain makes no loop and a longer note stops there.
+ */
+export const heldSeconds = ([from, to]: [number, number]): number => Math.max(6, to + (to - from) + 0.4);
 
 /** About how many bytes one of `source`'s recordings' files has (a note "<note>|<layer>|<take>", or a release sound "rel|<note>|<take>"). */
 export function fileBytesOf(source: Pick<SampleSource, 'baseUrl' | 'samples' | 'releases'>, name: string): number {
@@ -81,7 +88,10 @@ export function decodedOf(source: Sized, name: string): number {
   const url = release ? `${source.releases?.baseUrl ?? ''}${source.releases?.samples[name.slice(4)] ?? ''}` : `${source.baseUrl}${source.samples[name] ?? ''}`;
   const folder = folderOf(url);
   const set = folder ? HOSTED_SETS[folder] : undefined;
-  if (set) return (fileSeconds(folder!, url) ?? set.audio / fileCount(folder!)) * 48000 * 4;
+  if (set) {
+    const seconds = fileSeconds(folder!, url) ?? set.audio / fileCount(folder!);
+    return (source.held?.[name] ? heldSeconds(source.held[name]) : seconds) * 48000 * 4;
+  }
   return Math.max(OTHER_FILE_BYTES * DECODED_PER_FILE_BYTE, release ? 0 : lengthenedBytes(source));
 }
 
@@ -128,6 +138,6 @@ export function setDecodedBytes(source: Sized): number {
     parts.set(folder, part);
   }
   let bytes = 0;
-  for (const [folder, part] of parts) bytes += part.files >= fileCount(folder) ? HOSTED_SETS[folder].audio * 48000 * 4 : part.bytes;
+  for (const [folder, part] of parts) bytes += part.files >= fileCount(folder) && !source.held ? HOSTED_SETS[folder].audio * 48000 * 4 : part.bytes;
   return bytes;
 }

@@ -67,3 +67,17 @@ test('a violin G#3 speaks as the notes beside it do', { skip, timeout: 300_000 }
     }
   });
 });
+
+test('a note held on the solo violin, viola or cello keeps sounding', { skip, timeout: 300_000 }, async () => {
+  await withRenderer({ samples: join(ROOT, 'public/fledgetone-samples'), offline: true }, async (session) => {
+    for (const [key, notes] of [
+      ['realViolin', [['G5', 0.5], ['F#4', 0.2], ['D4', 0.5], ['A#5', 0.9], ['D7', 0.9]]],
+      ['realSoloCello', [['D4', 0.5], ['C4', 0.25], ['D3', 0.5], ['F#5', 0.5]]],
+      ['realViola', [['A4', 0.5]]],
+    ])
+      (await held(session, key, notes)).forEach((levels, i) => {
+        const low = Math.min(...levels) - middle(levels);
+        assert.ok(low > -9, `${key} ${notes[i][0]} falls ${(-low).toFixed(0)} dB: ${levels.map((v) => v.toFixed(0)).join(' ')}`);
+      });
+  });
+});

@@ -279,7 +279,8 @@ export function planSustain(data: Float32Array, start: number, end: number, xf: 
   }
   const cycle = pieces.reduce((n, p) => n + p.to - p.from - xf, 0);
   const at = end - xf;
-  return { pieces, loop: at + cycle <= length - fade ? [at, at + cycle] : null };
+  // (bestMatch's fine search can go one sample past `reach`: into the fade by one, where it has hardly begun)
+  return { pieces, loop: at + cycle <= length - fade + 1 ? [at, at + cycle] : null };
 }
 
 /**
