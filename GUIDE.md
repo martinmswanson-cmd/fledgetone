@@ -1221,7 +1221,9 @@ Game music usually plays an intro once and then loops the rest for as long as th
 - `<name> loop.<ext>`: the loop region as a seamless loop (see **Seamless loop** above): exactly as long as the loop, and it repeats without a gap or click.
 - For WAV, also `<name> intro+loop (loop points).wav` (untick **Also one file with loop points** to leave it out): both in one file, with the loop marked inside it. Godot (set the import's loop mode to detect from the WAV) and most samplers play the intro once and loop the rest on their own.
 
-In your game, play the intro, then start the loop the moment the intro ends, set to repeat. Intro and loop share one level and one reverb, so the change can't be heard. **Match a loudness target** measures the loop and moves both together.
+For a Godot project using OGG, tick **Also export a combined OGG for Godot**. The ZIP adds a continuous intro+loop.ogg for the mix or each layer and a Godot loop settings.txt file. Select the combined stream in Godot, enable **Loop**, enter the **Loop Offset** in seconds from the text file, then click **Reimport**. The offset comes from the rendered intro length, including tempo changes. The separate loop file starts at offset zero.
+
+If using two files, play the intro, then start the loop the moment the intro ends, set to repeat. Intro and loop share one level and one reverb, so the change can't be heard. **Match a loudness target** measures the loop and moves both together.
 
 Choose **Export: Layers** instead of Mixdown for **adaptive music**: an intro and a loop for every track that plays, all exactly the same lengths, so the game can play them together and fade layers in and out (drums when a fight starts, strings when the player finds something). They share one level, so turned all the way up they make the mix.
 

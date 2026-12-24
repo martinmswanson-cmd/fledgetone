@@ -4,6 +4,7 @@
  * the render with progress and cancel.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { godotLoopOffset, godotLoopInstructions, joinIntroLoop } from '../../audio/introSeam';
 import { countedRender } from '../../audio/renderBusy';
 import { useVideoStore } from '../../store/videoStore';
 import { Download, Loader2 } from 'lucide-react';
@@ -78,6 +79,7 @@ interface ExportSettings {
   format: AudioFormat;
   /** Intro + loop as WAV: also one file holding both, with the loop marked in it (Godot, samplers). */
   loopFile: boolean;
+  godotOgg: boolean;
   /** Video: the picture (Showcase, the notes on a piano roll; Lines, a line per instrument; Pigeons, birds playing a big keyboard; or a spectrum style) and its shape */
   picture: 'showcase' | 'lines' | 'pigeons' | SkinId;
   shape: VideoShape;
@@ -97,7 +99,7 @@ interface ExportSettings {
   noDrums: boolean;
 }
 
-const DEFAULT_SETTINGS: ExportSettings = { range: 'song', what: 'mixdown', ending: 'ringOut', sampleRate: 44100, bitDepth: 24, bypassMaster: true, normalize: false, target: DEFAULT_TARGET, format: 'wav', loopFile: true, picture: 'showcase', shape: 'wide', fps: 60, marks: DEFAULT_VIDEO_MARKS, showcaseLayout: 'auto', showcaseHits: 'sparkles', linesLook: DEFAULT_LINES_LOOK, pigeons: DEFAULT_PIGEON_CHOICES, underscore: false, noDrums: false };
+const DEFAULT_SETTINGS: ExportSettings = { range: 'song', what: 'mixdown', ending: 'ringOut', sampleRate: 44100, bitDepth: 24, bypassMaster: true, normalize: false, target: DEFAULT_TARGET, format: 'wav', loopFile: true, godotOgg: false, picture: 'showcase', shape: 'wide', fps: 60, marks: DEFAULT_VIDEO_MARKS, showcaseLayout: 'auto', showcaseHits: 'sparkles', linesLook: DEFAULT_LINES_LOOK, pigeons: DEFAULT_PIGEON_CHOICES, underscore: false, noDrums: false };
 const SETTINGS_KEY = 'bos-beat-box.export-settings';
 
 function oneOf<T>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -135,6 +137,7 @@ function loadSettings(): ExportSettings {
       normalize: typeof r.normalize === 'boolean' ? r.normalize : d.normalize,
       target: oneOf(r.target, LOUDNESS_TARGETS.map((t) => t.id), d.target),
       format: oneOf(r.format, AUDIO_FORMATS, d.format),
+      godotOgg: r.godotOgg === true,
       loopFile: typeof r.loopFile === 'boolean' ? r.loopFile : d.loopFile,
       picture: r.picture === 'showcase' || r.picture === 'lines' || r.picture === 'pigeons' || isSkin(r.picture) ? r.picture : d.picture,
       shape: oneOf(r.shape, ['wide', 'tall'] as const, d.shape),
@@ -504,7 +507,17 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         // Compressed: every intro and loop turned down together if at all, so an intro still runs into
         // its loop at its level and the layers still add up to the mix
         setStatus({ kind: 'rendering', fileName, progress: 1, detail: `Encoding ${format.toUpperCase()}` });
-        const compressed = format === 'wav' ? null : await encodeTogether(parts.flatMap((part) => [part.intro, part.loop]), sampleRate, format, encodeOpts);
+        const godotOgg = format === 'ogg' && settings.godotOgg;
+        // Keep the pairs first, then join one layer at a time so long songs need only one extra buffer.
+        const sources = parts.flatMap((part) => [part.intro, part.loop]);
+        const compressed = format === 'wav' ? null : await encodeTogether(
+          godotOgg ? [...sources, ...parts.map((part) => async () => joinIntroLoop(part))] : sources,
+          sampleRate, format, encodeOpts
+        );
+        if (godotOgg) {
+          const guide = godotLoopInstructions(parts[0].intro[0].length, parts[0].loop[0].length, sampleRate);
+          files.push({ name: 'Godot loop settings.txt', data: new Blob([guide], { type: 'text/plain' }) });
+        }
         for (const [i, part] of parts.entries()) {
           const name = part.track ? stemFileNames(fileBase, parts.map((p) => p.track!), '')[i].replace(/\.$/, '') : fileBase;
           if (format === 'wav') setStatus({ kind: 'rendering', fileName, progress: 1, detail: `Encoding ${part.track ? part.track.name : 'the music'}` });
@@ -516,13 +529,9 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
           } else {
             files.push({ name: `${name} intro.${ext}`, data: compressed![2 * i] }, { name: `${name} loop.${ext}`, data: compressed![2 * i + 1] });
           }
+          if (godotOgg) files.push({ name: `${name} intro+loop.ogg`, data: compressed![sources.length + i] });
           if (format === 'wav' && settings.loopFile) {
-            const whole = part.intro.map((ch, c) => {
-              const out = new Float32Array(ch.length + part.loop[c].length);
-              out.set(ch);
-              out.set(part.loop[c], ch.length);
-              return out;
-            });
+            const whole = joinIntroLoop(part);
             const start = part.intro[0].length;
             files.push({ name: `${name} intro+loop (loop points).wav`, data: await encodeAudio(whole, sampleRate, 'wav', { bitDepth: settings.bitDepth, loop: { start, end: start + part.loop[0].length }, ditherSeed }) });
           }
@@ -1204,6 +1213,15 @@ export const ExportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             ]}
           />}
         </div>
+        {game && format === 'ogg' && (
+          <label className="flex items-start gap-2 cursor-pointer text-forge-text">
+            <input type="checkbox" checked={settings.godotOgg} onChange={(e) => update({ godotOgg: e.target.checked })} className="mt-0.5 accent-cyan-400" />
+            <span>
+              Also export {stemsOnly ? 'one combined OGG per layer' : 'a combined OGG'} for Godot
+              <span className="block text-forge-muted">In Godot, enable Loop and set Loop Offset to {godotLoopOffset(introFrames, exportRate)} seconds. The ZIP includes the import settings.</span>
+            </span>
+          </label>
+        )}
         {game && format === 'wav' && (
           <label className="flex items-start gap-2 cursor-pointer text-forge-text">
             <input type="checkbox" checked={settings.loopFile} onChange={(e) => update({ loopFile: e.target.checked })} className="mt-0.5 accent-cyan-400" />

@@ -6,6 +6,9 @@ second update on the same day gets `-2`, and so on).
 
 ## Unreleased
 
+- **Godot OGG export**. In Intro + loop, optionally include one continuous OGG per mix or layer and the Loop Offset to enter in Godot.
+- **Export ranges**. Layers include intro-only instruments in the preview. Held notes stay visible in piano roll videos, and you can export stems when the only notes still playing started in earlier clips.
+
 - **A new starter, Lo-Fi Session**: the Lo-Fi starter's song on a recorded drum kit in place of the dusty breakbeat, with the snare and the bass further back. The Lo-Fi starter itself is unchanged.
 - **Plugins installed on your computer (Windows app, first version)**: **Plugins › Instrument installed on this computer (VST3)…** lists the VST3 instruments on your computer (Surge XT, Vital, Dexed, Spitfire LABS, Splice INSTRUMENT and others) and makes one a track. Its own window opens to choose its sounds, the song plays its notes on time, you can play it live (about 30 ms late), and its settings are saved with the song and come back when you reopen it. See the guide, Plugins installed on your computer.
 - **Exports play your installed plugins**: a song with Surge XT, Dexed, Splice INSTRUMENT or another VST3 instrument now exports in the Windows app (mixdown, stems, freezes and bounces), sounding as it does when it plays, through the track's own volume, pan, effects and sends. A plugin that isn't installed, or stops partway, is named in the message, so you can mute that track and export the rest.

@@ -56,3 +56,18 @@ test('an intro or loop shorter than the crossfade, or empty, is handled', () => 
   leadIntoLoop([new Float32Array(0), new Float32Array(0)], l, SR);
   leadIntoLoop(intro, [new Float32Array(0), new Float32Array(0)], SR);
 });
+
+test('Godot and WAV share a sample-exact stereo join and the offset uses rendered frames', async () => {
+  const { joinIntroLoop, godotLoopOffset, godotLoopInstructions } = await import('../src/audio/introSeam.ts');
+  const intro = [Float32Array.of(1, 2), Float32Array.of(-1, -2)];
+  const loop = [Float32Array.of(3, 4, 5), Float32Array.of(-3, -4, -5)];
+  const joined = joinIntroLoop({ intro, loop });
+  assert.deepEqual(joined.map(ch => [...ch]), [[1, 2, 3, 4, 5], [-1, -2, -3, -4, -5]]);
+  joined[0][0] = 0;
+  assert.equal(intro[0][0], 1);
+  for (const rate of [44100, 48000, 96000]) {
+    const frames = 1234567;
+    assert.equal(Math.round(Number(godotLoopOffset(frames, rate)) * rate), frames);
+  }
+  assert.match(godotLoopInstructions(72000, 96000, 48000), /Loop Offset = 1\.500000/);
+});

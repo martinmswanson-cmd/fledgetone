@@ -29,3 +29,37 @@ export function leadIntoLoop(intro: Float32Array[], loop: Float32Array[], sample
     }
   });
 }
+
+/** The same joined PCM for WAV loop points and Godot's Ogg Loop Offset. */
+export function joinIntroLoop(part: { intro: Float32Array[]; loop: Float32Array[] }): Float32Array[] {
+  return part.intro.map((ch, c) => {
+    const out = new Float32Array(ch.length + part.loop[c].length);
+    out.set(ch);
+    out.set(part.loop[c], ch.length);
+    return out;
+  });
+}
+
+/** Godot expects seconds, relative to the beginning of the combined stream. */
+export function godotLoopOffset(introFrames: number, sampleRate: number): string {
+  return (introFrames / sampleRate).toFixed(6);
+}
+
+export function godotLoopInstructions(introFrames: number, loopFrames: number, sampleRate: number): string {
+  return [
+    'Godot 4 • Intro and loop',
+    '',
+    'Select each file ending in intro+loop.ogg in the FileSystem dock.',
+    'In the Import dock, enable Loop and set Loop Offset to the value below in seconds.',
+    'Click Reimport. Play the stream once. Godot repeats the section after the intro.',
+    '',
+    'Loop Offset = ' + godotLoopOffset(introFrames, sampleRate),
+    'Sample rate = ' + sampleRate + ' Hz',
+    'Intro = ' + introFrames + ' frames',
+    'Loop = ' + loopFrames + ' frames',
+    '',
+    'The separate intro.ogg and loop.ogg files are also included for players that schedule two streams.',
+    'Use zero offset when repeating the separate loop.ogg file.',
+    '',
+  ].join('\n');
+}
