@@ -83,6 +83,12 @@ for name in names:
 for const in ('BASS_LAYERS', 'GUITAR_BLACK_SHORT'):
     if len(re.findall(rf'\b{const}\b', now[CATALOG])) == 1:
         now[CATALOG] = re.sub(r'/\*\*(?:(?!\*/).)*?\*/\n(?:export )?const ' + const + r'\b[^\n]*\n', '', now[CATALOG], flags=re.S)
+# (both guitars share these)
+if 'guitar-black-short' not in now[CATALOG]:
+    gone = line(now[INDEX], "  'guitar-black-short':")
+    if gone:
+        now[INDEX] = now[INDEX].replace(gone + '\n', '')
+    shutil.rmtree(SETS + 'guitar-black-short', ignore_errors=True)
 for p, text in now.items():
     if text != read(p):
         write(p, text)
