@@ -753,7 +753,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realBassClarinet: {
     key: 'realBassClarinet', name: 'Bass Clarinet (Real)', blurb: 'A recorded bass clarinet, every note at three loudnesses: dark, woody, suspense', color: '#16a34a', category: 'Orchestra', kind: 'sampled', range: realRange('bass-clarinet'),
-    samples: real('bass-clarinet', 0.3), gain: 6.8, room: -10, dynamics: true,
+    samples: real('bass-clarinet', 0.3), gain: 11.2, room: -10, dynamics: true,
   },
   realBassTrombone: {
     key: 'realBassTrombone', name: 'Bass Trombone (Real)', blurb: 'A recorded bass trombone, every note at three loudnesses: deep, heavy brass', color: '#b45309', category: 'Orchestra', kind: 'sampled', range: realRange('bass-trombone'),

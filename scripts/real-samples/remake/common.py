@@ -208,8 +208,8 @@ def find_loop(x, midi, start, end, shortest, fade):
     return a, b, rho
 
 
-def level_out(x, a, b, most=4.0, over=0.4):
-    """A held note's slow swells from `a` to `b` samples (which a loop would bring round again) brought to its middle level, by at most `most` dB, easing in over the 0.3 s before."""
+def level_out(x, a, b, most=4.0, over=0.4, leave=0.0):
+    """A held note's slow swells from `a` to `b` samples (which a loop would bring round again) brought to its middle level, by at most `most` dB, easing in over the 0.3 s before, `leave` of them left (a player is never quite still)."""
     h = int(0.01 * SR)
     m = mono(x)
     n = len(m) // h
@@ -217,7 +217,7 @@ def level_out(x, a, b, most=4.0, over=0.4):
     p = np.pad(np.mean(m[: n * h].reshape(n, h) ** 2, axis=1), k // 2, mode='edge')
     e = 10 * np.log10(np.convolve(p, np.ones(k) / k, mode='valid')[:n] + 1e-20)
     want = float(np.median(e[a // h: b // h]))
-    g = np.clip(want - e, -most, most)
+    g = np.clip((want - e) * (1 - leave), -most, most)
     t = np.arange(n)
     g *= np.clip((t - (a // h - 30)) / 30, 0, 1)
     return x * 10 ** (np.interp(np.arange(x.shape[1]), t * h + h / 2, g) / 20)
@@ -243,6 +243,69 @@ def hold(x, midi, start=0.6, shortest=2.0, fade=0.25, end=None, most=4.0):
         return x, None
     a, b, rho = found
     return bake_loop(level_out(x, a - int(fade * SR), b, most), a, b, fade, rho)
+
+
+def carry_on(x, midi, a, b, until, seed=0, piece=(0.45, 1.1), fade=0.12):
+    """
+    A held note whose steady part (samples `a` to `b`) is short, carried on to `until` seconds and
+    ready to loop: pieces of that part, of different lengths from different places, one after
+    another, each joined where its wave is in step with what it follows. One short stretch looped
+    brings the same swell round every second, which the ear picks out at once; this has none that
+    regular. Returns it and its loop (seconds): the pieces, all but the first.
+    """
+    rng = np.random.default_rng(seed)
+    m = mono(x)
+    f = int(fade * SR)
+    period = SR / (440 * 2 ** ((midi - 69) / 12))
+    reach = max(int(period * 1.05), 1)
+    t = np.linspace(0, np.pi / 2, f)
+    up, down = np.sin(t), np.cos(t)
+
+    def join(y, ym, near):
+        """Where in the steady part near `near` the wave is most in step with the end of `y`: (place, how alike)."""
+        ref = ym[-f:]
+        lo = int(np.clip(near, a, b - 2 * f - 2 * reach))
+        seg = m[lo: lo + f + 2 * reach]
+        c = np.correlate(seg, ref, 'valid')
+        e = np.sqrt(np.convolve(seg ** 2, np.ones(f), 'valid') * np.dot(ref, ref)) + 1e-12
+        k = int(np.argmax(c / e))
+        return lo + k, float(c[k] / e[k])
+
+    def add(y, start, length, rho):
+        k = 1 / np.sqrt(up ** 2 + down ** 2 + 2 * max(0.0, rho) * up * down)
+        seg = x[:, start: start + f + length]
+        return np.concatenate([y[:, :-f], (y[:, -f:] * down + seg[:, :f] * up) * k, seg[:, f:]], axis=1)
+    y = x[:, : b].copy()
+    first = y.shape[1]
+    last = None
+    while y.shape[1] < until * SR:
+        room = b - a - 2 * f - 2 * reach
+        if room < int(0.15 * SR):
+            return x, None
+        length = int(min(room, rng.uniform(*piece) * SR))
+        # (the best-joining of a few places, not close to the last one)
+        tries = [join(y, mono(y[:, -f:]), a + rng.uniform(0, max(1, b - a - f - length - 2 * reach))) for _ in range(8)]
+        tries = [q for q in tries if last is None or abs(q[0] - last) > 0.1 * SR] or tries
+        start, rho = max(tries, key=lambda q: q[1])
+        length = min(length, b - start - f)
+        y = add(y, start, length, rho)
+        last = start + length
+    # The loop: from a little after the first join to the end, its end leading back into its start
+    la, lb = first + f, y.shape[1]
+    ym = mono(y)
+    ref = ym[lb - f: lb]
+    marks = [(float(np.dot(ym[la + d - f: la + d], ref) / (np.linalg.norm(ym[la + d - f: la + d]) * np.linalg.norm(ref) + 1e-12)), la + d) for d in range(0, 2 * reach)]
+    rho, la = max(marks)
+    return bake_loop(y, la, lb, fade, rho, tail=0.2)
+
+
+def steady_span(x, start=0.3, end=0.1, drop=5.0):
+    """A held note's steady part, samples: from `start` seconds after it first comes near its loudness to `end` before it last falls `drop` dB under it."""
+    e, h = envelope(mono(x), 0.02)
+    e = np.convolve(np.pad(e, 2, mode='edge'), np.ones(5) / 5, mode='valid')
+    loud = np.median(e[e > e.max() - 12])
+    on = np.nonzero(e > loud - drop)[0]
+    return on[0] * h + int(start * SR), on[-1] * h - int(end * SR)
 
 
 # ---- writing a set ----
