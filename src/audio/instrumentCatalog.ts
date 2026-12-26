@@ -724,7 +724,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     samples: real('steel-guitar', 0.3), gain: 6.7, taper: [64, 2],
   },
   realErhu: {
-    key: 'realErhu', name: 'Erhu (Real)', blurb: 'A recorded erhu, long bows and short strokes: plaintive, close, singing', color: '#e11d48', category: 'World', kind: 'sampled', range: [60, 84],
+    key: 'realErhu', name: 'Erhu (Real)', blurb: 'A recorded erhu, long bows and short strokes: plaintive, close, singing', color: '#e11d48', category: 'World', kind: 'sampled', range: [60, 83],
     samples: { ...real('erhu', 0.2), articulations: { short: { ...real('erhu-short', 0.12), below: 0.22 } } }, gain: 7, bowed: { skip: 0.04, solo: true, attack: 0.2, slide: 'light' }, vibrato: { cents: 16, hz: 5.6 }, dynamics: true,
   },
   realGrandPiano: {
