@@ -720,7 +720,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     samples: real('soft-piano', 0.5), gain: -8.5,
   },
   realSteelGuitar: {
-    key: 'realSteelGuitar', name: 'Steel-String Guitar (Real)', blurb: 'A recorded steel-string acoustic at three strengths: picking, strumming, songs', color: '#d97706', category: 'Guitars & Strings', kind: 'sampled', range: [40, 86],
+    key: 'realSteelGuitar', name: 'Steel-String Guitar (Real)', blurb: 'A recorded steel-string acoustic at three strengths: picking, strumming, songs', color: '#d97706', category: 'Guitars & Strings', kind: 'sampled', range: [40, 84],
     samples: real('steel-guitar', 0.3), gain: 6.7, taper: [64, 2],
   },
   realErhu: {
