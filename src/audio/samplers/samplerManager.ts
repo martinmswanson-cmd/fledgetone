@@ -1044,13 +1044,16 @@ interface ShapingChain {
  * 44.1 kHz, where the amps were voiced: each stage as late at every rate as a 4x one is there, its
  * oversampling there (less below 44.1 kHz, see shaperLag.ts heldShaper) and the delay line making up
  * the rest, so a guitar keeps its place against the other tracks at every rate.
+ * `lean`: how far off the middle of the curve it rests, as a valve does (one side of the wave
+ * flattens before the other, which adds the even harmonics that thicken an amp's tone). What
+ * follows it must take out the constant part this leaves.
  */
-function saturator(drive: number, oversample: OverSampleType = '2x'): WaveShaperNode {
+function saturator(drive: number, oversample: OverSampleType = '2x', lean = 0): WaveShaperNode {
   const raw = Tone.getContext().rawContext as unknown as BaseAudioContext;
   const shaper = raw.createWaveShaper();
   const curve = new Float32Array(2049);
   const norm = Math.tanh(drive);
-  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(drive * ((i / (curve.length - 1)) * 2 - 1)) / norm;
+  for (let i = 0; i < curve.length; i++) curve[i] = (Math.tanh(drive * ((i / (curve.length - 1)) * 2 - 1) + lean) - Math.tanh(lean)) / norm;
   shaper.curve = curve;
   shaper.oversample = oversample;
   return shaper;
@@ -1068,8 +1071,8 @@ interface AmpSettings {
   squeeze?: [threshold: number, ratio: number];
   /** EQ before the drive: [type, Hz, Q, dB] */
   pre: Array<[BiquadFilterType, number, number, number]>;
-  /** Drive of each gain stage (more stages: more distortion, smoother) */
-  stages: number[];
+  /** Drive of each gain stage (more stages: more distortion, smoother), and how it leans (see saturator) */
+  stages: Array<number | [drive: number, lean: number]>;
   /** Tone stack, dB: bass (120 Hz), mid (at midHz), treble (2.5 kHz) */
   bass: number;
   mid: number;
@@ -1207,10 +1210,11 @@ function shapingChain(shape: Shaping | undefined, output: Tone.InputNode): Shapi
     }
     for (const [type, hz, q, db] of amp.pre) nodes.push(biquad(type, hz, q, db));
     const stages = ampStages(amp.stages.length, amp.oversample);
-    amp.stages.forEach((drive, i) => {
+    amp.stages.forEach((stage, i) => {
+      const [drive, lean] = typeof stage === 'number' ? [stage, 0] : stage;
       // Between stages: the coupling that keeps a high-gain amp's lows tight and its fizz down
       if (i > 0) nodes.push(biquad('highpass', 180, 0.7), biquad('lowpass', 4500, 0.7));
-      nodes.push(saturator(drive, stages.oversample));
+      nodes.push(saturator(drive, stages.oversample, lean));
     });
     nodes.push(...stages.inStep);
     nodes.push(

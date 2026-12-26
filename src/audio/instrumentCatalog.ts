@@ -482,6 +482,8 @@ const GUITAR_BLACK_RELEASES = releasesOf('guitar-black-release', -26, 1.7);
  * which made most notes sharp.
  */
 const BLACK_LAYERS = [0.4, 0.88, 1];
+/** Its notes plucked and stopped, for riffs and repeats: four takes each, so a run of them isn't one sound again and again. */
+const GUITAR_BLACK_SHORT = { short: { ...real('guitar-black-short', 0.1), below: 0.25 } };
 /**
  * The electric bass's: its two harder ones were dug in at, the string rattling on the frets, so an
  * ordinary note (0.6 to 0.8) plays the softer ones, and the hardest only an accent.
