@@ -89,8 +89,11 @@ direct-recorded electric like the Karoryfer ones, with no picking loudnesses to 
 Instruments list's other free guitars are commercial (Karoryfer's paid libraries), custom-licensed
 (Unreal Instruments) or MIT (Blue Jeans And Moonbeams, outside the allowed licences). Archive.org's
 "CC0" steel-string guitar sets are taken from commercial sample CDs and synthesizer ROMs, which the
-uploader couldn't put in the public domain. No free steel-string acoustic recorded note by note
-was found, so the Acoustic Guitar plays the Iowa nylon guitar voiced brighter.
+uploader couldn't put in the public domain. The Acoustic Guitar plays the Iowa nylon guitar voiced
+brighter; Meta's steel-string guitar, since released (CC0), is the Steel-String Guitar (Real).
+
+Three more instruments are made by `remake/new_instruments.py`: that guitar, the Soft Piano (Osiris
+Piano, CC0) and the Erhu (aliexpress-erhu, CC0).
 
 ## Rebuilding them
 
