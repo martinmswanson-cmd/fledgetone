@@ -4,7 +4,7 @@
 # it came round. Here each singer is carried on alone, in pieces of their own, comes in a little
 # after or before the others, and drifts in level by themselves; only then are they mixed. Two
 # takes of each note, whose singers start, stand and drift differently. Notes are moved at most
-# five semitones, the vowels staying where they are.
+# five semitones (seven where nobody sang nearer), the vowels staying where they are.
 import glob
 import re
 
