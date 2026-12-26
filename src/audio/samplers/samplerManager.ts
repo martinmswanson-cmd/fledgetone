@@ -1494,7 +1494,7 @@ interface SlotBank {
   short?: SlotBank;
   long?: SlotBank;
   slur?: Slot[];
-  limits?: { below?: number; from?: number };
+  limits?: { below?: number; from?: number; rings?: number };
 }
 
 const peaks = new WeakMap<AudioBuffer, number>();
@@ -1740,6 +1740,7 @@ function samplerVoice(
    */
   const releaseNow = (s: Sounding): { tc: number; tail: number; hold: number } => {
     const ring = feel?.ring;
+    if (s.rings && s.rings > (ring ?? 0)) return { tc: releaseTc, tail: s.rings + tail, hold: s.rings };
     if (!ring || ring <= tail) return { tc: releaseTc, tail, hold: 0 };
     // (held: its recording has a loop, whether or not this note was long enough to reach it)
     return s.looping || loopsOf.has(s.buffer) || heldCopies.has(s.buffer) ? { tc: ring / 6.9, tail: ring, hold: 0 } : { tc: releaseTc, tail: ring + tail, hold: ring };
@@ -1793,6 +1794,8 @@ function samplerVoice(
     stolenAt?: number;
     /** Played from a short note's recording, which has its own end: no release sound */
     damped?: boolean;
+    /** ...and rings on untouched for this long after its key comes up (SampleSource.articulations) */
+    rings?: number;
     /** Its rise from silence at `start` (its attack, fade in or bowed swell), seconds */
     rise?: number;
     /** The (first) recording it plays, for its release sound's level */
@@ -2093,7 +2096,10 @@ function samplerVoice(
     s.rise = rise;
     // (its key-release sound's take: its turn at the loudness it plays, see releaseSound)
     // (one played short was let go as it was recorded: no key-release sound on top)
-    if (other && how === 'short' && found === other) s.damped = true;
+    if (other && how === 'short' && found === other) {
+      s.damped = true;
+      s.rings = bank.limits?.rings;
+    }
     const turn = turns?.[low >= 0 ? low : blend ? blend.layer : bank.tops ? loudnessOf(velocity, bank.tops) : 0];
     if (turn !== undefined) s.turn = turn;
     if (vibrato && mode !== 'short' && hold - when >= VIBRATO_SHORTEST) addVibrato(s, note, at, when, mode === 'legato', loudness);
@@ -2621,7 +2627,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 && !def.samples?.apart ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(parts ? { short, long, slur: slur?.byLayer![0], limits: { below: parts.short?.below, from: parts.long?.from } } : {}), ...(rel ? { releases: { slots: releaseSlots, pianoDamper: rel.pianoDamper, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 && !def.samples?.apart ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(parts ? { short, long, slur: slur?.byLayer![0], limits: { below: parts.short?.below, from: parts.long?.from, rings: parts.short?.rings } } : {}), ...(rel ? { releases: { slots: releaseSlots, pianoDamper: rel.pianoDamper, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
 }
 
 /**
