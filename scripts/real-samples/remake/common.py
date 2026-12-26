@@ -288,7 +288,8 @@ def carry_on(x, midi, a, b, until, seed=0, piece=(0.45, 1.1), fade=0.12):
         k = 1 / np.sqrt(up ** 2 + down ** 2 + 2 * max(0.0, rho) * up * down)
         seg = x[:, start: start + f + length]
         return np.concatenate([y[:, :-f], (y[:, -f:] * down + seg[:, :f] * up) * k, seg[:, f:]], axis=1)
-    y = x[:, : b].copy()
+    # (a long one as it is for the first half, then pieces from all of it)
+    y = x[:, : max(a + 3 * f, min(b, int(until * SR / 2)))].copy()
     first = y.shape[1]
     last = None
     while y.shape[1] < until * SR:

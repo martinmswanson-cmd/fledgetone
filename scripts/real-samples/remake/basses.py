@@ -19,7 +19,7 @@ BASSES = {
     # set, files, loudnesses softest first, octaves its names sit over standard, brightness of each loudness (dB above 900 Hz), seconds kept
     'electric-bass': ('electric-bass', r'sustain/([a-g]b?\d)_(pp|p|f|ff)_rr(\d)\.wav', ['pp', 'p', 'f', 'ff'], 1, [0, -2, -3, 0], 6),
     'upright-bass': ('upright-bass', r'pizz/([a-g]b?\d)_(vl\d)_rr(\d)\.wav', ['vl1', 'vl2', 'vl3', 'vl4'], 0, [-3, -1, 1.5, 4], 5),
-    'electric-bass-dark': ('electric-bass', r'darkblack_([a-g]b?\d)_(p|mp|mf|f)_rr(\d)\.wav', ['p', 'mp', 'mf', 'f'], 1, [0, 0, 0, 0], 5),
+    'electric-bass-dark': ('electric-bass', r'darkblack_([a-g]b?\d)_(p|mp|mf|f)_rr(\d)\.wav', ['p', 'mp', 'mf', 'f'], 1, [5, 6, 7, 8], 5),
     'upright-bass-2013': ('upright-bass', r'pizz_([a-g]b?\d)_([pmf])([a-d])\.wav', ['p', 'm', 'f'], 0, [0, 0, 0], 6),
 }
 if WHICH == 'electric-bass-release':
