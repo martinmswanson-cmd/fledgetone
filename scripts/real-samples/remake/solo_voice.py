@@ -9,7 +9,7 @@
 import glob
 import re
 
-from common import *
+from voices import *
 
 ROOT, DL, CHANGES = sys.argv[1:4]
 paths = {}
@@ -23,13 +23,19 @@ GRID = [m for m in notes if (m - notes[0]) % 2 == 0]
 UNTIL = 7.0
 
 
+# (his lowest two notes growl up to a semitone and a half sharp: the next ones, brought down)
+LOW = 38
+
+
 def held(job):
     m, t = job
-    q = m if t == 0 else m + 1 if m + 1 in notes else m - 1
+    q = max(m, LOW) + t if m + t in notes else m - 1
     x = files[paths[(q, -1)]]
     x, c = tuned(x[:, start_of(mono(x)):], q, a=0.4, b=3.0)
-    if q != m:
+    if abs(q - m) == 1:
         x = repitch(x, m - q)
+    elif q != m:
+        x = psola(mono(x), 2 ** ((m - q) / 12), 50, 420)[None]
     a, b = steady_span(x, 0.45, 0.3, drop=6)
     x = level_out(x, a, b, most=5, over=0.6, leave=0.4)
     return (m, t), carry_on(x, m, a, b, UNTIL, seed=m * 3 + t, piece=(0.8, 1.9), fade=0.16), c
@@ -55,8 +61,16 @@ for m in GRID:
 quick = {}
 for (m, t), p in paths.items():
     if t >= 0:
-        x = files[p]
-        x, _ = tuned(x[:, start_of(mono(x)):], m, a=0.05, b=0.2)
+        # (his short low notes land anywhere near: each tuned by what it sang, the lowest from the notes above)
+        q = m if m >= 40 else m + 4
+        y = mono(files[paths[(q, t)]])
+        y = y[start_of(y[None][0]):]
+        f = sung_pitch(y[int(0.04 * SR):], 45, 420)
+        off = 69 + 12 * math.log2(float(np.median(f[f > 0])) / 440) - q
+        assert abs(off) < 2.5, (m, t, off)
+        x = repitch(y[None], -off)
+        if q != m:
+            x = psola(mono(x), 2 ** ((m - q) / 12), 45, 420)[None]
         quick[(m, 0, t)] = x * 10 ** ((target(m) - loudness(x, (0.03, 0.18))) / 20)
 
 
@@ -91,9 +105,15 @@ def slur(item):
         return (to, fr), None, 0
     # (from just before the voice moves, for as long as the app plays of it)
     a = int((k * 0.005 + 0.02 - 0.045) * SR)
-    late = t[k + 24: k + 70]
-    cents = float(np.clip(100 * (np.median(late) - to), -60, 60))
-    x = repitch(sung[p][:, max(0, a):], -cents / 100)[:, : int(0.55 * SR)]
+    x = sing_true(y[max(0, a):], to, 440 * 2 ** ((min(to, fr) - 72) / 12), 440 * 2 ** ((max(to, fr) - 66) / 12), 0.06, 0.15)
+    if x is None or to < LOW:
+        return (to, fr), None, 0
+    x = x[None, : int(0.55 * SR)]
+    f = sung_pitch(x[0][int(0.18 * SR):], 440 * 2 ** ((to - 74) / 12), 440 * 2 ** ((to - 64) / 12))
+    f = f[f > 0]
+    cents = 100 * (69 + 12 * math.log2(float(np.median(f)) / 440) - to) if len(f) > 5 else 99
+    if abs(cents) > 30:
+        return (to, fr), None, 0
     return (to, fr), x * 10 ** ((target(to) - loudness(x, (0.15, 0.5))) / 20), cents
 
 
@@ -109,7 +129,7 @@ for m in sorted({k[0] for k in slurs}):
     for t in range(25):
         if (m, 0, t) not in slurs:
             shared[f'{m}_0_{t}'] = None
-print(f'{len(slurs)} slurs, {len(lost)} left out: {" ".join(lost)}; landing {np.percentile(worst, 5):+.0f} to {np.percentile(worst, 95):+.0f} cents off before tuning')
+print(f'{len(slurs)} slurs, {len(lost)} left out: {" ".join(lost)}; landing {np.percentile(worst, 5):+.0f} to {np.percentile(worst, 95):+.0f} cents off')
 gain = 0.89 / max(np.abs(x).max() for t in (sounds, quick, slurs) for x in t.values())
 write_set(ROOT, 'solo-voice', sounds, loops=loops, gain=gain, fade=0.05)
 write_set(ROOT, 'solo-voice-short', quick, gain=gain, fade=0.03)
