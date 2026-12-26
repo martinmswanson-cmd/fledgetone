@@ -596,7 +596,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realLeadGuitar: {
     key: 'realLeadGuitar', name: 'Distortion Guitar (Real)', blurb: 'The recorded electric through a high-gain amp: riffs, power chords, leads', color: '#9f1239', category: 'Guitars & Strings', kind: 'sampled', range: [40, 86],
-    samples: { ...hosted('guitar-black', GUITAR_NOTES, BLACK_LAYERS, 2, 0.2), releases: releasesOf('guitar-black-release', -32, 1.7) }, shaping: 'leadAmp', gain: -9.5, taper: [64, 2], studio: -16,
+    samples: { ...hosted('guitar-black', GUITAR_NOTES, BLACK_LAYERS, 2, 0.2), releases: releasesOf('guitar-black-release', -32, 1.7), articulations: GUITAR_BLACK_SHORT }, shaping: 'leadAmp', gain: -11.7, taper: [64, 2], studio: -16,
   },
   realHollowGuitar: {
     key: 'realHollowGuitar', name: 'Hollow-Body Guitar (Real)', blurb: 'A recorded hollow-body electric through a warm clean amp: jazz, soul, rockabilly', color: '#a16207', category: 'Guitars & Strings', kind: 'sampled', range: [40, 86],

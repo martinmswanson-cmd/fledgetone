@@ -1101,8 +1101,9 @@ const AMPS: Record<AmpModel, AmpSettings> = {
   // rhythm. (One stage of 5 left all but hard chords clean, and a held note's distortion gone in a
   // second.)
   crunchAmp: { tight: 110, pre: [['peaking', 800, 0.8, 5], ['highshelf', 1800, 0.7, 6]], stages: [[8, 0.35], [3, 0.25]], bass: 1, mid: 2, midHz: 700, treble: 3, cabTop: 5000, oversample: '4x' },
-  // Two gain stages, scooped mids: riffs and leads
-  leadAmp: { tight: 150, pre: [['peaking', 900, 0.8, 6], ['highshelf', 2000, 0.7, 4.5]], stages: [8, 4], bass: 3, mid: -4, midHz: 500, treble: 1.5, cabTop: 4500 },
+  // Three gain stages: a held note sings on at one level for seconds, its overtones with it, where
+  // two of 8 and 4 let it die away to a plain picked string: riffs and leads
+  leadAmp: { tight: 160, pre: [['peaking', 900, 0.8, 6], ['highshelf', 2000, 0.7, 4.5]], stages: [[16, 0.3], [7, 0.35], [3, 0.2]], bass: 3, mid: -3, midHz: 500, treble: 1.5, cabTop: 4500, oversample: '4x' },
 };
 
 /**
