@@ -20,7 +20,7 @@ import { chooseNoteToSteal, noteLevelNow } from './noteStealing';
 import { blendFor, correlationOf, layerBlend } from './layerBlend';
 import { expressiveCutoff, OPEN_CUTOFF } from './velocityTone';
 import { decodedBytes, decodedOf, heldSeconds, setDecodedBytes } from './setSizes';
-import { BLEND_ZONE, chooseExportDecodes, COPY_SEMITONES, decodeRateOf, OVERSAMPLE, indexRecordings, layerOf, layersInReach, lowMemoryDevice, neededPitches, neededSamples, quickLayer, quickSamples, songNotesByInstrument, SPARSE_QUICK, STRETCH_SEMITONES } from './songSamples';
+import { articulationFor, articulationIn, BLEND_ZONE, chooseExportDecodes, COPY_SEMITONES, decodeRateOf, OVERSAMPLE, indexRecordings, layerOf, layersInReach, lowMemoryDevice, neededPitches, neededSamples, quickLayer, quickSamples, songNotesByInstrument, slurTake, SPARSE_QUICK, STRETCH_SEMITONES } from './songSamples';
 import type { RecordingIndex, SongNotes, TrackPlan } from './songSamples';
 import { clearCopies, copyBytes, copySet, dropCopy, forgetCopiesOf, makeCopy, onCopyMade, setCopyCap, type CopySet, type CopyWish } from './pitchedCopies';
 import { stretchOutline } from './resampler';
@@ -102,14 +102,19 @@ const liveRate = () => liveContext.sampleRate;
 /** Whether `context` renders offline (an export, a freeze), not live playback. */
 const isOffline = (context: Tone.BaseContext) => typeof OfflineAudioContext !== 'undefined' && nativeContextOf(context) instanceof OfflineAudioContext;
 
-/** Every recording's name an instrument has: its notes ("<note>|<layer>|<take>") and release sounds ("rel|<note>|<take>"). */
-const namesOf = (source: SampleSource) => [...Object.keys(source.samples), ...Object.keys(source.releases?.samples ?? {}).map((n) => `rel|${n}`)];
+/** Every recording's name an instrument has: its notes ("<note>|<layer>|<take>"), release sounds ("rel|<note>|<take>") and its short, held and slurred notes' ("short|<note>|<layer>|<take>"). */
+const namesOf = (source: SampleSource) => [
+  ...Object.keys(source.samples),
+  ...Object.keys(source.releases?.samples ?? {}).map((n) => `rel|${n}`),
+  ...Object.entries(source.articulations ?? {}).flatMap(([how, part]) => Object.keys(part.samples).map((n) => `${how}|${n}`)),
+];
+const indexOf = (source: SampleSource, names: string[]) => indexRecordings(names, midiOfNote, source.layers ?? [1], source.articulations);
 
 /** An empty loading: live playback's (decoded at twice the rate unless oversampledLive says not), or an export's (`oversample`: at twice its rate). */
 function newLoading(key: InstrumentKey, rate: number, live: boolean, oversample = true): Loading {
   const source = INSTRUMENTS[key].samples!;
   const names = namesOf(source);
-  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexRecordings(names, midiOfNote, source.layers ?? [1]), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
+  return { source, rate, live, oversample: live ? oversampledLive(source) : oversample, names, index: indexOf(source, names), have: new Map(), pending: new Map(), listeners: new Set(), asked: new Set() };
 }
 
 /** The instrument's loading state for live playback (made empty the first time). */
@@ -510,7 +515,7 @@ export function songSampleLoads(tracks: Parameters<typeof songNotesByInstrument>
         const source = INSTRUMENTS[key].samples!;
         const names = namesOf(source);
         if (!isSamplerKey(key)) return [key, names, 0] as const;
-        const index = indexRecordings(names, midiOfNote, source.layers ?? [1]);
+        const index = indexOf(source, names);
         const wheel = INSTRUMENTS[key].dynamics ? (songs.get(key)?.wheel ?? null) : null;
         const notes = songs.get(key)?.notes ?? [];
         return [key, neededSamples(index, notes, wheel), copiesCost(source, neededPitches(index, notes, wheel), rate)] as const;
@@ -648,6 +653,8 @@ function outline(audio: AudioBuffer): void {
 
 /** One of an instrument's recordings by name (a note, or "rel|..." a release sound), decoded at `rate` and readied to play. */
 async function decodeEntry(source: SampleSource, name: string, rate: number): Promise<Tone.ToneAudioBuffer> {
+  const how = articulationIn(name);
+  if (how) return decodeEntry(source.articulations![how]!, name.slice(how.length + 1), rate);
   if (name.startsWith('rel|')) {
     const rel = source.releases!;
     const loaded = await fetchRecording(rel, rel.samples[name.slice(4)], rate);
@@ -1476,6 +1483,11 @@ interface SlotBank {
   /** The slots by loudness (then take) and the loudnesses' velocity tops, for making ahead what notes will play (prepare) */
   byLayer?: Slot[][];
   tops?: number[];
+  /** The recordings of short and held notes, as banks of their own, with the note lengths they're for, and of slurs (SampleSource.articulations) */
+  short?: SlotBank;
+  long?: SlotBank;
+  slur?: Slot[];
+  limits?: { below?: number; from?: number };
 }
 
 const peaks = new WeakMap<AudioBuffer, number>();
@@ -1571,6 +1583,16 @@ const PORTAMENTO_BASE = 0.045;
 const PORTAMENTO_PER_SEMITONE = 0.008;
 const PORTAMENTO_MAX = 0.12;
 const LEGATO_FADE = 0.05;
+/**
+ * A slur recorded as it was sung (SampleSource.articulations.slur): the change plays for
+ * SLUR_HOLD seconds, then gives way over SLUR_CROSS to the note's own recording, which has been
+ * running from SLUR_SETTLED in, past its own start.
+ */
+const SLUR_HOLD = 0.2;
+const SLUR_CROSS = 0.25;
+const SLUR_SETTLED = 0.6;
+const SLUR_IN = Float32Array.from({ length: 33 }, (_, i) => Math.sin((i / 32) * (Math.PI / 2)));
+const SLUR_OUT = Float32Array.from(SLUR_IN).reverse();
 /** How fast a note let go for a newer one fades (time constant, s: gone in about 50 ms). */
 const STEAL_TC = 0.01;
 /** A piano's string struck again while it still rings: the old sound gives way to the new over this time constant (s) */
@@ -1762,6 +1784,8 @@ function samplerVoice(
     stolen?: boolean;
     /** ...from this time */
     stolenAt?: number;
+    /** Played from a short note's recording, which has its own end: no release sound */
+    damped?: boolean;
     /** Its rise from silence at `start` (its attack, fade in or bowed swell), seconds */
     rise?: number;
     /** The (first) recording it plays, for its release sound's level */
@@ -1929,13 +1953,13 @@ function samplerVoice(
    * song's note's turn at each loudness, the take it plays there, the same live and in every
    * export (see takeTurns.ts); a note played by hand has none and plays each loudness's next.
    */
-  const start = (note: string, at: number, velocity: number, offset = 0, fade = 0, hold = 0, mode?: 'legato' | 'short', scale = 1, turns?: readonly number[]): Sounding | null => {
+  const start = (note: string, at: number, velocity: number, offset = 0, fade = 0, hold = 0, mode?: 'legato' | 'short', scale = 1, turns?: readonly number[], from?: number): Sounding | null => {
     const midiFloat = midiOfNote(note);
     const midi = Math.round(midiFloat);
     // Under the mod wheel: the recording at the wheel's loudness and the next louder one
     const low = dyn !== null && bank.layer ? wheelLoudness(dyn, bank.layers ?? 1) : -1;
     // Off the mod wheel, a velocity near a loudness boundary blends the two recordings either side
-    const blend = low < 0 && bank.blend ? bank.blend(velocity, turns) : null;
+    let blend = low < 0 && bank.blend ? bank.blend(velocity, turns) : null;
     // Still loading: the note's own recordings are asked for, and meanwhile it plays the nearest
     // one loaded, so it's never silent
     const loading = bank.complete ? !bank.complete() : false;
@@ -1952,7 +1976,12 @@ function samplerVoice(
       }
       return best;
     };
-    let found = low >= 0 ? near(bank.layer!(low, turns?.[low])) : blend ? near(blend.low) : near(bank.pick(velocity, turns));
+    // A note played short, or held long, where the player recorded it so (and it's loaded)
+    const how = low < 0 && mode !== 'legato' && bank.limits ? articulationFor(hold - at, bank.limits) : undefined;
+    const own = how && bank[how];
+    const other = own ? nearest(own.pick(velocity, turns), midi) : null;
+    if (other && Math.abs(other.interval) <= STRETCH_SEMITONES) blend = null;
+    let found = other && Math.abs(other.interval) <= STRETCH_SEMITONES ? other : low >= 0 ? near(bank.layer!(low, turns?.[low])) : blend ? near(blend.low) : near(bank.pick(velocity, turns));
     if (!found) return null;
     let upper = low >= 0 ? near(bank.layer!(low + 1, turns?.[low + 1])) : blend ? near(blend.high) : null;
     // Two loudnesses whose nearest recordings are of different notes (a set recorded sparsely)
@@ -1962,6 +1991,9 @@ function samplerVoice(
       if (blend.x >= 0.5) found = upper;
       upper = null;
     }
+    // The change from the note before, as it was sung or played: it leads into the note's own recording
+    const change = from !== undefined && low < 0 ? bank.slur?.[slurTake(from - midi)]?.get(midi) : undefined;
+    if (change) upper = { buffer: change, interval: 0 };
     const frac = midiFloat - midi;
     bendNow = ratioAt(Math.max(at, raw.currentTime));
     // (how long it sounds: to its key's release and its release's end)
@@ -2001,12 +2033,12 @@ function samplerVoice(
      * A source of `buffer` (a recording, or its copy `k` times as fast) at `rate` into `to`,
      * started `offset` seconds of the recording in; returns it and when it runs out
      */
-    const play = ({ buffer, rate, k }: ReturnType<typeof pitched>, to: AudioNode, extra: AudioNode[] = []) => {
+    const play = ({ buffer, rate, k }: ReturnType<typeof pitched>, to: AudioNode, extra: AudioNode[] = [], into0 = offset) => {
       const src = raw.createBufferSource();
       src.buffer = buffer;
       src.playbackRate.value = rate * bendNow;
       src.connect(to);
-      const from = Math.min(offset / k, audibleEnd(buffer) / 2);
+      const from = Math.min(into0 / k, audibleEnd(buffer) / 2);
       src.start(when, from);
       let end = when + (audibleEnd(buffer) - from) / (rate * bendNow);
       // Held past the end of its recording: it loops its steady stretch until it's released
@@ -2029,17 +2061,22 @@ function samplerVoice(
       const soft = raw.createGain();
       const loud = raw.createGain();
       const [a, b] = low >= 0 ? dynamicsMix(dyn!, low, (bank.layers ?? 1) - 1) : blendFor(blend!.x, alike(found.buffer, upper.buffer));
-      soft.gain.value = a;
-      loud.gain.value = b;
+      soft.gain.value = change ? 0 : a;
+      loud.gain.value = change ? 1 : b;
+      if (change) {
+        // (equal power: the two are the same singer, but not in step)
+        soft.gain.setValueCurveAtTime(SLUR_IN, when + SLUR_HOLD, SLUR_CROSS);
+        loud.gain.setValueCurveAtTime(SLUR_OUT, when + SLUR_HOLD, SLUR_CROSS);
+      }
       soft.connect(gain);
       loud.connect(gain);
       // The note's gain is let go with whichever recording runs out last
       let left = 2;
       const done = { disconnect: () => --left === 0 && gain.disconnect() } as unknown as AudioNode;
-      const one = play(main, soft, [soft, done]);
-      const hi = pitched(upper.buffer, upper.interval, frac, need, offset);
+      const one = play(main, soft, [soft, done], change ? Math.max(offset, SLUR_SETTLED) : offset);
+      const hi = pitched(upper.buffer, upper.interval, frac, need, change ? 0 : offset);
       const hiBase = hi.rate;
-      const two = play(hi, loud, [loud, done]);
+      const two = play(hi, loud, [loud, done], change ? 0 : offset);
       // (`played` and `from` count the main copy's own seconds; the louder one's, its own: see bend)
       s = { src: one.src, gain, note, level: v, start: when, until: Math.max(one.end, two.end), base, played: one.from, last: when, rate: base * bendNow, releasedAt: Infinity, looping: one.end === Infinity || two.end === Infinity, buffer: main.buffer, pair: { src: two.src, base: hiBase, soft, loud, low, from: two.from, mainFrom: one.from, looping: two.end === Infinity, mainLooping: one.end === Infinity } };
     } else {
@@ -2048,6 +2085,8 @@ function samplerVoice(
     }
     s.rise = rise;
     // (its key-release sound's take: its turn at the loudness it plays, see releaseSound)
+    // (one played short was let go as it was recorded: no key-release sound on top)
+    if (other && how === 'short' && found === other) s.damped = true;
     const turn = turns?.[low >= 0 ? low : blend ? blend.layer : bank.tops ? loudnessOf(velocity, bank.tops) : 0];
     if (turn !== undefined) s.turn = turn;
     if (vibrato && mode !== 'short' && hold - when >= VIBRATO_SHORTEST) addVibrato(s, note, at, when, mode === 'legato', loudness);
@@ -2185,7 +2224,7 @@ function samplerVoice(
    */
   const releaseSound = (s: Sounding, at: number) => {
     const rel = bank.releases;
-    if (!rel || at >= s.until - 0.05) return;
+    if (!rel || s.damped || at >= s.until - 0.05) return;
     const slot = rel.slots[s.turn !== undefined ? takeOf(s.turn, rel.slots.length) : releaseTurn++ % rel.slots.length];
     const found = slot && nearest(slot, Math.round(midiOfNote(s.note)));
     if (!found) return;
@@ -2308,7 +2347,7 @@ function samplerVoice(
       for (const [i, note] of list.entries()) {
         const at2 = at + spread(note, i);
         const turns = song?.turns?.[notes.indexOf(note)];
-        const s = from ? start(note, at2, velocity, slurSkip, LEGATO_FADE, end, 'legato', 1, turns) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
+        const s = from ? start(note, at2, velocity, slurSkip, LEGATO_FADE, end, 'legato', 1, turns, written(from.note)) : short ? start(note, at2, velocity, bowed.skip, 0.008, end, 'short', 1, turns) : start(note, at2, velocity, 0, 0, end, undefined, 1, turns);
         if (s) releaseAt(s, end);
         // (A wind player's slur changes note at once: no finger slides between them)
         if (s && from && bowed.slide !== false) slide(from, s, at, end);
@@ -2434,6 +2473,16 @@ function samplerVoice(
           const f = nearest(slot, midi);
           if (f) want(f.buffer, f.interval, Infinity);
         }
+        // (and the recordings of short or held notes it can play: see songSamples.ts walkArticulations)
+        for (const [part, plays] of [[bank.short, (n.seconds ?? 0) < 2 * (bank.limits?.below ?? 0)], [bank.long, (n.seconds ?? Infinity) >= (bank.limits?.from ?? Infinity)]] as const) {
+          if (!part || !plays) continue;
+          for (const l of layersInReach(part.tops ?? [1], n)) {
+            for (const slot of part.byLayer?.[l] ?? []) {
+              const f = nearest(slot, midi);
+              if (f && Math.abs(f.interval) <= STRETCH_SEMITONES) want(f.buffer, f.interval, n.seconds ?? Infinity);
+            }
+          }
+        }
       }
       const jobs: Promise<void>[] = [];
       for (const [buffer, row] of needs) {
@@ -2506,9 +2555,36 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return layer(l, turns?.[l]);
   };
   const releaseSlots: Slot[] = [];
+  // The recordings of short, held and slurred notes, each a bank of its own (SampleSource.articulations)
+  const parts = def.samples?.articulations;
+  const partBank = (part: SampleSource | undefined): SlotBank | undefined => {
+    if (!part) return undefined;
+    const tops = part.layers ?? [1];
+    const byLayer: Slot[][] = tops.map(() => []);
+    for (const name of Object.keys(part.samples)) {
+      const [, l = '0', t = '0'] = name.split('|');
+      while (byLayer[Number(l)].length <= Number(t)) byLayer[Number(l)].push(new Map());
+    }
+    const nextTake = tops.map(() => 0);
+    const pickOf = (velocity: number, turns?: readonly number[]) => {
+      const l = loudnessOf(velocity, tops);
+      const turn = turns?.[Math.min(l, turns.length - 1)];
+      return byLayer[l][turn !== undefined ? takeOf(turn, byLayer[l].length) : nextTake[l]++ % byLayer[l].length];
+    };
+    return { slots: byLayer.flat(), byLayer, tops, pick: pickOf };
+  };
+  const short = partBank(parts?.short);
+  const long = partBank(parts?.long);
+  const slur = partBank(parts?.slur);
   const fill = (name: string, buffer: Tone.ToneAudioBuffer) => {
     const audio = buffer.get();
     if (!audio) return;
+    const how = articulationIn(name);
+    if (how) {
+      const [, note, l = '0', t = '0'] = name.split('|');
+      ({ short, long, slur })[how]?.byLayer![Number(l)][Number(t)].set(Math.round(midiOfNote(note)), audio);
+      return;
+    }
     if (name.startsWith('rel|')) {
       const [, note, t = '0'] = name.split('|');
       while (releaseSlots.length <= Number(t)) releaseSlots.push(new Map());
@@ -2538,7 +2614,7 @@ export function createSamplerVoice(key: InstrumentKey, output: Tone.InputNode, e
     return l < 0 ? null : { low: layer(l, turns?.[l]), high: layer(l + 1, turns?.[l + 1]), x: (velocity - (layers[l] - BLEND_ZONE)) / (2 * BLEND_ZONE), layer: l };
   };
   const progress = loading ? { complete: () => isComplete(loading), want: (midi: number, velocity: number, wheel?: number) => wantNote(loading, midi, velocity, wheel) } : {};
-  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(rel ? { releases: { slots: releaseSlots, pianoDamper: rel.pianoDamper, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
+  return samplerVoice({ slots: bank.flat(), pick, byLayer: bank, tops: layers, ...progress, ...(firstSlot ? { fallback: firstSlot } : {}), ...(layers.length > 1 ? { blend } : {}), ...(def.dynamics ? { layer, layers: layers.length } : {}), ...(parts ? { short, long, slur: slur?.byLayer![0], limits: { below: parts.short?.below, from: parts.long?.from } } : {}), ...(rel ? { releases: { slots: releaseSlots, pianoDamper: rel.pianoDamper, db: rel.db, decay: rel.decay } } : {}) }, options, out, attach, extra, chain.onNote, def.taper, expressive ? expressiveFor(def) : null, def.bowed, breathOf(key), isSection(key), def.vibrato, STRUMMED.has(key), feel);
 }
 
 /**

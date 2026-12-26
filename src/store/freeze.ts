@@ -125,7 +125,7 @@ function samplesPrint(key: string): string | undefined {
   if (!source) return undefined;
   let print = sourcePrints.get(source);
   if (!print) {
-    print = hash(JSON.stringify({ ...source, fallbackUrl: undefined, releases: source.releases && { ...source.releases, fallbackUrl: undefined } }));
+    print = hash(JSON.stringify({ ...source, fallbackUrl: undefined, releases: source.releases && { ...source.releases, fallbackUrl: undefined } }, (k, v) => (k === 'fallbackUrl' ? undefined : v)));
     sourcePrints.set(source, print);
   }
   return print;

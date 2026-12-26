@@ -87,8 +87,33 @@ export interface SlotIndex {
   names: Map<number, string>;
 }
 
+/**
+ * The ways of playing a note that have recordings of their own (SampleSource.articulations): cut
+ * short, held long, or slurred from the note before. In a recording's name they come first:
+ * "short|C4|0|1".
+ */
+export const ARTICULATIONS = ['short', 'long', 'slur'] as const;
+export type Articulation = (typeof ARTICULATIONS)[number];
+
+/** The furthest apart (semitones) two slurred notes have a recording of the change between them. */
+export const SLUR_REACH = 12;
+/** Which take of a slur set holds the change that arrives from `interval` semitones away (below: negative). */
+export const slurTake = (interval: number) => interval + SLUR_REACH;
+
+/** Which recordings a note `seconds` long plays: the short or the held ones where there are some for it, else (undefined) the ordinary ones. */
+export function articulationFor(seconds: number, limits: { below?: number; from?: number }): 'short' | 'long' | undefined {
+  if (limits.below !== undefined && seconds < limits.below) return 'short';
+  if (limits.from !== undefined && Number.isFinite(seconds) && seconds >= limits.from) return 'long';
+  return undefined;
+}
+
+/** What indexRecordings needs to know of an instrument's articulations: their loudnesses, and the note lengths they're for. */
+export type ArticulationSpecs = Partial<Record<Articulation, { layers?: number[]; below?: number; from?: number }>>;
+
 /** An instrument's recordings, indexed for neededSamples, slot by slot as the sampler holds them. */
 export interface RecordingIndex {
+  /** The recordings of notes played short, long or slurred, if it has any, each with the note lengths they're for */
+  articulations?: Partial<Record<Articulation, { index: RecordingIndex; below?: number; from?: number }>>;
   /** By loudness, then take */
   layers: SlotIndex[][];
   /** Release sounds by take */
@@ -105,10 +130,16 @@ export const quickLayer = (count: number) => Math.min(count - 1, Math.floor(coun
 const slot = (): SlotIndex => ({ midis: [], names: new Map() });
 
 /** Index an instrument's sample names (`midiOf` reads a note name). */
-export function indexRecordings(names: string[], midiOf: (note: string) => number, tops: number[] = [1]): RecordingIndex {
+export function indexRecordings(names: string[], midiOf: (note: string) => number, tops: number[] = [1], specs?: ArticulationSpecs): RecordingIndex {
+  const own: Partial<Record<Articulation, string[]>> = {};
   const layers: SlotIndex[][] = tops.map(() => []);
   const releases: SlotIndex[] = [];
   for (const name of names) {
+    const how = articulationIn(name);
+    if (how) {
+      (own[how] ??= []).push(name);
+      continue;
+    }
     const p = parseSampleName(name);
     const midi = Math.round(midiOf(p.note));
     if (p.release) {
@@ -122,8 +153,19 @@ export function indexRecordings(names: string[], midiOf: (note: string) => numbe
     takes[p.take].names.set(midi, name);
   }
   for (const s of [...layers.flat(), ...releases]) s.midis = [...s.names.keys()].sort((a, b) => a - b);
-  return { layers, releases, tops, quick: quickLayer(tops.length) };
+  const index: RecordingIndex = { layers, releases, tops, quick: quickLayer(tops.length) };
+  for (const [how, theirs] of Object.entries(own) as Array<[Articulation, string[]]>) {
+    const spec = specs?.[how];
+    // (indexed as an instrument of their own, then given back their full names)
+    const sub = indexRecordings(theirs.map((n) => n.slice(how.length + 1)), midiOf, spec?.layers ?? [1]);
+    for (const s of sub.layers.flat()) for (const [m, n] of s.names) s.names.set(m, `${how}|${n}`);
+    (index.articulations ??= {})[how] = { index: sub, below: spec?.below, from: spec?.from };
+  }
+  return index;
 }
+
+/** Which articulation's a recording is, by its name, if it's one (see ARTICULATIONS). */
+export const articulationIn = (name: string): Articulation | undefined => ARTICULATIONS.find((a) => name.startsWith(`${a}|`));
 
 /**
  * The recordings `notes` need, by name. `wheel` is the span of a mod wheel lane's values, for an
@@ -182,6 +224,33 @@ function walkNotes(index: RecordingIndex, notes: SongNote[], wheel: [number, num
       }
     }
     for (const r of index.releases) take(r, note.midi, false);
+  }
+  walkArticulations(index, notes, take);
+}
+
+/**
+ * The recordings of short, held and slurred notes that `notes` can play (on top of the ordinary
+ * ones, which a note falls back on). A note's length is the longest it can be, so a short set is
+ * counted for notes up to twice its limit, and every set for a note whose length isn't known; a
+ * change between two notes for every pair of the notes' pitches it has.
+ */
+function walkArticulations(index: RecordingIndex, notes: SongNote[], take: (s: SlotIndex, midi: number, neighbour: boolean) => number | undefined): void {
+  const { short, long, slur } = index.articulations ?? {};
+  for (const [part, plays] of [
+    [short, (s?: number) => s === undefined || s < 2 * (short?.below ?? 0)],
+    [long, (s?: number) => s === undefined || s >= (long?.from ?? 0)],
+  ] as const) {
+    if (!part) continue;
+    const theirs = notes.filter((n) => plays(n.seconds));
+    if (theirs.length) walkNotes(part.index, theirs, null, take);
+  }
+  if (!slur) return;
+  const midis = new Set(notes.map((n) => n.midi));
+  for (const to of midis) {
+    for (const from of midis) {
+      const s = from === to || Math.abs(from - to) > SLUR_REACH ? undefined : slur.index.layers[0]?.[slurTake(from - to)];
+      if (s?.names.has(to)) take(s, to, false);
+    }
   }
 }
 

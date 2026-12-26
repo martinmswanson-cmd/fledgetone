@@ -134,9 +134,8 @@ export async function recordingBytes(source: Pick<SampleSource, 'baseUrl' | 'fal
 /** Every recording any instrument plays, once each, and the plugins' files. */
 function everyRecording(): Array<{ key: string; version: string; addresses: string[] }> {
   const seen = new Map<string, { key: string; version: string; addresses: string[] }>();
-  for (const def of Object.values(INSTRUMENTS)) {
-    const source = def.samples;
-    if (!source) continue;
+  // (each instrument's recordings, and those of its short, held and slurred notes)
+  for (const source of Object.values(INSTRUMENTS).flatMap((def) => (def.samples ? [def.samples, ...Object.values(def.samples.articulations ?? {})] : []))) {
     for (const file of Object.values(source.samples)) {
       const addresses = addressesOf(source, file);
       if (!seen.has(addresses[0])) seen.set(addresses[0], { key: addresses[0], version: source.version ?? '', addresses });

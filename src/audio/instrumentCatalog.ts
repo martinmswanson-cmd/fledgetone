@@ -175,6 +175,15 @@ export interface SampleSource {
   /** Sounds the instrument makes as a key is let go, played when a note is released early (see ReleaseSounds) */
   releases?: ReleaseSounds;
   /**
+   * Recordings of the player playing a note another way, used in place of `samples` where one
+   * fits: `short`, notes shorter than `below` seconds (a staccato, a damped string); `long`, notes
+   * held at least `from` seconds (a held note played with vibrato); `slur`, the change to a note
+   * from the one before it, still held (its takes are the intervals: see songSamples.ts slurTake),
+   * the note's own recording carrying on after it. Each has its own loudnesses, loops and levels.
+   * A note played by hand, whose length isn't known yet, plays `samples`.
+   */
+  articulations?: { short?: SampleSource & { below: number }; long?: SampleSource & { from: number }; slur?: SampleSource };
+  /**
    * Recordings of each note played at several loudnesses, softest first: the highest velocity
    * (0..1) each plays up to (the last is 1). Their names in `samples` are `note|layer|take`; a
    * note's takes at one loudness play in turn (round robin), so a repeated note never sounds

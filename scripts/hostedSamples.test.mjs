@@ -45,6 +45,13 @@ test('every hosted recording an instrument plays is in public/', () => {
       assert.ok(existsSync(join(PUBLIC, baseUrl, file)), `${def.key}: ${baseUrl}${file} is missing`);
       used.add(baseUrl + file);
     }
+    // and those of its short, held and slurred notes
+    for (const part of Object.values(def.samples.articulations ?? {})) {
+      for (const file of Object.values(part.samples)) {
+        assert.ok(existsSync(join(PUBLIC, part.baseUrl, file)), `${def.key}: ${part.baseUrl}${file} is missing`);
+        used.add(part.baseUrl + file);
+      }
+    }
     // and its release sounds
     const rel = def.samples.releases;
     for (const file of Object.values(rel?.samples ?? {})) {

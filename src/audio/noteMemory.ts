@@ -97,7 +97,7 @@ export function playsTakesInTurn(key: InstrumentKey): boolean {
   let known = takesMemo.get(key);
   if (known === undefined) {
     const samples = INSTRUMENTS[key]?.samples;
-    known = !!samples && (Object.keys(samples.samples).some((n) => takeOf(n, 2) > 0) || Object.keys(samples.releases?.samples ?? {}).some((n) => takeOf(n, 1) > 0));
+    known = !!samples && ([samples, samples.articulations?.short, samples.articulations?.long].some((s) => s && Object.keys(s.samples).some((n) => takeOf(n, 2) > 0)) || Object.keys(samples.releases?.samples ?? {}).some((n) => takeOf(n, 1) > 0));
     takesMemo.set(key, known);
   }
   return known;

@@ -8,6 +8,7 @@
 import { HOSTED_SETS } from '../hostedSets';
 import type { SampleSource } from '../instrumentCatalog';
 import { RING_MOST } from './recordingMaths';
+import { articulationIn } from './songSamples';
 
 /** A hosted file's set (the folder under fledgetone-samples/), from its address. */
 const folderOf = (url: string) => /^fledgetone-samples\/([^/]+)\//.exec(url)?.[1];
@@ -40,7 +41,14 @@ export const DECODED_PER_FILE_BYTE = 48;
 const lengthenedBytes = (source: Pick<SampleSource, 'ringOn' | 'sustain'>) =>
   source.ringOn || source.sustain ? Math.max(source.ringOn ? RING_MOST : 0, source.sustain?.hold ?? 0) * 48000 * 4 * 2 : 0;
 
-type Sized = Pick<SampleSource, 'baseUrl' | 'samples' | 'releases' | 'ringOn' | 'sustain' | 'held'>;
+type Sized = Pick<SampleSource, 'baseUrl' | 'samples' | 'releases' | 'ringOn' | 'sustain' | 'held' | 'articulations'>;
+
+/** The source of one of an instrument's articulations (SampleSource.articulations) and the recording's name in it, for a name that is one's ("short|C4|0|1"). */
+function articulated(source: Pick<SampleSource, 'articulations'>, name: string): [SampleSource, string] | undefined {
+  const how = articulationIn(name);
+  const part = how && source.articulations?.[how];
+  return part ? [part, name.slice(how.length + 1)] : undefined;
+}
 
 /**
  * How long a hosted recording is once it's lengthened from its held part as it loads (seconds:
@@ -50,7 +58,9 @@ type Sized = Pick<SampleSource, 'baseUrl' | 'samples' | 'releases' | 'ringOn' | 
 export const heldSeconds = ([from, to]: [number, number]): number => Math.max(6, to + (to - from) + 0.4);
 
 /** About how many bytes one of `source`'s recordings' files has (a note "<note>|<layer>|<take>", or a release sound "rel|<note>|<take>"). */
-export function fileBytesOf(source: Pick<SampleSource, 'baseUrl' | 'samples' | 'releases'>, name: string): number {
+export function fileBytesOf(source: Pick<SampleSource, 'baseUrl' | 'samples' | 'releases' | 'articulations'>, name: string): number {
+  const part = articulated(source, name);
+  if (part) return fileBytesOf(...part);
   const release = name.startsWith('rel|');
   const url = release ? `${source.releases?.baseUrl ?? ''}${source.releases?.samples[name.slice(4)] ?? ''}` : `${source.baseUrl}${source.samples[name] ?? ''}`;
   const folder = folderOf(url);
@@ -84,6 +94,8 @@ function fileSeconds(folder: string, url: string): number | undefined {
  * C4), a pizzicato's twice, so a few low notes' would come in under.
  */
 export function decodedOf(source: Sized, name: string): number {
+  const part = articulated(source, name);
+  if (part) return decodedOf(...part);
   const release = name.startsWith('rel|');
   const url = release ? `${source.releases?.baseUrl ?? ''}${source.releases?.samples[name.slice(4)] ?? ''}` : `${source.baseUrl}${source.samples[name] ?? ''}`;
   const folder = folderOf(url);
@@ -139,5 +151,7 @@ export function setDecodedBytes(source: Sized): number {
   }
   let bytes = 0;
   for (const [folder, part] of parts) bytes += part.files >= fileCount(folder) && !source.held ? HOSTED_SETS[folder].audio * 48000 * 4 : part.bytes;
+  // (and its short, held and slurred notes')
+  for (const part of Object.values(source.articulations ?? {})) bytes += setDecodedBytes(part);
   return bytes;
 }
