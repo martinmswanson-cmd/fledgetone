@@ -81,3 +81,27 @@ test('a note held on the solo violin, viola or cello keeps sounding', { skip, ti
       });
   });
 });
+
+test('the worst recording of each other instrument whose repeats sagged holds too', { skip, timeout: 240_000 }, async () => {
+  // (8 to 9 dB down each time round, and the psaltery all but silent after 2 s)
+  await withRenderer({ samples: join(ROOT, 'public/fledgetone-samples'), offline: true }, async (session) => {
+    for (const [key, note] of [['realContrabass', 'C4'], ['realBassClarinet', 'D4'], ['realBowedPsaltery', 'A#5']]) {
+      const [levels] = await held(session, key, [[note, 0.2]]);
+      const on = levels.slice(4);
+      const low = Math.min(...on) - middle(on);
+      assert.ok(low > -3, `${key} ${note} sags ${(-low).toFixed(1)} dB: ${levels.map((v) => v.toFixed(0)).join(' ')}`);
+    }
+  });
+});
+
+test('a low cello note held on does not sag each time its recording repeats', { skip, timeout: 300_000 }, async () => {
+  // (the bow lifting at the end of the stroke was part of what repeated: 7 to 11 dB down for 0.2 s, every 3 s)
+  await withRenderer({ samples: join(ROOT, 'public/fledgetone-samples'), offline: true }, async (session) => {
+    const notes = [['F2', 0.2], ['F#2', 0.5], ['A2', 0.5], ['F3', 0.2]];
+    (await held(session, 'realSoloCello', notes)).forEach((levels, i) => {
+      const on = levels.slice(8);
+      const low = Math.min(...on) - middle(on);
+      assert.ok(low > -3, `${notes[i][0]} sags ${(-low).toFixed(1)} dB: ${levels.map((v) => v.toFixed(0)).join(' ')}`);
+    });
+  });
+});
