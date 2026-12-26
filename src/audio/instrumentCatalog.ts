@@ -903,7 +903,8 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
       articulations: { short: { ...real('solo-voice-short', 0.15), below: 0.24 }, slur: real('solo-voice-slur', 0.35) },
     }, gain: 3.2, bowed: { skip: 0, attack: 0.14, slide: false }, vibrato: { cents: 13, hz: 5.2 }, dynamics: true,
   },
-  // Vocal chops (scripts/vocal-chops/build.py): short sung and spoken syllables, each tuned onto
+  // Vocal chops (scripts/vocal-chops/build.py; the airy and soul ones made again by
+  // scripts/real-samples/remake/chops.py): short sung and spoken syllables, each tuned onto
   // its key (moved there with its vowel kept), a different syllable every other key so a tune
   // played up and down them comes out as a chopped vocal hook. One-shots: a short release; 2 dB up,
   // level with the Solo Voice (their peaks stay under the Choir's).
@@ -913,7 +914,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realChopsSoul: {
     key: 'realChopsSoul', name: 'Soul Vocal Chops (Real)', blurb: 'A man singing short "ah"s, tuned: deep house and soulful hooks', color: '#f472b6', category: 'Choir & Voices', kind: 'sampled', range: realRange('chops-soul', 1),
-    samples: real('chops-soul', 0.15), gain: 2,
+    samples: real('chops-soul', 0.15), gain: 0.4,
   },
   realChopsShout: {
     key: 'realChopsShout', name: 'Shout Vocal Chops (Real)', blurb: 'Called-out "hey", "go" and "yeah", tuned: drops and hype hooks', color: '#ec4899', category: 'Choir & Voices', kind: 'sampled', range: realRange('chops-shout', 1),
