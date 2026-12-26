@@ -909,7 +909,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   // level with the Solo Voice (their peaks stay under the Choir's).
   realChopsAiry: {
     key: 'realChopsAiry', name: 'Airy Vocal Chops (Real)', blurb: 'Breathy "ah", "mm" and "la" syllables, tuned: pop and future bass hooks', color: '#f9a8d4', category: 'Choir & Voices', kind: 'sampled', range: realRange('chops-airy', 1),
-    samples: real('chops-airy', 0.15), gain: 2,
+    samples: real('chops-airy', 0.15), gain: 1.2,
   },
   realChopsSoul: {
     key: 'realChopsSoul', name: 'Soul Vocal Chops (Real)', blurb: 'A man singing short "ah"s, tuned: deep house and soulful hooks', color: '#f472b6', category: 'Choir & Voices', kind: 'sampled', range: realRange('chops-soul', 1),
