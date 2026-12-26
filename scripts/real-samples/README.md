@@ -61,13 +61,22 @@ All public domain (CC0, The Unlicense) or free to redistribute (with credit: CC 
 - [VocalSet](https://zenodo.org/records/1193957) by Julia Wilkins, Prem Seetharaman, Alison Wahl
   and Bryan Pardo (CC BY 4.0; credited): the two choirs, made by `vocalset.py` from its 20 singers'
   held "a" and "u" vowels (soft, straight and loud), each moved onto the choir's notes.
-- The vocal chops (`chops-airy`, `chops-soul`, `chops-shout`) are made by
+- The vocal chops (`chops-airy`, `chops-soul`, `chops-shout`) were first made by
   `scripts/vocal-chops/build.py` instead (it lists each recording, its maker and page): CC0
   voices cut into syllables, tuned onto the keys with the WORLD vocoder; it updates
   `hostedSets.ts` through `convert.py`'s `write_index`.
 - The electric guitars' release sounds (the strings damped as a note is let go) are the
   [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars)
   library's own (`Samples/black/rel`, `Samples/green/rel`; CC0, as the rest of it).
+
+Fourteen instruments were made again in December 2026 by the scripts in `remake/`, from the same
+libraries unless said: the electric and upright basses (`basses.py`), the guitars' short notes
+(`guitar_short.py`), contrabass and bass clarinet (`held_iowa.py`), bowed psaltery (`psaltery.py`),
+banjo (`banjo.py`), harmonica (`harmonica.py`, adding VCSL's harmonica in F), solo voice
+(`solo_voice.py`), choirs (`choir.py`) and the airy and soul chops (`chops.py`; the airy ones add
+the "Air" recordings of [OddVoices](https://gitlab.com/oddvoices/oddvoices) by Nathan Ho, CC0, fetched by `oddvoices.py`). Each
+script's first lines say what it takes. For these sets they replace the steps below and
+`vocalset.py`. `remake/put_back.py` brings any of them back as it was.
 
 Also looked at, for strings: [FreePats](https://freepats.zenvoid.org/) has no bowed strings (its
 only orchestral string set is a harp).
