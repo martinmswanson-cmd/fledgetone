@@ -175,6 +175,12 @@ export interface SampleSource {
   /** Sounds the instrument makes as a key is let go, played when a note is released early (see ReleaseSounds) */
   releases?: ReleaseSounds;
   /**
+   * A velocity near a loudness boundary plays the nearer recording alone, rather than the two either
+   * side mixed: two held recordings of one note drift in and out of step, and mixed they swell and
+   * sink by several dB as the note is held. (The mod wheel still moves between them.)
+   */
+  apart?: boolean;
+  /**
    * Recordings of the player playing a note another way, used in place of `samples` where one
    * fits: `short`, notes shorter than `below` seconds (a staccato, a damped string); `long`, notes
    * held at least `from` seconds (a held note played with vibrato); `slur`, the change to a note
@@ -753,7 +759,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realBassClarinet: {
     key: 'realBassClarinet', name: 'Bass Clarinet (Real)', blurb: 'A recorded bass clarinet, every note at three loudnesses: dark, woody, suspense', color: '#16a34a', category: 'Orchestra', kind: 'sampled', range: realRange('bass-clarinet'),
-    samples: real('bass-clarinet', 0.3), gain: 11.2, room: -10, dynamics: true,
+    samples: { ...real('bass-clarinet', 0.3), apart: true }, gain: 11.2, room: -10, dynamics: true,
   },
   realBassTrombone: {
     key: 'realBassTrombone', name: 'Bass Trombone (Real)', blurb: 'A recorded bass trombone, every note at three loudnesses: deep, heavy brass', color: '#b45309', category: 'Orchestra', kind: 'sampled', range: realRange('bass-trombone'),
