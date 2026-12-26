@@ -61,6 +61,11 @@ steel-guitar:
   the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
+erhu, erhu-short:
+  Erhu from aliexpress-erhu (https://github.com/sfzinstruments/aliexpress-erhu) by the
+  sfzinstruments project (converted to MP3, hosted with the app)
+  Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
+
 banjo:
   Banjo from ganjo (https://github.com/sfzinstruments/ganjo) by itsclipping (converted to MP3,
   hosted with the app)

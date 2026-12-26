@@ -82,6 +82,11 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
+    prefixes: [`${HOSTED}erhu/`, `${HOSTED}erhu-short/`],
+    samples: 'Erhu from [aliexpress-erhu](https://github.com/sfzinstruments/aliexpress-erhu) by the sfzinstruments project (converted to MP3, hosted with the app)',
+    licence: CC0,
+  },
+  {
     prefixes: [`${HOSTED}banjo/`],
     samples: 'Banjo from [ganjo](https://github.com/sfzinstruments/ganjo) by itsclipping (converted to MP3, hosted with the app)',
     licence: CC0,

@@ -39,7 +39,7 @@ export const INSTRUMENT_KEYS = [
   'realNylonGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
   'realFolkHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
-  'realSoftPiano', 'realSteelGuitar',
+  'realSoftPiano', 'realSteelGuitar', 'realErhu',
   // phase 3 additions
   'drumMachine', 'taiko',
   'subBass', 'bass808', 'bassGuitar',
@@ -722,6 +722,10 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realSteelGuitar: {
     key: 'realSteelGuitar', name: 'Steel-String Guitar (Real)', blurb: 'A recorded steel-string acoustic at three strengths: picking, strumming, songs', color: '#d97706', category: 'Guitars & Strings', kind: 'sampled', range: [40, 86],
     samples: real('steel-guitar', 0.3), gain: 6.7, taper: [64, 2],
+  },
+  realErhu: {
+    key: 'realErhu', name: 'Erhu (Real)', blurb: 'A recorded erhu, long bows and short strokes: plaintive, close, singing', color: '#e11d48', category: 'World', kind: 'sampled', range: [60, 84],
+    samples: { ...real('erhu', 0.2), articulations: { short: { ...real('erhu-short', 0.12), below: 0.22 } } }, gain: 7, bowed: { skip: 0.04, solo: true, attack: 0.2, slide: 'light' }, vibrato: { cents: 16, hz: 5.6 }, dynamics: true,
   },
   realGrandPiano: {
     key: 'realGrandPiano', name: 'Concert Grand (Real)', blurb: 'A recorded concert grand at four loudnesses: soft and warm to bright and hard', color: '#f8fafc', category: 'Keys & Synths', kind: 'sampled', range: realRange('grand-piano'),
