@@ -106,8 +106,9 @@ def sing_true(y, midi, lo, hi, begin, full, hop=0.005):
     """
     `y` brought onto `midi` as it goes: not at all before `begin` seconds, all the way from `full`
     on (its drift, slower than vibrato, taken out). None where its pitch there can't be told.
+    One channel, or (channels, samples) moved together.
     """
-    f = sung_pitch(y, lo, hi, hop)
+    f = sung_pitch(y if y.ndim == 1 else mono(y), lo, hi, hop)
     off = np.where(f > 0, 69 + 12 * np.log2(np.maximum(f, 1) / 440) - midi, np.nan)
     t = np.arange(len(f)) * hop + 1.5 / lo
     late = t >= begin
@@ -117,8 +118,8 @@ def sing_true(y, midi, lo, hi, begin, full, hop=0.005):
     off = np.interp(np.arange(len(off)), np.where(ok)[0], off[ok])
     w = 12
     off = np.array([np.median(off[max(0, i - w): i + w + 1]) for i in range(len(off))])
-    n = np.arange(len(y))
+    n = np.arange(y.shape[-1])
     move = np.interp(n / SR, t, off) * np.clip((n / SR - begin) / (full - begin), 0, 1)
     at = np.concatenate([[0], np.cumsum(2 ** (-move / 12))[:-1]])
-    at = at[at < len(y) - 1]
-    return np.interp(at, n, y)
+    at = at[at < len(n) - 1]
+    return np.interp(at, n, y) if y.ndim == 1 else np.stack([np.interp(at, n, c) for c in y])

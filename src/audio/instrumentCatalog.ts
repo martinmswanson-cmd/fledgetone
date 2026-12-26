@@ -39,6 +39,7 @@ export const INSTRUMENT_KEYS = [
   'realNylonGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
   'realFolkHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
+  'realSoftPiano',
   // phase 3 additions
   'drumMachine', 'taiko',
   'subBass', 'bass808', 'bassGuitar',
@@ -712,6 +713,11 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realTuba: {
     key: 'realTuba', name: 'Tuba (Real)', blurb: 'A recorded tuba, every note at three loudnesses: a deep brass floor', color: '#92400e', category: 'Orchestra', kind: 'sampled', range: realRange('tuba-iowa'),
     samples: real('tuba-iowa', 0.4), gain: -3.5, room: -10, dynamics: true,
+  },
+  // The overhaul's new instruments (listening pending)
+  realSoftPiano: {
+    key: 'realSoftPiano', name: 'Soft Piano (Real)', blurb: 'A worn grand played very quietly with the soft pedal down: intimate, close, film', color: '#e2e8f0', category: 'Keys & Synths', kind: 'sampled', range: realRange('soft-piano'),
+    samples: real('soft-piano', 0.5), gain: -8.5,
   },
   realGrandPiano: {
     key: 'realGrandPiano', name: 'Concert Grand (Real)', blurb: 'A recorded concert grand at four loudnesses: soft and warm to bright and hard', color: '#f8fafc', category: 'Keys & Synths', kind: 'sampled', range: realRange('grand-piano'),

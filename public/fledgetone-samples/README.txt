@@ -50,6 +50,11 @@ electric-piano:
   Sullivan (converted to MP3, hosted with the app)
   Licence: CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
 
+soft-piano:
+  Soft piano from Osiris Piano (https://github.com/sfzinstruments/Osiris_Piano) by Versilian Studios
+  and Karoryfer Lecolds (converted to MP3, hosted with the app)
+  Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
+
 banjo:
   Banjo from ganjo (https://github.com/sfzinstruments/ganjo) by itsclipping (converted to MP3,
   hosted with the app)

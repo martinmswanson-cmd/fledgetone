@@ -72,6 +72,11 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC_BY,
   },
   {
+    prefixes: [`${HOSTED}soft-piano/`],
+    samples: 'Soft piano from [Osiris Piano](https://github.com/sfzinstruments/Osiris_Piano) by Versilian Studios and Karoryfer Lecolds (converted to MP3, hosted with the app)',
+    licence: CC0,
+  },
+  {
     prefixes: [`${HOSTED}banjo/`],
     samples: 'Banjo from [ganjo](https://github.com/sfzinstruments/ganjo) by itsclipping (converted to MP3, hosted with the app)',
     licence: CC0,
