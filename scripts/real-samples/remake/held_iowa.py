@@ -11,7 +11,7 @@ from convert import flatten_drift
 
 ROOT, DL, SET = sys.argv[1:4]
 #: seconds kept; how long after the start the steady part begins; the slope kept of the levels' curve
-KEEP, START, TILT = {'bass-clarinet': (5.0, 0.25, 1.0), 'contrabass': (5.5, 0.6, 1.0)}[SET]
+KEEP, START, TILT = {'bass-clarinet': (5.0, 0.25, 1.0), 'contrabass': (5.5, 0.3, 1.0)}[SET]
 files = json.load(open(os.path.join(DL, SET, 'plan.json')))['files']
 heard = read_all([os.path.join(DL, SET, f['file']) for f in files])
 
@@ -20,8 +20,9 @@ def one(f):
     x = heard[os.path.join(DL, SET, f['file'])]
     midi, layer = f['nominal'], f['layer']
     x = x[:, start_of(mono(x)):]
+    x, _ = prompt(x)
     a, b = steady_span(x, START)
-    if b - a < 0.8 * SR:
+    if b - a < 0.6 * SR:
         return (midi, layer), None
     x, cents = tuned(x, midi, most=70, a=a / SR, b=b / SR)
     a, b = steady_span(x, START)
@@ -37,7 +38,7 @@ with ThreadPoolExecutor(6) as ex:
 notes = sorted({m for m, _ in made})
 print('left out:', ' '.join(f"{f['nominal']}/{f['layer']}" for f in files if (f['nominal'], f['layer']) not in made))
 print(f"tuned by {min(v[2] for v in made.values()):+.0f} to {max(v[2] for v in made.values()):+.0f} cents; steady parts {min(v[3] for v in made.values()):.1f} to {max(v[3] for v in made.values()):.1f} s")
-WINDOW = (0.05, 1.5)
+WINDOW = (0.1, 1.2)
 lv = {k: loudness(v[0], WINDOW) for k, v in made.items()}
 # A note without its loudest recording: as much under the curve as its others are
 gap = {l: float(np.median([lv[(m, 2)] - lv[(m, l)] for m in notes if (m, 2) in lv and (m, l) in lv])) for l in range(3)}

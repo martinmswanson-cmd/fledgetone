@@ -308,6 +308,19 @@ def steady_span(x, start=0.3, end=0.1, drop=5.0):
     return on[0] * h + int(start * SR), on[-1] * h - int(end * SR)
 
 
+def prompt(x, within=0.14, under=9.0, fade=0.03):
+    """A held note that takes longer than `within` seconds to come near its loudness (`under` dB below), started later into itself so that it takes that long: neighbouring notes speak alike."""
+    e, h = envelope(mono(x), 0.01)
+    loud = np.median(e[e > e.max() - 12])
+    there = int(np.argmax(e > loud - under)) * h
+    cut = there - int(within * SR)
+    if cut <= 0:
+        return x, 0.0
+    y = x[:, cut:].copy()
+    y[:, : int(fade * SR)] *= np.sin(np.linspace(0, np.pi / 2, int(fade * SR))) ** 2
+    return y, cut / SR
+
+
 # ---- writing a set ----
 
 def write_set(root, folder, sounds, loops=None, shared=None, fade=0.03, peak=0.89, gain=None):
