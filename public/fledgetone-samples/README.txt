@@ -13,9 +13,10 @@ bassoon, cello-spiccato, cello-sustain, chapel-organ, clarinet, flute-staccato, 
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
 balafon, bowed-psaltery, bowed-psaltery-release, bowed-psaltery-short, concert-bass-drum,
-  didgeridoo, folk-harp, glass-harp, gong, hand-chimes, harmonica, harpsichord, harpsichord-release,
-  kalimba, mbira, ocarina, old-upright, piano-release, recorder, studio-grand, tenor-sax, timpani,
-  tubular-bells, vibraphone, zither:
+  didgeridoo, folk-harp, glass-harp, gong, hand-chimes, harmonica, harmonica-long,
+  harmonica-release, harmonica-short, harpsichord, harpsichord-release, kalimba, mbira, ocarina,
+  old-upright, piano-release, recorder, studio-grand, tenor-sax, timpani, tubular-bells, vibraphone,
+  zither:
   Timpani, tubular bells, vibraphone, harpsichord, kalimba, tenor saxophone, harmonica, ocarina,
   zither (dan tranh), concert bass drum, baroque recorders, a grand and an upright piano, a folk
   harp, wine glasses, a mbira, a balafon, a bowed psaltery, hand chimes, a gong, a didgeridoo, and

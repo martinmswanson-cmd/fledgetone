@@ -886,7 +886,10 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realHarmonica: {
     key: 'realHarmonica', name: 'Harmonica (Real)', blurb: 'A recorded harmonica: blues, folk, lonesome', color: '#64748b', category: 'World', kind: 'sampled', range: [58, 96],
-    samples: real('harmonica', 0.3), gain: 6.5, taper: [80, 6], dynamics: true,
+    samples: {
+      ...real('harmonica', 0.2), apart: true, releases: releasesOf('harmonica-release', -8),
+      articulations: { short: { ...real('harmonica-short', 0.15), below: 0.2 }, long: { ...real('harmonica-long', 0.2), from: 0.8 } },
+    }, gain: 9.8, taper: [80, 6], dynamics: true,
   },
   realOcarina: {
     key: 'realOcarina', name: 'Ocarina (Real)', blurb: 'A recorded clay ocarina: pure, round, adventurous', color: '#a3e635', category: 'World', kind: 'sampled', range: [67, 88],
