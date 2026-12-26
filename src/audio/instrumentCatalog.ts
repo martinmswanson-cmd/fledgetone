@@ -901,7 +901,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realChoir: {
     key: 'realChoir', name: 'Choir (Real)', blurb: 'Recorded singers, men and women, holding "aah" together: sacred, epic, angelic', color: '#fef3c7', category: 'Choir & Voices', kind: 'sampled', range: realRange('choir'),
-    samples: { ...real('choir', 1.2), tune: CHOIR_LOUD_TUNE.choir }, gain: 4.3, dynamics: true,
+    samples: real('choir', 1.2), gain: 4.3, dynamics: true,
   },
   realChoirOoh: {
     key: 'realChoirOoh', name: 'Choir "Ooh" (Real)', blurb: 'Recorded singers, men and women, on a soft "ooh": pads, lullabies, film scores', color: '#fde68a', category: 'Choir & Voices', kind: 'sampled', range: realRange('choir-ooh'),
