@@ -87,6 +87,19 @@ def tuned(x, midi, most=60, **how):
     return (each(x, lambda ch: retune(ch, c)) if 1 < abs(c) < most else x), c
 
 
+def repitch(x, semitones):
+    """`x` played `semitones` higher (and as much faster), its spectrum kept exactly."""
+    n = x.shape[1]
+    pad = np.pad(x, ((0, 0), (0, int(0.1 * SR))))
+    size = 1 << math.ceil(math.log2(pad.shape[1]))
+    spec = np.fft.rfft(pad, size, axis=1)
+    out = 2 * round(size / 2 ** (semitones / 12) / 2)
+    keep = min(spec.shape[1], out // 2 + 1)
+    y = np.zeros((x.shape[0], out // 2 + 1), complex)
+    y[:, :keep] = spec[:, :keep]
+    return np.fft.irfft(y, out, axis=1)[:, : int(n * out / size)] * out / size
+
+
 # ---- noise in a decay ----
 
 def quiet_decay(x, above=600, after=0.25, room=3.0):

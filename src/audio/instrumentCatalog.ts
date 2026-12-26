@@ -188,7 +188,7 @@ export interface SampleSource {
    * the note's own recording carrying on after it. Each has its own loudnesses, loops and levels.
    * A note played by hand, whose length isn't known yet, plays `samples`.
    */
-  articulations?: { short?: SampleSource & { below: number }; long?: SampleSource & { from: number }; slur?: SampleSource };
+  articulations?: { short?: SampleSource & { below: number; rings?: number }; long?: SampleSource & { from: number }; slur?: SampleSource };
   /**
    * Recordings of each note played at several loudnesses, softest first: the highest velocity
    * (0..1) each plays up to (the last is 1). Their names in `samples` are `note|layer|take`; a
@@ -783,7 +783,10 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realBowedPsaltery: {
     key: 'realBowedPsaltery', name: 'Bowed Psaltery (Real)', blurb: 'A recorded bowed psaltery: a sweet, glassy bowed tone, medieval and haunting', color: '#e879f9', category: 'World', kind: 'sampled', range: realRange('bowed-psaltery', 2),
-    samples: real('bowed-psaltery', 0.6), gain: 7,
+    samples: {
+      ...real('bowed-psaltery', 0.5), apart: true, releases: releasesOf('bowed-psaltery-release', -23),
+      articulations: { short: { ...real('bowed-psaltery-short', 0.5), below: 0.35, rings: 1.6 } },
+    }, gain: 1.5,
   },
   realHandChimes: {
     key: 'realHandChimes', name: 'Hand Chimes (Real)', blurb: 'Recorded hand chimes: pure, soft bells that ring on, for carols and calm', color: '#e2e8f0', category: 'Mallets & Bells', kind: 'sampled', range: realRange('hand-chimes'),
