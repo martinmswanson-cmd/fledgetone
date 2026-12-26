@@ -2070,9 +2070,9 @@ function samplerVoice(
     if (upper) {
       const soft = raw.createGain();
       const loud = raw.createGain();
-      const [a, b] = low >= 0 ? dynamicsMix(dyn!, low, (bank.layers ?? 1) - 1) : blendFor(blend!.x, alike(found.buffer, upper.buffer));
-      soft.gain.value = change ? 0 : a;
-      loud.gain.value = change ? 1 : b;
+      const [a, b] = change ? [0, 1] : low >= 0 ? dynamicsMix(dyn!, low, (bank.layers ?? 1) - 1) : blendFor(blend!.x, alike(found.buffer, upper.buffer));
+      soft.gain.value = a;
+      loud.gain.value = b;
       if (change) {
         // (equal power: the two are the same singer, but not in step)
         soft.gain.setValueCurveAtTime(SLUR_IN, when + SLUR_HOLD, SLUR_CROSS);
