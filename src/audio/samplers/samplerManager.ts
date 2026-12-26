@@ -1573,6 +1573,8 @@ const PORTAMENTO_MAX = 0.12;
 const LEGATO_FADE = 0.05;
 /** How fast a note let go for a newer one fades (time constant, s: gone in about 50 ms). */
 const STEAL_TC = 0.01;
+/** A piano's string struck again while it still rings: the old sound gives way to the new over this time constant (s) */
+const RESTRIKE_TC = 0.04;
 /**
  * A held bowed note's swell in (InstrumentDef.bowed.attack): `most` seconds at the softest, a few
  * hundredths at full loudness (0..1: the velocity, or the mod wheel's dynamics), on a curve that
@@ -1851,15 +1853,15 @@ function samplerVoice(
     for (const [t, cents] of bends.after(done, until === Infinity ? undefined : until + 1e-9)) bendSound(s, 2 ** (cents / 1200), t);
   };
 
-  /** Fade `s` out quickly from `at` (its place taken by a newer note), and stop it. */
-  const steal = (s: Sounding, at: number) => {
+  /** Fade `s` out quickly from `at` (its place taken by a newer note; over `tc`), and stop it. */
+  const steal = (s: Sounding, at: number, tc = STEAL_TC) => {
     s.stolen = true;
     s.stolenAt = at;
     const g = s.gain.gain;
     g.cancelScheduledValues(at);
-    g.setTargetAtTime(0, at, STEAL_TC);
-    s.wobble?.gain.setTargetAtTime(0, at, STEAL_TC);
-    const stop = at + STEAL_TC * 6;
+    g.setTargetAtTime(0, at, tc);
+    s.wobble?.gain.setTargetAtTime(0, at, tc);
+    const stop = at + tc * 6;
     if (stop < s.until) {
       for (const x of sourcesOf(s)) x.stop(stop);
       s.until = stop;
@@ -1885,14 +1887,23 @@ function samplerVoice(
    * oldest of them fades out (as a re-struck string damps itself); if MAX_NOTES in all are, the
    * one quietest by then does (see noteStealing.ts). A fast repeat on a long-ringing note otherwise
    * stacks up dozens of copies of it, which cost a voice each and blur together. Notes already
-   * fading out for a newer one don't count.
+   * fading out for a newer one don't count. A piano's string held on (by the pedal, or a longer
+   * note) is one string: struck again, its old sound gives way at once. Left to ring, the same
+   * recording begun twice and three times over partly cancelled itself: some strikes of an even
+   * repeat came out 7 dB under the others.
    */
   const makeRoom = (note: string, at: number) => {
+    const key = Math.round(midiOfNote(note));
     let same: Sounding | null = null;
     let sameCount = 0;
     const ringing: Sounding[] = [];
     for (const x of sounding) {
       if (x.start >= at || x.until <= at || x.stolen) continue;
+      // (by its key: the Human insert moves each note a few cents)
+      if (bank.releases?.pianoDamper && x.releasedAt > at && Math.round(midiOfNote(x.note)) === key) {
+        steal(x, at, RESTRIKE_TC);
+        continue;
+      }
       ringing.push(x);
       if (x.note === note) {
         sameCount++;
