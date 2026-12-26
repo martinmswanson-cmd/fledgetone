@@ -55,6 +55,12 @@ soft-piano:
   and Karoryfer Lecolds (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
+steel-guitar:
+  Steel-string guitar from the Meta Steel Guitar
+  (https://github.com/facebookincubator/Meta-open-sound) by Meta (converted to MP3, hosted with
+  the app)
+  Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
+
 banjo:
   Banjo from ganjo (https://github.com/sfzinstruments/ganjo) by itsclipping (converted to MP3,
   hosted with the app)

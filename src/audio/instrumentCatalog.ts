@@ -39,7 +39,7 @@ export const INSTRUMENT_KEYS = [
   'realNylonGuitar',
   'realStudioGrand', 'realOldUpright', 'realPiccolo', 'realMutedHorn', 'realSopranoSax', 'realAltoFlute', 'realBassFlute', 'realBassClarinet', 'realBassTrombone',
   'realFolkHarp', 'realGlassHarp', 'realMbira', 'realBalafon', 'realBowedPsaltery', 'realHandChimes', 'realGong', 'realDidgeridoo',
-  'realSoftPiano',
+  'realSoftPiano', 'realSteelGuitar',
   // phase 3 additions
   'drumMachine', 'taiko',
   'subBass', 'bass808', 'bassGuitar',
@@ -718,6 +718,10 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   realSoftPiano: {
     key: 'realSoftPiano', name: 'Soft Piano (Real)', blurb: 'A worn grand played very quietly with the soft pedal down: intimate, close, film', color: '#e2e8f0', category: 'Keys & Synths', kind: 'sampled', range: realRange('soft-piano'),
     samples: real('soft-piano', 0.5), gain: -8.5,
+  },
+  realSteelGuitar: {
+    key: 'realSteelGuitar', name: 'Steel-String Guitar (Real)', blurb: 'A recorded steel-string acoustic at three strengths: picking, strumming, songs', color: '#d97706', category: 'Guitars & Strings', kind: 'sampled', range: [40, 86],
+    samples: real('steel-guitar', 0.3), gain: 6.7, taper: [64, 2],
   },
   realGrandPiano: {
     key: 'realGrandPiano', name: 'Concert Grand (Real)', blurb: 'A recorded concert grand at four loudnesses: soft and warm to bright and hard', color: '#f8fafc', category: 'Keys & Synths', kind: 'sampled', range: realRange('grand-piano'),

@@ -77,6 +77,11 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
+    prefixes: [`${HOSTED}steel-guitar/`],
+    samples: 'Steel-string guitar from the [Meta Steel Guitar](https://github.com/facebookincubator/Meta-open-sound) by Meta (converted to MP3, hosted with the app)',
+    licence: CC0,
+  },
+  {
     prefixes: [`${HOSTED}banjo/`],
     samples: 'Banjo from [ganjo](https://github.com/sfzinstruments/ganjo) by itsclipping (converted to MP3, hosted with the app)',
     licence: CC0,
