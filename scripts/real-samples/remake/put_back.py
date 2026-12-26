@@ -18,7 +18,7 @@ WHAT = {
     'ElectricBass': ('realElectricBass', ['electric-bass'], ['electric-bass-release'], None),
     'UprightBass': ('realUprightBass', ['upright-bass'], [], None),
     'CrunchGuitar': ('realCrunchGuitar', [], [], 'crunchAmp'),
-    'DistortionGuitar': ('realDistortionGuitar', [], [], 'leadAmp'),
+    'DistortionGuitar': ('realLeadGuitar', [], [], 'leadAmp'),
     'Contrabass': ('realContrabass', ['contrabass'], [], None),
     'BassClarinet': ('realBassClarinet', ['bass-clarinet'], [], None),
     'BowedPsaltery': ('realBowedPsaltery', ['bowed-psaltery'], ['bowed-psaltery-short', 'bowed-psaltery-release'], None),
