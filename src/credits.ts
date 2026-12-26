@@ -82,7 +82,7 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC_BY_4,
   },
   {
-    prefixes: [`${HOSTED}solo-voice/`],
+    prefixes: ['solo-voice', 'solo-voice-short', 'solo-voice-slur'].map((set) => `${HOSTED}${set}/`),
     samples: 'Solo voice from the [legato vocal tutorial](https://github.com/sfzinstruments/legato_vocal_tutorial) by Karoryfer Samples (converted to MP3, hosted with the app)',
     licence: CC0,
   },

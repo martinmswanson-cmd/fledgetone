@@ -909,7 +909,10 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realSoloVoice: {
     key: 'realSoloVoice', name: 'Solo Voice (Real)', blurb: 'A recorded low male voice singing "aah": chant, drones, solemn', color: '#fde68a', category: 'Choir & Voices', kind: 'sampled', range: [36, 61],
-    samples: real('solo-voice', 0.5), gain: -2, dynamics: true,
+    samples: {
+      ...real('solo-voice', 0.35),
+      articulations: { short: { ...real('solo-voice-short', 0.15), below: 0.24 }, slur: real('solo-voice-slur', 0.35) },
+    }, gain: 3.2, bowed: { skip: 0, attack: 0.14, slide: false }, vibrato: { cents: 13, hz: 5.2 }, dynamics: true,
   },
   // Vocal chops (scripts/vocal-chops/build.py): short sung and spoken syllables, each tuned onto
   // its key (moved there with its vowel kept), a different syllable every other key so a tune

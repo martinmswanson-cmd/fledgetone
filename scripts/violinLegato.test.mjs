@@ -209,3 +209,23 @@ test('a slurred viola note starts past the slow start of its recording; a new bo
     assert.ok(start(2) > start(0) * 0.5, 'the repeated note is bowed from its start');
   });
 });
+
+test('a slur the singer recorded plays at every strength, then gives way to the note itself', { skip, timeout: 300_000 }, async () => {
+  stringOfTones('realSoloVoice', ['C3', 'D3']);
+  // (every recorded change of note a high tone, to tell it by)
+  const { samples, baseUrl } = INSTRUMENTS.realSoloVoice.samples.articulations.slur;
+  const folder = join(work, baseUrl.replace('fledgetone-samples/', ''));
+  mkdirSync(folder, { recursive: true });
+  for (const [name, file] of Object.entries(samples)) if (['C3', 'D3'].includes(name.split('|')[0])) writeFileSync(join(folder, file), tone(BOW_HZ, 0.55));
+  await withRenderer({ samples: work, offline: true }, async (session) => {
+    // Soft, by the border between two loudnesses (blended), and well clear of it
+    for (const velocity of [0.2, 0.55, 0.75, 1]) {
+      const { x } = await render(session, stringSong([['C3', 0, 1.1, { velocity }], ['D3', 1, 1, { velocity }]], 'realSoloVoice'));
+      const before = strength(x, hzOf('C3'), 0.7);
+      assert.ok(before > 0, `the first note sounds at ${velocity}`);
+      assert.ok(strength(x, BOW_HZ, 1.12) > before * 0.5, `the change is the recorded one at ${velocity}`);
+      assert.ok(strength(x, BOW_HZ, 0.7) < before * 0.01 && strength(x, BOW_HZ, 1.6) < before * 0.01, `and only the change at ${velocity}`);
+      assert.ok(strength(x, hzOf('D3'), 1.7) > before * 0.5, `the note goes on by itself at ${velocity}`);
+    }
+  });
+});

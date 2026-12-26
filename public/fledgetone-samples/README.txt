@@ -62,7 +62,7 @@ choir, choir-ooh:
   the app)
   Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 
-solo-voice:
+solo-voice, solo-voice-short, solo-voice-slur:
   Solo voice from the legato vocal tutorial
   (https://github.com/sfzinstruments/legato_vocal_tutorial) by Karoryfer Samples (converted to
   MP3, hosted with the app)
