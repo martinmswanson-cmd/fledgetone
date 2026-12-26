@@ -1097,8 +1097,10 @@ const AMPS: Record<AmpModel, AmpSettings> = {
   cleanAmp: { tight: 70, squeeze: [-26, 3], pre: [['highshelf', 1500, 0.7, 4.5]], stages: [1.4], bass: 1, mid: -1, midHz: 600, treble: 2.5, cabTop: 6000, oversample: '4x' },
   // Warm and round: treble down, the neck pickup sound
   jazzAmp: { tight: 60, squeeze: [-30, 2], pre: [], stages: [1.2], bass: 2, mid: 0, midHz: 700, treble: -1.5, cabTop: 4500 },
-  // An amp turned up until it breaks up: rock rhythm
-  crunchAmp: { tight: 110, pre: [['peaking', 800, 0.8, 6], ['highshelf', 1800, 0.7, 8.5]], stages: [5], bass: 0, mid: 1, midHz: 700, treble: 5, cabTop: 5000 },
+  // An amp turned up until it breaks up, chords growling and a note picked softly cleaning up: rock
+  // rhythm. (One stage of 5 left all but hard chords clean, and a held note's distortion gone in a
+  // second.)
+  crunchAmp: { tight: 110, pre: [['peaking', 800, 0.8, 5], ['highshelf', 1800, 0.7, 6]], stages: [[8, 0.35], [3, 0.25]], bass: 1, mid: 2, midHz: 700, treble: 3, cabTop: 5000, oversample: '4x' },
   // Two gain stages, scooped mids: riffs and leads
   leadAmp: { tight: 150, pre: [['peaking', 900, 0.8, 6], ['highshelf', 2000, 0.7, 4.5]], stages: [8, 4], bass: 3, mid: -4, midHz: 500, treble: 1.5, cabTop: 4500 },
 };

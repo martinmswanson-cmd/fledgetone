@@ -592,7 +592,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realCrunchGuitar: {
     key: 'realCrunchGuitar', name: 'Crunch Guitar (Real)', blurb: 'The recorded electric through a pushed amp: rock rhythm', color: '#be123c', category: 'Guitars & Strings', kind: 'sampled', range: [40, 86],
-    samples: { ...hosted('guitar-black', GUITAR_NOTES, BLACK_LAYERS, 2, 0.25), releases: GUITAR_BLACK_RELEASES }, shaping: 'crunchAmp', gain: -5.7, taper: [64, 2], studio: -15,
+    samples: { ...hosted('guitar-black', GUITAR_NOTES, BLACK_LAYERS, 2, 0.25), releases: GUITAR_BLACK_RELEASES, articulations: GUITAR_BLACK_SHORT }, shaping: 'crunchAmp', gain: -10.4, taper: [64, 2], studio: -15,
   },
   realLeadGuitar: {
     key: 'realLeadGuitar', name: 'Distortion Guitar (Real)', blurb: 'The recorded electric through a high-gain amp: riffs, power chords, leads', color: '#9f1239', category: 'Guitars & Strings', kind: 'sampled', range: [40, 86],
