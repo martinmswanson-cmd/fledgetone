@@ -134,7 +134,7 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
-    prefixes: [`${HOSTED}electric-bass/`],
+    prefixes: [`${HOSTED}electric-bass/`, `${HOSTED}electric-bass-release/`],
     samples: 'Electric bass from [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass) by Karoryfer Lecolds (converted to MP3, hosted with the app)',
     licence: CC0,
   },

@@ -127,7 +127,7 @@ double-bass, upright-bass:
   Lecolds, played by Drogomir Smolken (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-electric-bass:
+electric-bass, electric-bass-release:
   Electric bass from Growlybass (https://github.com/sfzinstruments/karoryfer.growlybass) by
   Karoryfer Lecolds (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)

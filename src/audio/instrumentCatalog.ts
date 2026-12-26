@@ -482,6 +482,11 @@ const GUITAR_BLACK_RELEASES = releasesOf('guitar-black-release', -26, 1.7);
  * which made most notes sharp.
  */
 const BLACK_LAYERS = [0.4, 0.88, 1];
+/**
+ * The electric bass's: its two harder ones were dug in at, the string rattling on the frets, so an
+ * ordinary note (0.6 to 0.8) plays the softer ones, and the hardest only an accent.
+ */
+const BASS_LAYERS = [0.4, 0.78, 0.94, 1];
 
 /**
  * Extra processing that turns a recording into the instrument: the erhu's nasal, vibrato-laden
@@ -818,7 +823,7 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realElectricBass: {
     key: 'realElectricBass', name: 'Electric Bass (Real)', blurb: 'A recorded fingered electric bass at four loudnesses', color: '#0e7490', category: 'Bass', kind: 'sampled', range: realRange('electric-bass'),
-    samples: real('electric-bass', 0.25), gain: 7.8, taper: [46, 5],
+    samples: { ...real('electric-bass', 0.12), layers: BASS_LAYERS, releases: releasesOf('electric-bass-release', -24, 6) }, gain: 7.8, taper: [46, 5],
   },
   realStrings: {
     key: 'realStrings', name: 'String Section (Real)', blurb: 'Recorded cellos, violas and violins as one section, low to high: pads, swells, film chords', color: '#f43f5e', category: 'Orchestra', kind: 'sampled', range: [36, 88],
