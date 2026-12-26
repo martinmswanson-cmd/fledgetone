@@ -137,7 +137,7 @@ guitar-flatwound:
   Karoryfer Lecolds, played by D. Smolken (converted to MP3, hosted with the app)
   Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/) (public domain)
 
-guitar-black, guitar-black-release, guitar-green, guitar-green-release:
+guitar-black, guitar-black-release, guitar-black-short, guitar-green, guitar-green-release:
   Electric guitars and their release sounds from Black And Green Guitars
   (https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) by Karoryfer Lecolds,
   recorded by Brian Wood (converted to MP3, hosted with the app)

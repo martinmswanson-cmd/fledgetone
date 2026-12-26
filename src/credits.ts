@@ -144,7 +144,7 @@ export const SAMPLE_CREDITS: SampleCredit[] = [
     licence: CC0,
   },
   {
-    prefixes: ['guitar-black', 'guitar-green', 'guitar-black-release', 'guitar-green-release'].map((set) => `${HOSTED}${set}/`),
+    prefixes: ['guitar-black', 'guitar-green', 'guitar-black-release', 'guitar-black-short', 'guitar-green-release'].map((set) => `${HOSTED}${set}/`),
     samples: 'Electric guitars and their release sounds from [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) by Karoryfer Lecolds, recorded by Brian Wood (converted to MP3, hosted with the app)',
     licence: CC0,
   },
