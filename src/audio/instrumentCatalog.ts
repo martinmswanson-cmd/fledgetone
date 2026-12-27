@@ -16,6 +16,7 @@
 import { SAMPLE_TUNING } from './sampleTuning';
 import { HOSTED_SETS } from './hostedSets';
 import { HELD_PARTS } from './heldParts';
+import { HELD_LEVELS } from './samplers/heldLevels';
 import { evenLevels, SET_LEVELS } from './samplers/setLevels';
 import { FLATS, nb, noteName } from './soundfontSets';
 import { RETRO_INSTRUMENTS } from './instrumentCatalogRetro';
@@ -367,12 +368,13 @@ const real = (folder: string, release: number): SampleSource => {
   return hosted(folder, set.notes, LAYER_TOPS[set.layers], set.takes, release);
 };
 /**
- * A hosted set recorded at uneven levels or a few cents off (setLevels.ts): each recording raised
- * or lowered onto its loudness's smooth curve across the keyboard (SampleSource.gains), and every
- * note retuned by the set's measured offset (SampleSource.tune), as they load.
+ * A hosted set recorded at uneven levels or a few cents off (setLevels.ts, and heldLevels.ts for
+ * held notes): each recording raised or lowered onto its loudness's smooth curve across the
+ * keyboard (SampleSource.gains), and every note retuned by the set's measured offset
+ * (SampleSource.tune), as they load.
  */
 function evened(source: SampleSource, folder: string): SampleSource {
-  const measured = SET_LEVELS[folder];
+  const measured = SET_LEVELS[folder] ?? HELD_LEVELS[folder];
   if (!measured) return source;
   const even = evenLevels(measured.levels);
   const gains: Record<string, number> = { ...source.gains };
@@ -667,7 +669,8 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
     // (Recorded dry in an anechoic room, as the alto and bass flutes: the app gives it its room)
     // Slurred like a bowed line (`bowed`): a note that starts while the last is held changes
     // note without a new tongued attack, and without a string player's slide (`slide: false`)
-    samples: real('concert-flute', 0.35), gain: 10.5, taper: [78, 12], room: -10, dynamics: true, bowed: { skip: 0.04, solo: true, attack: 0.06, slide: false, tongued: true },
+    // Evened out note to note (heldLevels.ts)
+    samples: evened(real('concert-flute', 0.35), 'concert-flute'), gain: 10.5, taper: [78, 12], room: -10, dynamics: true, bowed: { skip: 0.04, solo: true, attack: 0.06, slide: false, tongued: true },
   },
   realFluteShort: {
     key: 'realFluteShort', name: 'Flute Short (Real)', blurb: 'Recorded flute, short tongued notes: soft, medium and loud', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('flute-staccato'),
@@ -740,7 +743,8 @@ const MAIN_INSTRUMENTS: Partial<Record<InstrumentKey, InstrumentDef>> = {
   },
   realAltoFlute: {
     key: 'realAltoFlute', name: 'Alto Flute (Real)', blurb: 'A recorded alto flute, every note at three loudnesses: dark, breathy, film', color: '#38bdf8', category: 'Orchestra', kind: 'sampled', range: realRange('alto-flute'),
-    samples: real('alto-flute', 0.35), gain: 8.3, room: -10, dynamics: true,
+    // Evened out note to note (heldLevels.ts)
+    samples: evened(real('alto-flute', 0.35), 'alto-flute'), gain: 8.3, room: -10, dynamics: true,
   },
   realBassFlute: {
     key: 'realBassFlute', name: 'Bass Flute (Real)', blurb: 'A recorded bass flute, low, airy and hushed: ambient, film', color: '#0ea5e9', category: 'Orchestra', kind: 'sampled', range: realRange('bass-flute'),

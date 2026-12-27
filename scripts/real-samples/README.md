@@ -193,6 +193,12 @@ about 720 MB of zips; each is deleted once split).
   bow has stopped), so a held note falls silent every time round, and writes the part of each that
   holds to `src/audio/heldParts.ts`. The app lengthens that part as it loads the recording. Run it
   after rebuilding a string set: `node scripts/real-samples/heldParts.mjs violin viola cello`.
+- **`heldLevels.mjs`** measures how loud each recording of a held set is, for the sets the app evens
+  out note to note as it loads them (the concert and alto flutes; the bass flute is measured too, and plays as recorded), into `src/audio/samplers/heldLevels.ts`: its
+  level is halfway between its first 0.8 s and the part it holds, as a player's note can swell in for
+  most of a second. (`levels.py` does the same for the grand piano, by its first second.) Run it after
+  rebuilding one of those sets:
+  `node scripts/real-samples/heldLevels.mjs concert-flute alto-flute bass-flute`.
 
 Every set recorded at several loudnesses has been rebuilt with the matching and lining up
 above. After rebuilding one, play a velocity sweep on it in the app (the same note at rising
